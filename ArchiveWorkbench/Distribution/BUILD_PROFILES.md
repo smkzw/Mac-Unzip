@@ -40,6 +40,15 @@ xcodebuild -project MacUnzip.xcodeproj -scheme MacUnzip -destination 'platform=m
   -default-test-execution-time-allowance 90 -maximum-test-execution-time-allowance 180 test
 ```
 
+The interface is written in Chinese and translated in
+[Localizable.xcstrings](../App/Resources/Localizable.xcstrings). After adding
+or changing a string, add its English translation there and check that nothing
+is left out:
+
+```sh
+python3 Scripts/check_strings.py
+```
+
 ### Screenshots
 
 The home page's screenshots are captured from a Debug build of the app with

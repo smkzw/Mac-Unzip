@@ -103,6 +103,12 @@ jobs:
             fi
           done
 
+      - name: Every string is translated
+        working-directory: ArchiveWorkbench
+        # The interface is written in Chinese and translated in the string
+        # catalog; a string missing there would show in Chinese in English.
+        run: python3 Scripts/check_strings.py
+
       - name: Build MacUnzip
         working-directory: ArchiveWorkbench
         run: |
