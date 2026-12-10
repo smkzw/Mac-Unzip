@@ -164,8 +164,6 @@ final class AppModel {
         engine.recoverInterruptedEdits()
     }
 
-    var hasWelcome: Bool { sessions.isEmpty && current == nil }
-
     // MARK: Tabs
 
     func open(_ url: URL, password: SecurePassword? = nil) {

@@ -85,8 +85,6 @@ enum Theme {
     static let body = Font.system(size: 13)
     /// A note beside it, in the third ink.
     static let caption = Font.system(size: 12)
-    /// A row's name.
-    static let rowTitle = Font.system(size: 13, weight: .medium)
     /// The heading of a screen with nothing to show, in the serif: each app
     /// of the family writes its headings in it.
     static let display = Font.system(size: 24, weight: .semibold, design: .serif)

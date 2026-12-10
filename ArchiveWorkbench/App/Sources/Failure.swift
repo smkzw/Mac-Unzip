@@ -12,7 +12,6 @@ struct Failure: Identifiable, Sendable, Equatable {
     /// What the one extra button does.
     enum Recovery: Sendable, Equatable {
         case overrideLimits
-        case chooseEncoding
     }
 
     let id = UUID()
