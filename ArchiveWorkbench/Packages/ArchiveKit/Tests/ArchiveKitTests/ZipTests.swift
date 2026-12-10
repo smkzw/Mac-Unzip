@@ -345,10 +345,19 @@ final class ZipTests: EngineTestCase {
         let task = Task {
             try await opened.extract(to: .folder(destination)) { _ in started.raise() }
         }
-        while !started.isRaised {
-            try await Task.sleep(for: .milliseconds(1))
+        // Cancelled from a thread of its own, as soon as the extraction says it has begun. Waited for from here,
+        // in the pool its workers run in, it would be a race for a turn: a machine of four cores or fewer has
+        // a worker for every permit to create a file, none of them ever waits for one, and the first turn this
+        // test gets is after they are done (seen on the build server; not on a machine with more cores).
+        Thread.detachNewThread {
+            for _ in 0..<60_000 {
+                if started.isRaised {
+                    task.cancel()
+                    return
+                }
+                usleep(1_000)
+            }
         }
-        task.cancel()
         do {
             _ = try await task.value
             XCTFail("expected the cancelled extraction to fail")
