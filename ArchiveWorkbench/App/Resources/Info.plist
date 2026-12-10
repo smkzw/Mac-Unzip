@@ -63,9 +63,7 @@
 			<string>Owner</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>public.gzip-archive</string>
-				<string>com.facebook.zstd-archive</string>
-				<string>org.tukaani.xz-archive</string>
+				<string>org.gnu.gnu-zip-archive</string>
 			</array>
 		</dict>
 		<dict>
@@ -106,6 +104,66 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>TAR.XZ Archive</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.tukaani.tar-xz-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>CAB Archive</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.microsoft.cab</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>CPIO Archive</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.cpio-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>LHA Archive</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>cx.c3.lha-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Ar Archive</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.debian.ar-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Disk Image</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
@@ -135,7 +193,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>用 MacUnzip 打开</string>
+				<string>用 Mac解霸 打开</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>openArchiveFromService</string>
@@ -150,7 +208,7 @@
 				<string>org.7-zip.7-zip-archive</string>
 				<string>com.rarlab.rar-archive</string>
 				<string>public.tar-archive</string>
-				<string>public.gzip-archive</string>
+				<string>org.gnu.gnu-zip-archive</string>
 				<string>com.facebook.zstd-archive</string>
 				<string>org.tukaani.xz-archive</string>
 			</array>
@@ -197,6 +255,53 @@
 				<key>public.mime-type</key>
 				<array>
 					<string>application/vnd.rar</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.archive</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Zstandard Archive</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.facebook.zstd-archive</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>zst</string>
+					<string>zstd</string>
+					<string>tzst</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/zstd</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.archive</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Unix Ar Archive</string>
+			<key>UTTypeIdentifier</key>
+			<string>org.debian.ar-archive</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ar</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/x-archive</string>
 				</array>
 			</dict>
 		</dict>

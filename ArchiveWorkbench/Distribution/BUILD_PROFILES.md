@@ -51,6 +51,26 @@ is left out:
 python3 Scripts/check_strings.py
 ```
 
+The file types the app and its extensions name are held by the app's tests
+(`AppTests/FileTypeTests.swift`). A type identifier that nobody declares
+matches nothing, and Finder offers the app for a file only through a type the
+app names: every identifier has to exist, and every extension the engine names
+has to lead to one of them. A type that only another installed app declares
+passes on a developer's Mac and fails on the build server, which has none.
+When the engine learns an extension, add it to `Naming.fileExtensions` and to
+`CFBundleDocumentTypes` in `App/Resources/Info.plist`; a type the system does
+not declare goes in `UTExportedTypeDeclarations` there.
+
+The system runs an app extension only once it has been enabled in System
+Settings. What the Quick Look page looks like can be checked without that: the
+script loads the built extension into its own process and has it prepare a
+page for an archive, printing the page's text and saving a picture of it.
+
+```sh
+swift Scripts/render_quicklook.swift build/DebugDD/Build/Products/Debug/MacUnzip.app sample.zip page.png
+swift Scripts/render_quicklook.swift build/DebugDD/Build/Products/Debug/MacUnzip.app sample.zip page.png -- -AppleLanguages "(zh-Hans)"
+```
+
 ### Screenshots
 
 The home page's screenshots are captured from a Debug build of the app with

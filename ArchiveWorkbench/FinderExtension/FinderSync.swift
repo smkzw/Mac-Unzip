@@ -17,8 +17,9 @@ class FinderSync: FIFinderSync {
 
     override init() {
         super.init()
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        FIFinderSyncController.default().directoryURLs = [home, URL(fileURLWithPath: "/Volumes")]
+        // The whole disk. Inside its sandbox the extension's own home folder is
+        // not the person's, so it cannot start from there.
+        FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu {
@@ -100,33 +101,21 @@ class FinderSync: FIFinderSync {
 
     private func launchMainApp(with urls: [URL], action: String) {
         let paths = urls.map { $0.path }
-        let joined = paths.joined(separator: "\0")
-
-        let runningApps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.smkzw.MacUnzip")
-        if !runningApps.isEmpty {
+        let appID = "com.smkzw.MacUnzip"
+        // Already up: it is told, and brings its own window to the front. An
+        // extension cannot bring another app forward itself.
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: appID).isEmpty {
             DistributedNotificationCenter.default().postNotificationName(
                 NSNotification.Name("com.smkzw.MacUnzip.finderRequest"),
                 object: nil,
-                userInfo: ["action": action, "paths": joined],
+                userInfo: ["action": action, "paths": paths.joined(separator: "\0")],
                 deliverImmediately: true
             )
-            runningApps.first?.activate()
-            return
-        }
-
-        let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.smkzw.MacUnzip")
-        guard let appURL else {
-            let alert = NSAlert()
-            alert.messageText = Self.L("未找到 MacUnzip", "MacUnzip Not Found")
-            alert.informativeText = Self.L(
-                "请确认 MacUnzip 已安装在「应用程序」文件夹中。",
-                "Please make sure MacUnzip is installed in the Applications folder."
-            )
-            alert.runModal()
             return
         }
 
         // The paths go as arguments, one each: nothing is written to disk first.
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appID) else { return NSSound.beep() }
         let config = NSWorkspace.OpenConfiguration()
         config.arguments = ["--finder-action", "--finder-\(action)"] + paths
         NSWorkspace.shared.openApplication(at: appURL, configuration: config)

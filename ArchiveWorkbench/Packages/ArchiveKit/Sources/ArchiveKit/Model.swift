@@ -96,6 +96,12 @@ public struct Entry: Hashable, Sendable, Identifiable, Codable {
         return last.hasPrefix("._") && last.count > 2
     }
 
+    /// Finder's metadata as an archive holds it: a sidecar, or the `__MACOSX`
+    /// tree the sidecars sit in. Not content, to someone looking in.
+    public var isFinderMetadata: Bool {
+        isMacMetadataSidecar || path == "__MACOSX" || path.hasPrefix("__MACOSX/")
+    }
+
     /// The file a sidecar describes; it holds the tags, icon and attributes of that file.
     public var macMetadataTarget: String? {
         guard isMacMetadataSidecar else { return nil }
@@ -208,8 +214,7 @@ public struct ArchiveInfo: Sendable, Hashable {
     /// (`__MACOSX`, `._name`) are metadata, not content.
     public var topLevelItems: [String] {
         var items: Set<String> = []
-        for entry in entries where !entry.isUnsafe {
-            if entry.isMacMetadataSidecar || entry.path == "__MACOSX" || entry.path.hasPrefix("__MACOSX/") { continue }
+        for entry in entries where !entry.isUnsafe && !entry.isFinderMetadata {
             guard let slash = entry.path.firstIndex(of: "/") else {
                 items.insert(entry.path)
                 continue

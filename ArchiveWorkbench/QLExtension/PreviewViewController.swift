@@ -12,6 +12,11 @@ private func size(_ bytes: UInt64) -> String {
     ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
 }
 
+/// "1 file", "2 files": the English page should not say "1 items".
+private func counted(_ count: Int, _ noun: String) -> String {
+    "\(count) \(noun)\(count == 1 ? "" : "s")"
+}
+
 /// Quick Look for an archive: what it is, and the top of what is in it. Only
 /// what the engine reads without the 7-Zip tool is listed here (ZIP, the tar
 /// family, lone compressed streams): an extension carries no helper.
@@ -88,33 +93,38 @@ struct PreviewPage: Sendable {
         do {
             let archive = try await engine.open(url)
             let info = archive.info
-            let lines: [Line] = info.entries.prefix(shown).map { entry in
+            // Finder's `__MACOSX` tree is tags and icons, not something to list.
+            let content = info.entries.filter { !$0.isFinderMetadata }
+            let lines: [Line] = content.prefix(shown).map { entry in
                 let depth = entry.path.split(separator: "/", omittingEmptySubsequences: false).count - 1
                 let detail = entry.isDirectory ? "" : (entry.isSymlink ? L("链接", "link") : size(entry.size))
                 return Line(name: entry.name, detail: detail, isDirectory: entry.isDirectory, depth: depth)
             }
             var footnote = ""
-            if info.entries.count > shown {
-                footnote = L("…… 还有 \(info.entries.count - shown) 个项目。", "… \(info.entries.count - shown) more items.")
+            if content.count > shown {
+                footnote = L("…… 还有 \(content.count - shown) 个项目。", "… \(counted(content.count - shown, "more item")).")
             }
             if let warning = info.warning {
                 footnote += (footnote.isEmpty ? "" : "\n") + warning
             }
-            let folders = info.directoryCount
+            // A link is neither a file nor a folder to the person counting.
+            let files = content.filter { !$0.isDirectory && !$0.isSymlink }
+            let folders = content.filter(\.isDirectory).count
+            let bytesInside = files.reduce(UInt64(0)) { $0 &+ $1.size }
             var headline = "\(info.formatName) · \(size(bytes))"
-            if info.totalSize > 0 { headline += " → \(size(info.totalSize))" }
+            if bytesInside > 0 { headline += " → \(size(bytesInside))" }
             headline += folders > 0
-                ? L(" · \(info.fileCount) 个文件，\(folders) 个文件夹", " · \(info.fileCount) files, \(folders) folders")
-                : L(" · \(info.fileCount) 个项目", " · \(info.fileCount) items")
+                ? L(" · \(files.count) 个文件，\(folders) 个文件夹", " · \(counted(files.count, "file")), \(counted(folders, "folder"))")
+                : L(" · \(files.count) 个项目", " · \(counted(files.count, "item"))")
             if info.needsPassword { headline += L(" · 已加密", " · encrypted") }
             return PreviewPage(
-                fileName: fileName, headline: headline, lines: lines, footnote: footnote + L("用 MacUnzip 打开可以查看、预览和解压全部内容。", "Open with MacUnzip to browse, preview and extract everything."),
-                hidden: max(0, info.entries.count - shown)
+                fileName: fileName, headline: headline, lines: lines, footnote: footnote + L("用 Mac解霸 打开可以查看、预览和解压全部内容。", "Open with MacUnzip to browse, preview and extract everything."),
+                hidden: max(0, content.count - shown)
             )
         } catch {
             return PreviewPage(
                 fileName: fileName, headline: L("压缩包", "Archive") + " · " + size(bytes), lines: [],
-                footnote: L("这个格式或这个压缩包需要 MacUnzip 应用来查看。", "This archive needs the MacUnzip app to be viewed."), hidden: 0
+                footnote: L("这个格式或这个压缩包需要 Mac解霸 应用来查看。", "This archive needs the MacUnzip app to be viewed."), hidden: 0
             )
         }
     }

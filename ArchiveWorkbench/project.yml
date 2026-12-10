@@ -63,6 +63,7 @@ targets:
         PRODUCT_NAME: MacUnzipQLExtension
         INFOPLIST_FILE: QLExtension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: QLExtension/QLExtension.entitlements
         ARCHS: arm64
         VALID_ARCHS: arm64
         SKIP_INSTALL: YES
@@ -81,6 +82,7 @@ targets:
         PRODUCT_NAME: MacUnzipFinderExtension
         INFOPLIST_FILE: FinderExtension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: FinderExtension/FinderExtension.entitlements
         ARCHS: arm64
         VALID_ARCHS: arm64
         SKIP_INSTALL: YES

@@ -81,11 +81,11 @@ echo "  Project: ${PROJECT_DIR}"
 echo "  Version: ${VERSION}"
 
 
-# Clean previous build (safe: only removes our build directory)
-if [[ -d "${BUILD_DIR}" ]]; then
-  echo "  Cleaning previous build directory..."
-  find "${BUILD_DIR}" -mindepth 1 -delete
-fi
+# Clear what an earlier run of this script left behind. Nothing else under
+# build/ is touched: earlier DMGs, or whatever else is kept there, stay.
+echo "  Clearing the previous archive, staging folder and this version's files..."
+rm -rf "${ARCHIVE_PATH}" "${BUILD_DIR}/dmg-staging" "${BUILD_DIR}/ArchiveDD"
+rm -f "${OUTPUT_DMG}" "${OUTPUT_DMG}.sha256"
 mkdir -p "${BUILD_DIR}"
 
 # Always (re)stage pinned 7zz after clean — never rely on a leftover binary alone.
@@ -115,6 +115,7 @@ if [[ "${SKIP_SIGN}" == "true" ]]; then
     -scheme "${APP_NAME}" \
     -configuration Release \
     -archivePath "${ARCHIVE_PATH}" \
+    -derivedDataPath "${BUILD_DIR}/ArchiveDD" \
     -destination "generic/platform=macOS" \
     CODE_SIGN_IDENTITY="-" \
     CODE_SIGN_STYLE=Manual \
@@ -128,6 +129,7 @@ else
     -scheme "${APP_NAME}" \
     -configuration Release \
     -archivePath "${ARCHIVE_PATH}" \
+    -derivedDataPath "${BUILD_DIR}/ArchiveDD" \
     -destination "generic/platform=macOS" \
     CODE_SIGN_STYLE=Manual \
     CODE_SIGN_IDENTITY="${SIGNING_IDENTITY}" \
@@ -269,6 +271,18 @@ codesign --verify --strict "${BUNDLED_7ZZ}" || {
   exit 1
 }
 echo "  Bundled 7zz: OK (26.03 arm64, pinned hash, notices present)"
+
+# The system ignores an app extension that does not run in the sandbox: without
+# this, the Finder menu and Quick Look never show up.
+for plugin in MacUnzipFinderExtension MacUnzipQLExtension; do
+  # Captured first: under pipefail a closed pipe would fail codesign.
+  granted="$(codesign -d --entitlements - "${APP_PATH}/Contents/PlugIns/${plugin}.appex" 2>/dev/null)"
+  if ! grep -q "com.apple.security.app-sandbox" <<< "${granted}"; then
+    echo "ERROR: ${plugin}.appex is not built for the sandbox (CODE_SIGN_ENTITLEMENTS)."
+    exit 1
+  fi
+done
+echo "  Extensions: OK (sandboxed)"
 
 # -----------------------------------------------------------------------------
 # Step 4: Create DMG

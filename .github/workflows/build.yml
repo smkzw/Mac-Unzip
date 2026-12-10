@@ -111,6 +111,9 @@ jobs:
 
       - name: Build MacUnzip
         working-directory: ArchiveWorkbench
+        # Signed ad hoc, as the released app is. That is the only way the
+        # extensions' entitlements end up in the bundle, and the system ignores
+        # an extension that is not built for the sandbox.
         run: |
           xcodebuild -quiet \
             -project MacUnzip.xcodeproj \
@@ -118,9 +121,9 @@ jobs:
             -configuration Release \
             -destination 'platform=macOS' \
             -derivedDataPath build/ReleaseDD \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
             build
           test -x "build/ReleaseDD/Build/Products/Release/MacUnzip.app/Contents/MacOS/MacUnzip"
 
@@ -157,11 +160,21 @@ jobs:
       - name: Verify the app stands on its own
         working-directory: ArchiveWorkbench
         # Nothing from a package manager, nothing copied in: the system
-        # libarchive and zlib, and the pinned 7zz with its notices.
+        # libarchive and zlib, and the pinned 7zz with its notices. Both
+        # extensions in the sandbox, or the system would ignore them.
         run: |
           APP="build/ReleaseDD/Build/Products/Release/MacUnzip.app"
           BIN="$APP/Contents/MacOS/MacUnzip"
           test -x "$BIN"
+          codesign --verify --deep --strict "$APP"
+          for PLUGIN in MacUnzipFinderExtension MacUnzipQLExtension; do
+            # Captured first: under pipefail a closed pipe would fail codesign.
+            GRANTED="$(codesign -d --entitlements - "$APP/Contents/PlugIns/$PLUGIN.appex" 2>/dev/null)"
+            if ! grep -q "com.apple.security.app-sandbox" <<< "$GRANTED"; then
+              echo "::error::$PLUGIN is not built for the sandbox"
+              exit 1
+            fi
+          done
           LINKS="$(otool -L "$BIN")"
           if grep -E '/opt/homebrew|/usr/local/opt|@rpath' <<< "$LINKS"; then
             echo "::error::the app links a library outside the system folders"

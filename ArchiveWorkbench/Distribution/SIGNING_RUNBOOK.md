@@ -72,11 +72,13 @@ codesign -dvvv build/MacUnzip.xcarchive/Products/Applications/MacUnzip.app 2>&1 
 
 ## Step 4: Entitlements
 
-MacUnzip declares no entitlements: it runs with the hardened runtime as it is. Inspect the signed app and confirm that it carries none.
+MacUnzip itself declares no entitlements: it runs with the hardened runtime as it is. Its two extensions carry one, `com.apple.security.app-sandbox`, from the `.entitlements` file beside their sources: macOS silently ignores an app extension that does not run in the sandbox, so the Finder menu and Quick Look depend on it. Inspect the signed bundle and confirm both.
 
 ```bash
 APP_PATH="build/MacUnzip.xcarchive/Products/Applications/MacUnzip.app"
-codesign -d --entitlements - "$APP_PATH"
+codesign -d --entitlements - "$APP_PATH"                                      # nothing
+codesign -d --entitlements - "$APP_PATH/Contents/PlugIns/MacUnzipFinderExtension.appex"   # app-sandbox
+codesign -d --entitlements - "$APP_PATH/Contents/PlugIns/MacUnzipQLExtension.appex"       # app-sandbox
 ```
 
 ---
@@ -88,10 +90,16 @@ If re-signing an archive, sign each plug-in and the bundled executable before si
 Sign the main app last, with a secure timestamp.
 
 ```bash
-codesign --force --timestamp --options runtime \
-  --sign "Developer ID Application: Your Name (TEAM_ID)" \
-  "$APP_PATH"
+IDENTITY="Developer ID Application: Your Name (TEAM_ID)"
+codesign --force --timestamp --options runtime --entitlements FinderExtension/FinderExtension.entitlements \
+  --sign "$IDENTITY" "$APP_PATH/Contents/PlugIns/MacUnzipFinderExtension.appex"
+codesign --force --timestamp --options runtime --entitlements QLExtension/QLExtension.entitlements \
+  --sign "$IDENTITY" "$APP_PATH/Contents/PlugIns/MacUnzipQLExtension.appex"
+codesign --force --timestamp --options runtime --sign "$IDENTITY" "$APP_PATH/Contents/Resources/Binaries/7zz"
+codesign --force --timestamp --options runtime --sign "$IDENTITY" "$APP_PATH"
 ```
+
+An extension signed without its `.entitlements` file is ignored by the system, without a word.
 
 ---
 

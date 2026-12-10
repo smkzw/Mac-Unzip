@@ -849,6 +849,13 @@ public enum Naming {
         }
     }
 
+    /// The file extensions the engine is named by. The app declares every one
+    /// of them as a document type; a test of the app holds the two together.
+    public static let fileExtensions: [String] = [
+        ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.zstd", ".tgz", ".tbz2", ".txz", ".tzst",
+        ".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".xz", ".zst", ".zstd", ".cab", ".iso", ".dmg", ".ar", ".cpio", ".lha", ".lzh",
+    ]
+
     /// `Backup.7z.001`, `photos.tar.gz`, `Report.zip` → `Backup`, `photos`, `Report`.
     public static func stem(of fileName: String) -> String {
         var name = fileName
@@ -856,11 +863,7 @@ public enum Naming {
             name = String(name.dropLast(4))
         }
         let lower = name.lowercased()
-        let suffixes = [
-            ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.zstd", ".tgz", ".tbz2", ".txz", ".tzst",
-            ".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".xz", ".zst", ".zstd", ".cab", ".iso", ".dmg", ".ar", ".cpio", ".lha", ".lzh",
-        ]
-        for suffix in suffixes where lower.hasSuffix(suffix) {
+        for suffix in fileExtensions where lower.hasSuffix(suffix) {
             return String(name.dropLast(suffix.count))
         }
         return (name as NSString).deletingPathExtension
