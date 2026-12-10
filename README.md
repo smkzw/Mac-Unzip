@@ -75,7 +75,7 @@ MacUnzip requires **macOS 26 or later on Apple silicon (arm64)**.
 
 1. Open [GitHub Releases](https://github.com/smkzw/Mac-Unzip/releases) and download `MacUnzip-2.0.dmg`. The `.sha256` file beside it holds its checksum.
 2. Open the DMG: its window is the install and set-up guide itself, in four steps, in Chinese as in every app of this family (the PDF beside the app says each step in English too). Drag **MacUnzip** to **Applications**.
-3. The app is signed ad hoc and not notarized. If macOS refuses to open it, click **Done**; once you have made sure the download came from this repository, double-click **放行入口** (Open Anyway) in the installer window and choose **Open Anyway** under **System Settings → Privacy & Security**. Once only.
+3. The app is signed ad hoc and not notarized. If macOS refuses to open it, click **Done** (not the blue **Move to Trash** button: do not press Return); once you have made sure the download came from this repository, double-click **放行入口** (Open Anyway) in the installer window and choose **Open Anyway** under **System Settings → Privacy & Security**. Once only.
 
 To get MacUnzip's commands into the Finder's context menu, turn on its Finder extension under **System Settings → General → Login Items & Extensions**.
 

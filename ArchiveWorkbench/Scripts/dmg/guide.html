@@ -76,7 +76,8 @@ p.en { margin-top: -1mm; }
 .safe::before { content: ""; position: absolute; left: 9px; top: 9px; width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 50% 45%, #777 0 4px, #444 5px, #aaa 6px, #666 100%); }
 .safe::after { content: "⚠"; position: absolute; right: -8px; bottom: -8px; font-size: 17px; color: #ffd60a; text-shadow: 0 0 2px #000; }
 .dialog .t { font-weight: 700; font-size: 11pt; margin-bottom: 4px; }
-.dialog .btns { display: flex; gap: 10px; margin-top: 10px; }
+.dialog .btns { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.dialog .btns .default { background: #2f7cf6; }  /* the system makes 「移到废纸篓」 the blue default */
 .dialog .btns span { flex: 1; text-align: center; background: #4a4a4a; border-radius: 9px; padding: 5px 0; }
 .pane { width: 390px; border-radius: 10px; background: #fff; border: 1px solid #e5e0d7; padding: 10px 12px; box-sizing: border-box; font-size: 9.5pt; }
 .pane h4 { margin: 0 0 4px; font-size: 10.5pt; }
@@ -140,14 +141,6 @@ td code { white-space: nowrap; }
 <h2 class="newpage">二、第一次打开：系统的安全确认</h2>
 <p>从浏览器下载的 App 都带有“来自互联网”的标记。macOS 只对经过 Apple 开发者签名并公证的软件直接放行；Mac 解霸 没有经过 Apple 开发者签名和公证，所以<b>第一次打开一定会被系统拦下</b>。这不是安装包损坏，按下面三步确认一次即可，之后就可以像平常一样双击打开。</p>
 <p class="en">Everything downloaded with a browser carries a mark, and macOS lets through only what a Developer ID has signed and Apple has notarized. Mac 解霸 has neither, so <b>the first opening is stopped</b>. That is not a damaged download: confirm it once as below, and it opens like any app from then on.</p>
-<div class="warn"><b>双击 DMG 时就被拦下？</b> 有的 Mac 会在打开安装盘之前先检查一遍里面的 App，提示“未打开…dmg / Apple 无法验证…”。点「完成」，不要点「移到废纸篓」，然后任选一种。两种做法都要先按第三节核对过下载文件，做完回到第一节继续安装：
-  <ul>
-    <li>打开「系统设置」→「隐私与安全」，滚到底部的「安全性」。那里出现带这个 DMG 文件名的「仍要打开」时，点它，再按提示点「仍要打开」或「打开」。</li>
-    <li>在「终端」里运行下面一行，去掉 DMG 的“来自互联网”标记，再双击它。路径按实际保存的位置修改。<pre>xattr -dr com.apple.quarantine ~/Downloads/{{dmg}}</pre></li>
-  </ul>
-  <span class="en">Some Macs check the app inside the disk image before opening the image. Click 完成 (Done), not 移到废纸篓 (Move to Trash). Then, after checking the download (section 3), either use 「仍要打开」 (Open Anyway) at the bottom of System Settings → Privacy & Security, or run the line above in Terminal and open the image again.</span>
-</div>
-
 <h3>1. 出现提示时，点「完成」</h3>
 <figure>
   <div class="shot">
@@ -155,13 +148,13 @@ td code { white-space: nowrap; }
       <div class="safe"></div>
       <div class="t">未打开“Mac 解霸.app”</div>
       <div>Apple 无法验证“Mac 解霸.app”是否包含可能危害 Mac 安全或泄漏隐私的恶意软件。</div>
-      <div class="btns"><span><b>完成</b></span><span>移到废纸篓</span></div>
+      <div class="btns"><span class="default">移到废纸篓</span><span>完成</span></div>
     </div>
   </div>
   <figcaption>第一次打开时的系统提示（示意）</figcaption>
 </figure>
-<p>点 <b>「完成」</b>。<span style="color:#b3261e;font-weight:600">不要点「移到废纸篓」</span>，那会把 App 删掉。</p>
-<p class="en">The dialog names the app (MacUnzip.app on an English Mac). Click <b>完成 (Done)</b>. <span style="color:#b3261e;font-weight:600">Not 移到废纸篓 (Move to Trash)</span>: that deletes the app.</p>
+<p>点 <b>「完成」</b>。<span style="color:#b3261e;font-weight:600">不要点「移到废纸篓」</span>，那会把 App 删掉。它是蓝色的默认按钮，<b>不要直接按回车</b>，回车选中的就是它。</p>
+<p class="en">The dialog names the app (MacUnzip.app on an English Mac). Click <b>完成 (Done)</b>. <span style="color:#b3261e;font-weight:600">Not 移到废纸篓 (Move to Trash)</span>: that deletes the app. It is the blue default button: <b>do not press Return</b>, which chooses it.</p>
 
 <h3>2. 打开放行入口</h3>
 <p>回到安装盘的窗口，双击 <b>「放行入口」</b>。它会直接打开「系统设置」里处理这件事的位置。如果安装盘已经推出，重新双击 DMG 就能看到它。</p>
@@ -200,11 +193,13 @@ td code { white-space: nowrap; }
 <p class="en">This build is signed with a Developer ID and notarized by Apple. There is nothing to confirm: open it from Applications.</p>
 <!-- /signed -->
 
+<div class="keep">
 <h2>三、核对下载的文件</h2>
 <p>Releases 页面上的 <code>{{dmg}}.sha256</code> 是安装盘的 SHA-256。把它和 DMG 放在同一个文件夹，在这个文件夹打开「终端」，运行：</p>
 <pre>shasum -a 256 -c {{dmg}}.sha256</pre>
 <p>输出 <code>{{dmg}}: OK</code> 就说明文件与发布的一致。对不上时不要打开，重新下载。</p>
 <p class="en"><code>{{dmg}}.sha256</code>, on the release page, is the checksum of the disk image. Put it in the same folder as the DMG and run the line above there. <code>{{dmg}}: OK</code> means the file is the one that was published; anything else, download it again.</p>
+</div>
 
 <h2>四、设置</h2>
 <p>应用打开后，把压缩包拖进它的窗口就能用。Finder 里的右键菜单、空格键预览和双击打开，要先按下面设置一次；其余几项按需要设置。</p>
@@ -226,7 +221,7 @@ td code { white-space: nowrap; }
 <table>
   <tr><th style="width:34%">现象</th><th>处理</th></tr>
   <!-- stopped -->
-  <tr><td>双击安装盘（DMG）时就提示“Apple 无法验证…”</td><td>见第二节开头的说明。<span class="en">See the start of section 2.</span></td></tr>
+  <tr><td>双击安装盘（DMG）时就被拦下</td><td>点「完成」。先按第三节核对下载，再在「终端」运行 <code>xattr -dr com.apple.quarantine</code> 加上 DMG 的路径，然后重新双击。<span class="en">Click 完成. Check the download (section 3), then run <code>xattr -dr com.apple.quarantine</code> with the DMG's path in Terminal and open it again.</span></td></tr>
   <tr><td>升级到新版本后，又出现“Apple 无法验证”的提示</td><td>每份新下载的 App 都要确认一次。按第二节再做一遍即可。<span class="en">Each newly downloaded copy is confirmed once more: section 2 again.</span></td></tr>
   <!-- /stopped -->
   <tr><td>右键菜单里没有「用 Mac 解霸 打开」，按空格键也不预览</td><td>扩展还没有打开。先把应用打开一次，再到「系统设置 → 通用 → 登录项与扩展」里打开它的两个扩展，见第四节。<span class="en">The extensions are off. Open the app once, then turn them on in System Settings → General → Login Items & Extensions (section 4).</span></td></tr>
