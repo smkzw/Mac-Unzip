@@ -32,10 +32,12 @@ PAGES, ICON_PICTURE = SCRIPTS / "dmg", SCRIPTS.parent / "Assets" / "logo-v2.png"
 VOLUME, MINIMUM = "MacUnzip", "macOS 26 及以上"
 GUIDE, UNBLOCK = "安装与配置指引.pdf", "放行入口.inetloc"
 SECURITY_PANE = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"  # where 「仍要打开」 appears
-WINDOW, PICTURE, ICON = (780, 580), ".background/background.png", 80  # window content in points; what Finder draws there
+WINDOW, PICTURE, ICON = (752, 580), ".background/background.png", 80  # window content in points; what Finder draws there
+# 752 wide, not 780: a Finder set to open folders in tabs draws the picture in a tab, beside the sidebar of the window that hosts it.
+# A 920-point window with a 166-point sidebar leaves 754. A window of its own takes exactly this size.
 PAPER = (243, 240, 234)  # the warm paper of the pages: the picture's canvas and what Finder draws where a window reaches past it
-ICONS = {  # item: Finder position, the icon's left edge and 30 points below its top edge at this icon size
-    "app": (100, 176), "Applications": (600, 176), GUIDE: (500, 395), UNBLOCK: (640, 395),
+ICONS = {  # item: Finder position. Measured on macOS 27 at this icon size: the 80-point tile is centred on x and runs from y - 36 to y + 44
+    "app": (100, 176), "Applications": (572, 176), GUIDE: (472, 395), UNBLOCK: (612, 395),
 }
 OUT_OF_SIGHT = {PICTURE.rpartition("/")[0]: (940, 480)}  # a Mac set to show hidden files lists the picture's folder: not over the guide
 
