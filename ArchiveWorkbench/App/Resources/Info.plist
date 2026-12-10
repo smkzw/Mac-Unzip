@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -62,6 +64,8 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>public.gzip-archive</string>
+				<string>com.facebook.zstd-archive</string>
+				<string>org.tukaani.xz-archive</string>
 			</array>
 		</dict>
 		<dict>
@@ -147,11 +151,11 @@
 				<string>com.rarlab.rar-archive</string>
 				<string>public.tar-archive</string>
 				<string>public.gzip-archive</string>
+				<string>com.facebook.zstd-archive</string>
+				<string>org.tukaani.xz-archive</string>
 			</array>
 		</dict>
 	</array>
-	<key>NSTreatUnknownArgumentsAsOpen</key>
-	<false/>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>

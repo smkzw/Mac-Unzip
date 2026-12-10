@@ -1,0 +1,613 @@
+import AppKit
+import ArchiveKit
+import Foundation
+import Observation
+import UniformTypeIdentifiers
+
+/// One open archive in its own tab: what is shown of it, and everything the
+/// person can do with it. The engine is only ever awaited here, never run on
+/// the main thread.
+///
+/// An operation that needs a password is kept, not lost: it runs again on its
+/// own once the password arrives.
+@MainActor
+@Observable
+final class DocumentSession {
+    enum Phase: Equatable {
+        case loading
+        case ready
+        case failed(Failure)
+    }
+
+    /// The archive wants a password; `attempts` counts the wrong ones so far.
+    struct Lock: Equatable {
+        var attempts = 0
+    }
+
+    struct Activity: Equatable {
+        var label: String
+        /// Nil when there is no measure of it.
+        var progress: Double?
+    }
+
+    enum Purpose: Equatable {
+        case open, quickLook, nested, preview
+    }
+
+    private enum Operation {
+        case load(encoding: LegacyEncodingPreference)
+        case extract(selection: Set<Int>, target: Target, overrideLimits: Bool)
+        case unpack([Int], for: Purpose)
+        case verify
+        case edit(EditPlan)
+    }
+
+    let id = UUID()
+    let url: URL
+    /// An archive from inside another one, unpacked into a temporary file.
+    let isNested: Bool
+    private unowned let app: AppModel
+
+    private(set) var phase: Phase = .loading
+    private(set) var lock: Lock?
+    private(set) var archive: OpenArchive?
+    private(set) var tree: EntryTree?
+    /// What the list shows: the folder, in the order asked for, or the matches.
+    private(set) var rows: [Row] = []
+    /// Counted up whenever `rows` is replaced, so the list tells a change from a redraw.
+    private(set) var rowsVersion = 0
+    /// Nil while browsing, the number of matches while searching.
+    private(set) var matches: Int?
+    private(set) var activity: Activity?
+    private(set) var password: SecurePassword?
+    private(set) var isEditing = false
+
+    /// Nil is the top level.
+    var folder: Int? = nil {
+        didSet {
+            guard folder != oldValue else { return }
+            if !navigating {
+                history.back.append(oldValue)
+                history.forward.removeAll()
+            }
+            rebuild()
+        }
+    }
+    var selection: Set<Int> = []
+    var sort = AppPreferences.sort {
+        didSet {
+            guard sort != oldValue else { return }
+            AppPreferences.sort = sort
+            rebuild()
+        }
+    }
+    var searchText = "" {
+        didSet {
+            guard searchText != oldValue else { return }
+            searchTask?.cancel()
+            let text = searchText
+            searchTask = Task { [weak self] in
+                if !text.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled else { return }
+                }
+                self?.rebuild()
+            }
+        }
+    }
+    var viewMode: ViewMode = AppPreferences.viewMode {
+        didSet {
+            guard viewMode != oldValue else { return }
+            AppPreferences.viewMode = viewMode
+            rebuild()
+        }
+    }
+    var showsPreview = AppPreferences.showPreview {
+        didSet { AppPreferences.showPreview = showsPreview }
+    }
+    /// How wide the preview pane is. Dragged once, it stays there.
+    var paneWidth: CGFloat = 340
+
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var navigating = false
+    @ObservationIgnored private var history: (back: [Int?], forward: [Int?]) = ([], [])
+    @ObservationIgnored private var encoding: LegacyEncodingPreference = .automatic
+    @ObservationIgnored private var operation: Operation?
+    /// Wrong passwords given since the archive was last read.
+    @ObservationIgnored private var wrongPasswords = 0
+    /// Counted up with every password given; the archive's own count tells
+    /// whether it was read with the one given now.
+    @ObservationIgnored private var passwordVersion = 0
+    @ObservationIgnored private var archivePasswordVersion = 0
+    @ObservationIgnored private var afterUnpack: (([URL]) -> Void)?
+    /// Files unpacked for a moment, by entry id.
+    @ObservationIgnored private var unpacked: [Int: URL] = [:]
+    @ObservationIgnored private var unpacking: [Int: Task<URL, Error>] = [:]
+
+    init(url: URL, nestedIn app: AppModel, password: SecurePassword? = nil) {
+        self.url = url
+        self.isNested = true
+        self.app = app
+        self.password = password
+        load(encoding: .automatic)
+    }
+
+    init(url: URL, in app: AppModel, password: SecurePassword? = nil) {
+        self.url = url
+        self.isNested = false
+        self.app = app
+        self.password = password
+        load(encoding: .automatic)
+    }
+
+    var info: ArchiveInfo? { archive?.info }
+    var isReady: Bool { phase == .ready }
+
+    /// Files dropped on the list: archives open in tabs, anything else joins
+    /// this archive when it can be changed.
+    func drop(_ items: [URL]) -> Bool {
+        let archives = items.filter { !AppModel.isDirectory($0) && ArchiveFileTypes.isArchive($0) }
+        if !archives.isEmpty {
+            app.receive(archives)
+            return true
+        }
+        guard !items.isEmpty else { return false }
+        guard isEditable else {
+            app.notify("exclamationmark.circle", L("这个压缩包不能修改。只有 ZIP 和 7z 可以。"))
+            return false
+        }
+        add(items, to: folder)
+        return true
+    }
+
+    func chooseFilesToAdd() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = url.deletingLastPathComponent()
+        Task { @MainActor in
+            guard panel.runModal() == .OK else { return }
+            add(panel.urls, to: folder)
+        }
+    }
+    var name: String { url.lastPathComponent }
+    var busy: Bool { activity != nil }
+    /// Only a ZIP or 7z on disk, not one nested in another archive, can be changed.
+    var isEditable: Bool { archive?.info.isEditable == true && !isNested }
+    var canGoBack: Bool { !history.back.isEmpty }
+    /// Nothing leaves a locked archive until it is opened.
+    var canDragOut: Bool { archive != nil && lock == nil && !(info?.needsPassword == true && password == nil) }
+    var canGoForward: Bool { !history.forward.isEmpty }
+    var currentEncoding: LegacyEncodingPreference { encoding }
+
+    // MARK: Loading
+
+    private func load(encoding: LegacyEncodingPreference) {
+        self.encoding = encoding
+        start(.load(encoding: encoding))
+    }
+
+    /// The same archive again, read with another encoding for its names.
+    func reopen(encoding: LegacyEncodingPreference) {
+        load(encoding: encoding)
+    }
+
+    private func load(_ encoding: LegacyEncodingPreference) async {
+        phase = .loading
+        do {
+            let opened = try await app.engine.open(url, password: password, encoding: encoding)
+            await adopt(opened)
+        } catch {
+            if handle(error) { return }
+            phase = .failed(Failure.from(error) ?? Failure(title: L("无法打开"), message: L("发生未知错误。")))
+        }
+    }
+
+    /// Takes a listing as it is now: after opening, unlocking or an edit.
+    private func adopt(_ opened: OpenArchive) async {
+        let entries = opened.info.entries
+        let built = await Task.detached(priority: .userInitiated) { EntryTree(entries: entries) }.value
+        archive = opened
+        tree = built
+        unpacked.removeAll()
+        history = ([], [])
+        navigating = true
+        if let folder, !built.contains(folder) || built.node(folder)?.isDirectory != true { self.folder = nil }
+        navigating = false
+        lock = nil
+        wrongPasswords = 0
+        archivePasswordVersion = passwordVersion
+        operation = nil
+        phase = .ready
+        rebuild()
+    }
+
+    // MARK: The list
+
+    func rebuild() {
+        generation += 1
+        let current = generation
+        guard let tree else {
+            rows = []
+            matches = nil
+            return
+        }
+        let folder = folder
+        let rule = sort
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let gallery = viewMode == .gallery
+        Task { [weak self] in
+            let (rows, matches) = await Task.detached(priority: .userInitiated) {
+                let ids = query.isEmpty ? tree.children(of: folder) : tree.search(query)
+                return (tree.rows(tree.sorted(gallery ? ids.filter(tree.isGalleryItem) : ids, by: rule)), query.isEmpty ? nil : ids.count)
+            }.value
+            guard let self, self.generation == current else { return }
+            self.rows = rows
+            self.rowsVersion += 1
+            self.matches = matches
+            if !self.selection.isEmpty { self.selection = self.selection.filter { id in rows.contains { $0.id == id } } }
+        }
+    }
+
+    var isSearching: Bool { matches != nil }
+
+    /// Shows what is in `folder`; nil is the archive's top level.
+    func enter(_ folder: Int?) {
+        selection = []
+        self.folder = folder
+    }
+
+    /// Back to the folder before this one; false when there is none.
+    @discardableResult
+    func goBack() -> Bool {
+        guard let previous = history.back.popLast() else { return false }
+        history.forward.append(folder)
+        move(to: previous)
+        return true
+    }
+
+    /// Forward again after going back; false when there is none.
+    @discardableResult
+    func goForward() -> Bool {
+        guard let next = history.forward.popLast() else { return false }
+        history.back.append(folder)
+        move(to: next)
+        return true
+    }
+
+    /// One folder up, to the archive's top level included; false when already
+    /// there, where the caller reveals the archive.
+    @discardableResult
+    func goUp() -> Bool {
+        guard let folder else { return false }
+        enter(tree?.parent(of: folder))
+        return true
+    }
+
+    private func move(to folder: Int?) {
+        navigating = true
+        selection = []
+        self.folder = folder
+        navigating = false
+    }
+
+    /// The stored entry behind an id, when it is one.
+    func entry(_ id: Int) -> Entry? {
+        guard let info, info.entries.indices.contains(id) else { return nil }
+        return info.entries[id]
+    }
+
+    func openNested(_ entry: Entry) { app.openNested(entry, from: self) }
+
+    /// The Extract button, to the place the setting names.
+    func extract() { app.extract(self, selection: selection) }
+
+    /// The same, after asking where.
+    func extractElsewhere() { app.extract(self, selection: selection, askingWhere: true) }
+
+    func askRename(_ id: Int) {
+        guard let node = tree?.node(id), !node.isImplied else { return }
+        app.prompt = .rename(node.name) { [weak self] name in self?.rename(id, to: name) }
+    }
+
+    func notify(_ symbol: String, _ text: String) { app.notify(symbol, text) }
+
+    /// The path an item is stored at.
+    func path(of id: Int) -> String? { tree?.node(id)?.path }
+
+    /// True for a folder the archive only implied: it has nothing of its own to rename or delete.
+    func isImplied(_ id: Int) -> Bool { tree?.node(id)?.isImplied == true }
+
+    /// The stored entries a selection stands for: a folder stands for what is below it.
+    func entryIDs(for selection: Set<Int>) -> Set<Int> {
+        guard let tree else { return [] }
+        var ids = Set<Int>()
+        for id in selection {
+            guard let node = tree.node(id) else { continue }
+            if node.isDirectory {
+                ids.formUnion(tree.descendants(of: id))
+            } else if !node.isImplied {
+                ids.insert(id)
+            }
+        }
+        return ids
+    }
+
+    /// What a row hands the Finder when it is dragged out of the list. Nil for
+    /// what cannot be written as it is: a link, an entry stored at an unsafe
+    /// path, or anything of an archive still waiting for its password.
+    func promise(for id: Int) -> NSFilePromiseProvider? {
+        guard canDragOut, let archive, let node = tree?.node(id), !node.isUnsafe, !node.isSymlink else { return nil }
+        let promise = EntryPromise(
+            archive: archive, ids: entryIDs(for: [id]), name: node.name, folder: node.isDirectory, path: node.path
+        )
+        let type: UTType = node.isDirectory ? .folder : (UTType(filenameExtension: node.name.pathExtensionLowercased) ?? .data)
+        let provider = NSFilePromiseProvider(fileType: type.identifier, delegate: promise)
+        // The provider holds its delegate weakly. This is what keeps it until the drop is over.
+        provider.userInfo = promise
+        return provider
+    }
+
+    // MARK: Operations
+
+    private func start(_ next: Operation) {
+        operation = next
+        run()
+    }
+
+    private func run() {
+        guard let operation else { return }
+        task?.cancel()
+        task = Task { [self] in
+            // An archive whose listing needed no password was read without one:
+            // before anything is taken out of it, it is read again with the password.
+            if let password, let current = archive, archivePasswordVersion != passwordVersion, !Self.reads(operation) {
+                do {
+                    archive = try await current.reopened(password: password)
+                    archivePasswordVersion = passwordVersion
+                } catch {
+                    handle(error)
+                    return
+                }
+            }
+            switch operation {
+            case let .load(encoding):
+                await load(encoding)
+            case let .extract(selection, target, overrideLimits):
+                await extract(selection, to: target, overrideLimits: overrideLimits)
+            case let .unpack(ids, purpose):
+                await unpack(ids, for: purpose)
+            case .verify:
+                await verify()
+            case let .edit(plan):
+                await apply(plan)
+            }
+        }
+    }
+
+    /// Whether an operation reads the archive itself, and so brings the password.
+    private static func reads(_ operation: Operation) -> Bool {
+        if case .load = operation { return true }
+        return false
+    }
+
+    func cancel() {
+        task?.cancel()
+        operation = nil
+    }
+
+    /// What went wrong, said in words. True when the answer is a password.
+    @discardableResult
+    private func handle(_ error: Error) -> Bool {
+        switch error as? ArchiveError {
+        case .passwordRequired:
+            lock = Lock(attempts: wrongPasswords)
+            return true
+        case .wrongPassword:
+            wrongPasswords += 1
+            lock = Lock(attempts: wrongPasswords)
+            return true
+        default:
+            break
+        }
+        guard let failure = Failure.from(error) else { return false }
+        app.show(failure) { [weak self] recovery in
+            guard let self, recovery == .overrideLimits else { return }
+            if case let .extract(selection, target, _) = self.operation {
+                self.start(.extract(selection: selection, target: target, overrideLimits: true))
+            }
+        }
+        return false
+    }
+
+    /// The answer to the lock. A wrong one is told apart by the archive.
+    func unlock(with text: String) {
+        guard !text.isEmpty else { return }
+        password = SecurePassword(text)
+        passwordVersion += 1
+        lock = nil
+        run()
+    }
+
+    /// Gives up waiting for a password.
+    func dismissLock() {
+        lock = nil
+        wrongPasswords = 0
+        operation = nil
+        if phase == .loading { phase = .failed(Failure(title: L("需要密码"), message: L("这个压缩包没有密码就打不开。"))) }
+    }
+
+    private var progress: ProgressHandler {
+        { [weak self] update in
+            Task { @MainActor in
+                guard let self, var activity = self.activity else { return }
+                if let done = activity.progress, abs(done - update.fraction) < 0.004 { return }
+                activity.progress = update.fraction
+                self.activity = activity
+            }
+        }
+    }
+
+    // MARK: Extracting
+
+    func extract(selection: Set<Int> = [], to target: Target) {
+        start(.extract(selection: selection, target: target, overrideLimits: false))
+    }
+
+    private func extract(_ selection: Set<Int>, to target: Target, overrideLimits: Bool) async {
+        guard let archive else { return }
+        let whole = selection.isEmpty
+        activity = Activity(label: whole ? L("正在解压…") : L("正在解压选中的项目…"), progress: 0)
+        defer { activity = nil }
+        var options = ExtractOptions()
+        options.overrideLimits = overrideLimits
+        let ids = entryIDs(for: selection)
+        let destination: ExtractionDestination
+        switch target {
+        case .besideArchive: destination = .besideArchive
+        case let .folder(url): destination = .into(url)
+        case let .newFolder(url): destination = .folder(url)
+        }
+        do {
+            let outcome = try await archive.extract(
+                to: destination, selection: ids.isEmpty ? nil : ids, options: options, progress: progress
+            )
+            app.extracted(outcome)
+        } catch {
+            handle(error)
+        }
+    }
+
+    // MARK: Unpacking for a moment
+
+    /// Unpacks entries into the scratch folder and hands the files to `use`.
+    func unpack(_ ids: [Int], for purpose: Purpose, then use: @escaping ([URL]) -> Void) {
+        afterUnpack = use
+        start(.unpack(ids, for: purpose))
+    }
+
+    private func unpack(_ ids: [Int], for purpose: Purpose) async {
+        guard archive != nil else { return }
+        activity = Activity(
+            label: purpose == .quickLook ? L("正在准备预览…") : L("正在取出项目…"), progress: ids.count > 1 ? 0 : nil
+        )
+        defer { activity = nil }
+        var files: [URL] = []
+        do {
+            for id in ids {
+                files.append(try await scratchFile(for: id))
+            }
+            afterUnpack?(files)
+        } catch {
+            handle(error)
+        }
+        afterUnpack = nil
+    }
+
+    /// The entry as a file on disk, unpacked once. Safe to ask for from
+    /// anywhere; it never interrupts the session's own operation.
+    func scratchFile(for id: Int) async throws -> URL {
+        guard let archive, archive.info.entries.indices.contains(id) else { throw ArchiveError.corrupted("entry is gone") }
+        if let file = unpacked[id], FileManager.default.fileExists(atPath: file.path) { return file }
+        if let running = unpacking[id] { return try await running.value }
+        let entry = archive.info.entries[id]
+        let group = String(id)
+        let task = Task { [weak self] () throws -> URL in
+            guard let archive = self?.archive else { throw ArchiveError.cancelled }
+            let file = Scratch.file("\(id)-\(entry.name)", under: group)
+            try? FileManager.default.removeItem(at: file)
+            try await archive.write(entry, to: file)
+            return file
+        }
+        unpacking[id] = task
+        defer { unpacking[id] = nil }
+        let file = try await task.value
+        unpacked[id] = file
+        return file
+    }
+
+    /// For a preview: the file if it is there, otherwise a request for it.
+    func previewFile(for id: Int, onReady: @escaping @MainActor (URL) -> Void) async {
+        if let file = unpacked[id], FileManager.default.fileExists(atPath: file.path) {
+            onReady(file)
+            return
+        }
+        do {
+            onReady(try await scratchFile(for: id))
+        } catch {
+            handle(error)
+        }
+    }
+
+    // MARK: Verifying
+
+    func verify() { start(.verify) }
+
+    private func verify() async {
+        guard let archive else { return }
+        activity = Activity(label: L("正在校验…"), progress: 0)
+        defer { activity = nil }
+        do {
+            let problems = try await archive.verify(progress: progress)
+            if problems.isEmpty {
+                app.notify("checkmark.seal.fill", L("校验通过，所有项目完好"))
+            } else {
+                app.show(Failure(
+                    title: L("%lld 个项目已损坏", problems.count),
+                    message: L("其余项目完好。压缩包可能在下载或拷贝时出了问题。"),
+                    severity: .warning, details: problems.prefix(20).map { $0.path.isEmpty ? $0.reason : "\($0.path)：\($0.reason)" }
+                ))
+            }
+        } catch {
+            handle(error)
+        }
+    }
+
+    // MARK: Changing the archive
+
+    func delete(_ ids: [Int]) {
+        let doomed = entryIDs(for: Set(ids))
+        guard !doomed.isEmpty, info != nil else { return }
+        let names = ids.prefix(3).map { tree?.node($0)?.name ?? "" } + (ids.count > 3 ? [L("以及另外 %lld 个", ids.count - 3)] : [])
+        app.prompt = .delete(names) { [weak self] in self?.start(.edit(EditPlan([.delete(doomed)]))) }
+    }
+
+    func rename(_ id: Int, to name: String) {
+        guard let node = tree?.node(id), !node.isImplied else { return }
+        let parent = tree?.parent(of: id)
+        let path = parent.flatMap { tree?.node($0)?.path }.map { $0 + "/" + name } ?? name
+        start(.edit(EditPlan([.rename(id: id, to: path)])))
+    }
+
+    /// Puts files and folders inside `folder` (nil is the top level).
+    func add(_ urls: [URL], to folder: Int?) {
+        let path = folder.flatMap { tree?.node($0)?.path } ?? ""
+        start(.edit(EditPlan([.add(urls, to: path)])))
+    }
+
+    private func apply(_ plan: EditPlan) async {
+        guard let archive else { return }
+        isEditing = true
+        activity = Activity(label: L("正在修改压缩包…"), progress: nil)
+        defer {
+            activity = nil
+            isEditing = false
+        }
+        let keep = entryIDs(for: selection)
+        do {
+            let edited = try await archive.apply(plan)
+            await adopt(edited)
+            if !keep.isEmpty {
+                // Ids moved with the change; the same paths are selected again.
+                let paths = Set(keep.compactMap { archive.info.entries.indices.contains($0) ? archive.info.entries[$0].path : nil })
+                selection = Set(edited.info.entries.filter { paths.contains($0.path) }.map(\.id))
+            }
+            app.notify("checkmark.circle.fill", L("压缩包已更新"))
+        } catch {
+            handle(error)
+        }
+    }
+}

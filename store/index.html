@@ -37,7 +37,7 @@
       <figure class="preview">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="../ArchiveWorkbench/Assets/screenshots/app_media_dark.png">
-          <img src="../ArchiveWorkbench/Assets/screenshots/app_media_light.png" alt="MacUnzip browsing an archive with an image preview" width="2676" height="1968">
+          <img src="../ArchiveWorkbench/Assets/screenshots/app_media_light.png" alt="MacUnzip browsing an archive with an image preview" width="2772" height="2012">
         </picture>
         <figcaption>MacUnzip with fictional example files.</figcaption>
       </figure>
@@ -50,11 +50,11 @@
       </section>
       <section>
         <h2>Work with common formats</h2>
-        <p>Browse and create ZIP, 7z, and compressed TAR archives. The v1.3.0 Release build includes <code>7zz</code> 26.03 for 7z, RAR reading, and read-only DMG and ISO access. No Homebrew setup is needed. RAR creation needs the external RARLAB <code>rar</code> tool.</p>
+        <p>Browse and create ZIP, 7z, and TAR archives; browse RAR, DMG, ISO, and more. The app comes with <code>7zz</code> 26.03 for what its own ZIP reader and the system's libarchive do not read. No Homebrew, nothing else to install.</p>
       </section>
       <section>
         <h2>Process archives locally</h2>
-        <p>Extraction applies path and resource checks. The optional online engine-version check retrieves version metadata.</p>
+        <p>Extraction checks paths and sizes, and refuses what would escape its destination. The app makes no network connections at all.</p>
       </section>
     </div>
   </main>

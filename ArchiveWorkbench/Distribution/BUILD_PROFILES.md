@@ -1,33 +1,115 @@
 # Build and distribution profiles
 
-MacUnzip targets macOS 26 or later on Apple silicon (arm64). Use Xcode 26 with Swift 6.2. The build commands below run from `ArchiveWorkbench/`.
+MacUnzip targets macOS 26 or later on Apple silicon (arm64). It needs Xcode 26
+or later with its Swift 6.2 toolchain and nothing else: the engine links the
+libarchive that comes with macOS, and the only other component is the pinned
+7-Zip binary the script below fetches. The commands run from `ArchiveWorkbench/`.
 
 ## Local development
 
-Install Homebrew build dependencies and open the checked-in project.
+Fetch and verify the pinned `7zz` (it is not kept in the repository), then open
+the checked-in project.
 
 ```sh
-brew install libarchive xz zstd lz4 libb2
+./Scripts/prepare_7zz.sh
 open MacUnzip.xcodeproj
 ```
 
-Select the **MacUnzip** scheme and **My Mac** in Xcode. The project resolves its Swift packages as needed. If you change project sources or settings in [project.yml](../project.yml), use XcodeGen and check the resulting project diff.
+Select the **MacUnzip** scheme and **My Mac** in Xcode. The project has no
+external Swift packages to resolve. [project.yml](../project.yml) is the
+XcodeGen source of the checked-in project: after changing it, or after adding a
+source file, regenerate and commit the result.
 
 ```sh
 xcodegen generate
 git diff -- MacUnzip.xcodeproj/project.pbxproj
 ```
 
-The ArchiveKit package can be tested separately using `swift test` from [Packages/ArchiveKit](../Packages/ArchiveKit/Package.swift). A Debug build from source can use a detected external `7zz` executable. RAR creation uses a separately installed RARLAB `rar`.
+### Tests
+
+The engine's tests run with SwiftPM and need to be told where `7zz` is; the
+ones that use it skip themselves otherwise. The app's tests run inside the app
+and work on real archives.
+
+```sh
+cd Packages/ArchiveKit
+MACUNZIP_7ZZ="$(pwd)/../../App/Binaries/7zz" swift test
+cd ../..
+xcodebuild -project MacUnzip.xcodeproj -scheme MacUnzip -destination 'platform=macOS' \
+  -only-testing:MacUnzipTests -test-timeouts-enabled YES \
+  -default-test-execution-time-allowance 90 -maximum-test-execution-time-allowance 180 test
+```
+
+### Screenshots
+
+The home page's screenshots are captured from a Debug build of the app with
+fictional files. The script opens the app in the background, saves the app's
+preferences and clears them so the capture starts as on a first launch, and puts
+them back afterwards. The terminal running it needs Accessibility and Screen
+Recording permission.
+
+```sh
+xcodebuild -project MacUnzip.xcodeproj -scheme MacUnzip -derivedDataPath build/dd build
+swift Scripts/capture_screenshots.swift light
+swift Scripts/capture_screenshots.swift dark
+```
+
+### Benchmarks
+
+The numbers in the release notes come from [bench.sh](../Scripts/bench.sh). It
+makes the corpus once with [bench_corpus.py](../Scripts/bench_corpus.py), which
+needs `python3` and about 2.3 GB under `build/bench/corpus`, then runs the
+engine's `archivekit-bench` over it and prints the median of each operation per
+archive. The v1.3.1 column was measured with the harness of that version's
+branch on the same corpus.
+
+```sh
+./Scripts/bench.sh 3
+```
 
 ## Direct distribution
 
-The [packaging script](../Scripts/package_release.sh) builds and checks the app, then creates the DMG and checksum. It runs [prepare_7zz.sh](../Scripts/prepare_7zz.sh) to verify the pinned official 7-Zip 26.03 macOS archive and stage the arm64 `7zz` in `App/Binaries/`. The Release app includes the executable and upstream notices, so end users can use 7z without Homebrew. The script takes the default app version from [project.yml](../project.yml).
+The [packaging script](../Scripts/package_release.sh) builds the app, checks it,
+and makes the DMG and its checksum: `build/MacUnzip-<version>.dmg` and
+`.sha256`. The version comes from [project.yml](../project.yml). The script runs
+[prepare_7zz.sh](../Scripts/prepare_7zz.sh) first, so the app carries the
+verified `7zz` and its notices. With `--skip-sign` the app is signed ad hoc.
 
-For a Developer ID release, use the [signing and notarization runbook](SIGNING_RUNBOOK.md). Check the staged app on a clean macOS installation, including engine detection and the embedded dylibs. Publish the DMG and its checksum on [GitHub Releases](https://github.com/smkzw/Mac-Unzip/releases) once the release checks pass.
+```sh
+./Scripts/package_release.sh --skip-sign
+```
 
-The DMG staging script copies [the application license](LICENSE.md) and [third-party notices](THIRD_PARTY_NOTICES.md). The repository [SPDX inventory](SBOM.spdx.json) covers the source and build configuration. It pins the upstream 7-Zip archive and the arm64 executable separately. Use the verified release contents to record the resolved dylibs and other artifact-specific metadata. Reconcile the in-app component list with the verified release contents.
+The checks it makes: the app is arm64, its signature verifies, it links only
+system libraries (`/usr/lib/libarchive.2.dylib` among them) and carries no
+dylib of its own, both app extensions are in the bundle, and the bundled `7zz`
+has the pinned digest and runs.
+
+For a Developer ID release, set `MACUNZIP_SIGNING_IDENTITY` and
+`MACUNZIP_TEAM_ID` and follow the [signing and notarization
+runbook](SIGNING_RUNBOOK.md). Check the staged app on a clean macOS installation
+before publishing, including the Finder and Quick Look extensions.
+
+## Publishing
+
+[publish_release.sh](../Scripts/publish_release.sh) checks that the DMG, its
+checksum and `Distribution/RELEASE_NOTES_v<version>.md` are there and agree,
+that nothing is left uncommitted, and that the tag is free. It only prints what
+it would do until it is given `--yes`.
+
+```sh
+./Scripts/publish_release.sh --version 2.0           # dry run
+./Scripts/publish_release.sh --version 2.0 --yes     # pushes and creates the release
+```
+
+The DMG staging folder holds the app, the [application license](LICENSE.md),
+the [third-party notices](THIRD_PARTY_NOTICES.md) and a link to Applications.
+The repository [SPDX inventory](SBOM.spdx.json) lists what goes into a release.
 
 ## GitHub Actions
 
-The [workflow](../../.github/workflows/build.yml) defines separate ArchiveKit and app jobs. The app job regenerates the Xcode project, checks project-file drift, and uploads a CI ZIP. Check the toolchain logged by each job against the Swift 6.2 requirement. Signing, notarization, and DMG publication are separate release steps.
+The [workflow](../../.github/workflows/build.yml) has two jobs. The first runs
+the engine's tests and fails if one was skipped. The second checks that the
+checked-in project lists every source file, builds the app, runs its tests, and
+verifies that the build links only system libraries and carries the pinned
+`7zz`; it uploads the app as an artifact. Signing, notarization and the DMG are
+the release steps above.

@@ -19,30 +19,25 @@
 set -euo pipefail
 
 # -----------------------------------------------------------------------------
-# Configuration (TODO: Replace placeholder values)
+# Configuration
 # -----------------------------------------------------------------------------
 
 APP_NAME="MacUnzip"
-BUNDLE_ID="com.smkzw.MacUnzip"
 
 # Paths — resolve first so version lookup can read project.yml.
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${PROJECT_DIR}/build"
 ARCHIVE_PATH="${BUILD_DIR}/${APP_NAME}.xcarchive"
 APP_PATH="${ARCHIVE_PATH}/Products/Applications/${APP_NAME}.app"
-# Real entitlements live in App/ (not Distribution/).
-ENTITLEMENTS="${PROJECT_DIR}/App/MacUnzip.entitlements"
 
 # Prefer MARKETING_VERSION from project.yml (single source of truth).
 DEFAULT_VERSION="$(sed -n 's/.*MARKETING_VERSION: *"\([^"]*\)".*/\1/p' "${PROJECT_DIR}/project.yml" 2>/dev/null | head -1)"
 VERSION="${DEFAULT_VERSION:-1.1.6}"
 
-# Override via env (CI/secrets) or --version. Do not hardcode secrets in this file.
-SIGNING_IDENTITY="${MACUNZIP_SIGNING_IDENTITY:-Developer ID Application: YOUR NAME (TEAM_ID)}"
-TEAM_ID="${MACUNZIP_TEAM_ID:-TEAM_ID}"
-
-# Reproducible build timestamp (2026-07-27T00:00:00Z)
-export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1785081600}"
+# The version can be overridden with --version. The signing identity and team
+# come from the environment; they are never written into this file.
+SIGNING_IDENTITY="${MACUNZIP_SIGNING_IDENTITY:-}"
+TEAM_ID="${MACUNZIP_TEAM_ID:-}"
 
 SKIP_SIGN=false
 
@@ -68,6 +63,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# A release to be signed needs an identity; without --skip-sign there is no way around that.
+if [[ "${SKIP_SIGN}" != "true" && ( -z "${SIGNING_IDENTITY}" || -z "${TEAM_ID}" ) ]]; then
+  echo "ERROR: set MACUNZIP_SIGNING_IDENTITY and MACUNZIP_TEAM_ID, or pass --skip-sign."
+  exit 1
+fi
+
 # Computed after arg parsing so --version overrides are reflected in the DMG name.
 OUTPUT_DMG="${BUILD_DIR}/${APP_NAME}-${VERSION}.dmg"
 
@@ -78,7 +79,6 @@ OUTPUT_DMG="${BUILD_DIR}/${APP_NAME}-${VERSION}.dmg"
 echo "=== Step 1: Building Release archive ==="
 echo "  Project: ${PROJECT_DIR}"
 echo "  Version: ${VERSION}"
-echo "  SOURCE_DATE_EPOCH: ${SOURCE_DATE_EPOCH}"
 
 
 # Clean previous build (safe: only removes our build directory)
@@ -120,7 +120,6 @@ if [[ "${SKIP_SIGN}" == "true" ]]; then
     CODE_SIGN_STYLE=Manual \
     DEVELOPMENT_TEAM="" \
     MARKETING_VERSION="${VERSION}" \
-    CURRENT_PROJECT_VERSION="1" \
     -quiet
 else
   echo "  Signing: ${SIGNING_IDENTITY}"
@@ -135,7 +134,6 @@ else
     DEVELOPMENT_TEAM="${TEAM_ID}" \
     ENABLE_HARDENED_RUNTIME=YES \
     MARKETING_VERSION="${VERSION}" \
-    CURRENT_PROJECT_VERSION="1" \
     -quiet
 fi
 
@@ -173,8 +171,12 @@ echo ""
 echo "=== Step 3: Verifying code signature ==="
 
 if [[ "${SKIP_SIGN}" == "true" ]]; then
-  echo "  Signing skipped; verifying ad-hoc signature..."
-  codesign --verify --verbose=2 "${APP_PATH}" || true
+  echo "  Signed ad hoc; verifying the signature, extensions included..."
+  codesign --verify --deep --strict --verbose=2 "${APP_PATH}" || {
+    echo "ERROR: the ad-hoc signature does not verify."
+    exit 1
+  }
+  echo "  Signature: VALID (ad hoc, not notarized)"
 else
   # Verify hardened runtime (capture first: grep -q in a pipe would SIGPIPE codesign under pipefail)
   CODESIGN_INFO="$(codesign -dvvv "${APP_PATH}" 2>&1)"
@@ -196,14 +198,26 @@ else
   fi
 fi
 
-# Fail if Homebrew absolute paths remain (embed-dylibs regression).
+# The app must stand on the system libraries alone: libarchive and zlib come
+# with macOS, and nothing is copied into the bundle.
 BIN_FOR_CHECK="${APP_PATH}/Contents/MacOS/${APP_NAME}"
-if otool -L "${BIN_FOR_CHECK}" | grep -E '/opt/homebrew|/usr/local/opt' >/dev/null; then
-  echo "ERROR: Binary still links Homebrew absolute dylib paths."
-  otool -L "${BIN_FOR_CHECK}"
+LINKED="$(otool -L "${BIN_FOR_CHECK}")"
+if grep -E '/opt/homebrew|/usr/local/opt|@rpath' <<< "${LINKED}" >/dev/null; then
+  echo "ERROR: Binary links a library outside the system folders."
+  echo "${LINKED}"
   exit 1
 fi
-echo "  Self-contained dylibs: OK"
+if ! grep -q $'^\t/usr/lib/libarchive\.2\.dylib' <<< "${LINKED}"; then
+  echo "ERROR: Binary does not link the system libarchive."
+  echo "${LINKED}"
+  exit 1
+fi
+if find "${APP_PATH}" -name '*.dylib' | grep -q .; then
+  echo "ERROR: App bundle carries dylibs:"
+  find "${APP_PATH}" -name '*.dylib'
+  exit 1
+fi
+echo "  System libraries only: OK"
 
 # Require pinned bundled 7zz + license notices (7z/RAR/DMG/ISO support).
 BUNDLED_7ZZ="${APP_PATH}/Contents/Resources/Binaries/7zz"
@@ -248,10 +262,12 @@ if [[ "${SKIP_SIGN}" != "true" ]]; then
     echo "ERROR: bundled 7zz is not covered by a valid code signature"
     exit 1
   }
-else
-  # Ad-hoc archive still seals Resources; deep verify the app payload when possible.
-  codesign --verify --deep --verbose=2 "${APP_PATH}" 2>/dev/null || true
 fi
+# Ad hoc or not, the helper carries a signature of its own and it must hold.
+codesign --verify --strict "${BUNDLED_7ZZ}" || {
+  echo "ERROR: the bundled 7zz has no valid signature"
+  exit 1
+}
 echo "  Bundled 7zz: OK (26.03 arm64, pinned hash, notices present)"
 
 # -----------------------------------------------------------------------------
@@ -322,37 +338,20 @@ case "${SHA_NAME_FIELD}" in
 esac
 
 # -----------------------------------------------------------------------------
-# Step 6: Notarization (NOT EXECUTED - DOCUMENTED ONLY)
+# Step 6: Notarization (a separate, manual step)
 # -----------------------------------------------------------------------------
 
 echo ""
 echo "=== Step 6: Notarization ==="
-echo "  STATUS: NOT EXECUTED (template mode)"
-echo ""
-echo "  To notarize, run the following commands manually:"
-echo ""
-echo "  # Submit for notarization:"
-echo "  xcrun notarytool submit ${OUTPUT_DMG} \\"
-echo "    --keychain-profile \"AC_NOTARY_PROFILE\" \\"
-echo "    --wait"
-echo ""
-echo "  # After notarization succeeds, staple:"
-echo "  xcrun stapler staple ${OUTPUT_DMG}"
-echo ""
-echo "  # Verify:"
-echo "  xcrun stapler validate ${OUTPUT_DMG}"
-echo ""
-echo "  See Distribution/SIGNING_RUNBOOK.md for full instructions."
-
-# TODO: Uncomment below ONLY when user explicitly authorizes notarization
-# -----------------------------------------------------------------------
-# xcrun notarytool submit "${OUTPUT_DMG}" \
-#   --keychain-profile "AC_NOTARY_PROFILE" \
-#   --wait
-#
-# xcrun stapler staple "${OUTPUT_DMG}"
-# xcrun stapler validate "${OUTPUT_DMG}"
-# -----------------------------------------------------------------------
+if [[ "${SKIP_SIGN}" == "true" ]]; then
+  echo "  Not done: an ad-hoc signed build cannot be notarized."
+  echo "  macOS will refuse to open it the first time; the release notes say how to allow it."
+else
+  echo "  Not done here. Submit the DMG, then staple it:"
+  echo "    xcrun notarytool submit \"${OUTPUT_DMG}\" --keychain-profile <profile> --wait"
+  echo "    xcrun stapler staple \"${OUTPUT_DMG}\""
+  echo "  See Distribution/SIGNING_RUNBOOK.md."
+fi
 
 # -----------------------------------------------------------------------------
 # Summary

@@ -22,56 +22,91 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-26%2B-2563EB" alt="macOS 26 or later">
   <img src="https://img.shields.io/badge/Apple%20silicon-arm64-334155" alt="Apple silicon arm64">
-  <img src="https://img.shields.io/badge/Swift-6.2-F05138" alt="Swift 6.2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18794E" alt="MIT License"></a>
 </p>
 
 ![MacUnzip browsing an example archive and previewing an image in light mode](ArchiveWorkbench/Assets/screenshots/app_media_light.png)
 
-## Browse, preview, extract
+## One window, every archive
 
-Drop an archive into the window to browse or search its contents. Open supported nested archives, extract selected files, or extract the whole archive. Preview supported images, videos, PDFs, Markdown, and Office documents inside the app. Preview availability depends on the file and the system. Some previews use temporary local storage.
+Drop archives on the window and each opens in its own tab. Browse them as a list or as a gallery of the pictures and videos inside, move through folders with the path bar, search as you type, and sort by clicking a column header. Select an item to see it in the preview pane with Quick Look, or press Space. Drag items out to the Finder, or extract a selection or the whole archive.
 
-Start a new archive by dropping in files and folders. Creation includes a preflight check, format-specific compression settings, and AES-256 protection for ZIP and 7z. ZIP also has a Windows compatibility preset.
+Drop several archives at once and they are extracted in turn; the queue can be stopped at any time. ZIP and 7z archives can be changed in place: add, rename, or remove items. A change is written to a copy first and replaces the original only when that copy is sound.
 
 [Welcome screen](ArchiveWorkbench/Assets/screenshots/app_welcome.png) · [Dark mode](ArchiveWorkbench/Assets/screenshots/app_media_dark.png) · [Create an archive](ArchiveWorkbench/Assets/screenshots/creation.png)
 
 The screenshots show fictional example files.
 
-## Supported formats
+## Create archives
+
+Drag files and folders in and pick a format: ZIP, 7z, TAR, TAR.GZ, TAR.BZ2, or TAR.XZ, with the compression level to go with it. ZIP and 7z can be protected with AES-256; ZIP also offers ZipCrypto for older tools. The window stays responsive while the archive is written.
+
+## A faster engine
+
+v2.0 replaced the engine. A ZIP is listed from its central directory and extracted in parallel. 7z, RAR, and the other formats go through a bundled 7-Zip 26.03. Every listing is cached, so opening an archive again is immediate. Measured on one machine against v1.3.1, engine only ([how, and what did not get faster](ArchiveWorkbench/Distribution/RELEASE_NOTES_v2.0.md)):
+
+| | v1.3.1 | v2.0 |
+| --- | --- | --- |
+| List a ZIP with 100,000 entries | 228 ms | 16 ms |
+| List a 7z with 50,000 entries | 5.32 s | 106 ms |
+| Open that 7z again, from the cache | 5.32 s | 7 ms |
+| Extract a ZIP with 100,000 small files | 11.9 s | 4.06 s |
+| Extract a 1 GB ZIP of 1000 files | 2.79 s | 248 ms |
+| Extract an AES-encrypted ZIP | 2.17 s | 126 ms |
+| Extract a 7z that contains folders, or a ZIP holding one 512 MB file | failed | works |
+
+## Formats
 
 | Format | Browse and extract | Create |
 | --- | --- | --- |
-| ZIP | Yes, including supported AES and ZipCrypto archives | Yes |
-| TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST | Yes | TAR.GZ, TAR.XZ, TAR.ZST |
-| 7z | Yes, including supported password-protected archives | Yes |
-| RAR | With `7zz`. Some methods use the external RARLAB tool when available | With the external [RARLAB `rar` tool](https://www.rarlab.com/download.htm) |
-| DMG, ISO | Read-only access to supported images via `7zz`, with extraction to a separate destination | — |
+| ZIP | Yes, including AES- and ZipCrypto-encrypted archives | Yes |
+| 7z | Yes: solid, encrypted, and split volumes | Yes |
+| TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST | Yes | All but TAR.ZST |
+| RAR | Yes: RAR 5, including encrypted file names | — |
+| DMG, ISO, WIM | Yes | — |
+| JAR and other ZIP-based files | Yes | — |
+| A lone `.zst` or `.xz` stream | Yes | — |
+
+Each row was tried on a sample archive. CAB, LHA, XAR, cpio, AR, and RAR 4 are read by the same two libraries and are expected to work, but no sample of them is on hand. Creating RAR and TAR.ZST was dropped in v2.0, along with the Homebrew packages and the online engine check that earlier versions needed.
 
 ## Install
 
 MacUnzip requires **macOS 26 or later on Apple silicon (arm64)**.
 
-1. Open [GitHub Releases](https://github.com/smkzw/Mac-Unzip/releases) and choose a release with a DMG asset.
-2. Open the DMG and drag **MacUnzip** to **Applications**. Refer to the release notes for signing and verification details.
-3. Release builds of v1.3.0 include 7-Zip `7zz` 26.03 (arm64) for 7z, with no Homebrew setup required. RAR creation still uses the separately installed RARLAB `rar` tool.
+1. Open [GitHub Releases](https://github.com/smkzw/Mac-Unzip/releases) and download `MacUnzip-2.0.dmg`. The `.sha256` file beside it holds its checksum.
+2. Open the DMG and drag **MacUnzip** to **Applications**.
+3. The app is signed ad hoc and not notarized. If macOS refuses to open it, make sure the download came from this repository, then choose **Open Anyway** under **System Settings → Privacy & Security**.
+
+To get MacUnzip's commands into the Finder's context menu, turn on its Finder extension under **System Settings → General → Login Items & Extensions**.
 
 ## Build from source
 
-Use **Xcode 26 with the Swift 6.2 toolchain** and Homebrew. Run the following commands from an Apple silicon Mac.
+**Xcode 26 or later** is all it takes: no Homebrew packages, and no Swift packages to resolve.
 
 ```sh
 git clone https://github.com/smkzw/Mac-Unzip.git
 cd Mac-Unzip/ArchiveWorkbench
-brew install libarchive xz zstd lz4 libb2
+./Scripts/prepare_7zz.sh    # fetches the pinned 7-Zip and checks its SHA-256
 open MacUnzip.xcodeproj
 ```
 
-In Xcode, select the **MacUnzip** scheme and **My Mac**, then run. A Debug build from source can use a detected external [7-Zip `7zz`](https://www.7-zip.org/download.html). The checked-in project can be regenerated with XcodeGen after editing `project.yml`. [Build and distribution guide](ArchiveWorkbench/Distribution/BUILD_PROFILES.md)
+Select the **MacUnzip** scheme and **My Mac**, then run. [project.yml](ArchiveWorkbench/project.yml) is the XcodeGen source of the checked-in project. Tests, screenshots, packaging, and signing are covered in the [build and distribution guide](ArchiveWorkbench/Distribution/BUILD_PROFILES.md).
 
 ## Security and privacy
 
-Archive handling runs locally. Extraction applies path checks and resource limits, with additional checks for unsafe entries according to the selected engine. Settings and recent archives are stored locally. The optional engine-version check is off by default and retrieves version metadata when requested. It does not download or replace executables.
+Everything runs on your Mac. The app contains no network code: nothing is downloaded, looked up, or sent.
+
+An archive is treated as input to be careful with:
+
+- A path that climbs out of the destination (`..`, or an absolute path) is not written where it points. Such entries are listed at the top, as stored.
+- A link is made only where its target stays inside what is extracted. Anything else is skipped and reported.
+- Extraction stops at a size budget and asks first, so a small archive cannot fill the disk unnoticed.
+- A change to an archive is made on a copy. An interrupted change leaves the original as it was.
+- A password handed to 7-Zip goes through a pipe, never onto the command line where other processes could read it.
+- Files taken from a downloaded archive keep its quarantine mark, so Gatekeeper still checks them.
+- The tags, icons, and attributes Finder stores in `__MACOSX` are put back on their files instead of being left behind as junk.
+
+Settings, the list of recent archives, and a cache of archive listings stay on your Mac, the cache under `~/Library/Caches/MacUnzip`. Delete the cache whenever you like; it is rebuilt. The names inside an archive with encrypted file names are never written to it.
 
 ## License and feedback
 

@@ -87,4 +87,25 @@ final class LayoutTests: EngineTestCase {
         } catch ArchiveError.io { }
         XCTAssertEqual(Fixture.contents(root), ["Trip.zip"])
     }
+
+    func testItemsCanBePutStraightIntoAFolderThatIsThere() async throws {
+        let out = try Fixture.folder("out", in: root)
+        try Data("old".utf8).write(to: out.appendingPathComponent("a.txt"))
+        let outcome = try await archive(trip + [.text("a.txt", "new")], "Notes.zip").extract(to: .into(out))
+        XCTAssertEqual(outcome.destination.path, out.path)
+        XCTAssertEqual(Fixture.contents(out), ["Trip", "Trip/day1.txt", "Trip/day2.txt", "a 2.txt", "a.txt"])
+        XCTAssertEqual(try Fixture.text(at: out.appendingPathComponent("a.txt")), "old")
+        XCTAssertEqual(try Fixture.text(at: out.appendingPathComponent("a 2.txt")), "new")
+        XCTAssertEqual(Fixture.contents(out.appendingPathComponent("Trip")), ["day1.txt", "day2.txt"])
+        XCTAssertEqual(leftovers(), [])
+    }
+
+    func testAFolderThatIsNotThereIsRefused() async throws {
+        let missing = root.appendingPathComponent("nowhere", isDirectory: true)
+        do {
+            _ = try await archive(trip, "Trip.zip").extract(to: .into(missing))
+            XCTFail("expected the missing folder to be refused")
+        } catch ArchiveError.io { }
+        XCTAssertEqual(Fixture.contents(root), ["Trip.zip"])
+    }
 }

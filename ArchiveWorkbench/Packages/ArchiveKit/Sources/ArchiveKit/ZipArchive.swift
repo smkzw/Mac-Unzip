@@ -270,7 +270,9 @@ enum ZipEntryDecoder {
                 override: raw.usesUTF8Name ? .automatic : preference
             )
             decoded = detection.decodedName
-            repaired = !raw.usesUTF8Name
+            // Repaired means read in another encoding. Bytes that are UTF-8 without
+            // the flag (what the `zip` command writes) come out exactly as stored.
+            repaired = !raw.usesUTF8Name && Array(decoded.utf8) != nameBytes
         }
         let isDirectory = raw.isDirectory || nameBytes.last == UInt8(ascii: "/")
         let (path, safe, depth) = PathNormalizer.normalize(decoded, isDirectory: isDirectory)

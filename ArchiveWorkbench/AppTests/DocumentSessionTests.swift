@@ -1,0 +1,521 @@
+import ArchiveKit
+import UniformTypeIdentifiers
+import XCTest
+@testable import MacUnzip
+
+/// A step that did not finish in time, named.
+private struct TimedOut: Error {
+    let step: String
+}
+
+/// The app's own logic on real archives: what a session does with one, and
+/// what it says about it. No window is involved.
+@MainActor
+final class DocumentSessionTests: XCTestCase {
+    private var root: URL!
+    private var app: AppModel!
+    /// What the test host's settings held before: the app's own, not a copy.
+    private var saved: [String: Any?] = [:]
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("MacUnzipTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let keys = [
+            AppPreferences.Key.extractionDestination, AppPreferences.Key.revealAfterExtraction, AppPreferences.Key.createFormat,
+            AppPreferences.Key.createLevel, AppPreferences.Key.createEncryptNames, AppPreferences.Key.showPreview,
+            AppPreferences.Key.viewMode, AppPreferences.Key.sort, "recent.archives",
+        ]
+        for key in keys {
+            saved[key] = UserDefaults.standard.object(forKey: key)
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        let engine = ArchiveEngine(configuration: EngineConfiguration(
+            cacheDirectory: root.appendingPathComponent("index", isDirectory: true),
+            journalDirectory: root.appendingPathComponent("journal", isDirectory: true)
+        ))
+        app = AppModel(engine: engine)
+    }
+
+    override func tearDown() async throws {
+        for (key, value) in saved {
+            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// Work is done a moment after it is asked for: wait for its result.
+    private func settle(_ step: String = "the work", timeout: TimeInterval = 30, until done: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
+        while !done() {
+            if ContinuousClock.now > deadline {
+                XCTFail("\(step) did not finish in \(timeout) s")
+                throw TimedOut(step: step)
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    /// A folder (`README.md`, `docs/guide.pdf`, `docs/notes.txt`) archived under its own name.
+    private func fixture(_ name: String, password: String? = nil, format: CreationRequest.Format = .zip) async throws -> URL {
+        let source = root.appendingPathComponent(name, isDirectory: true)
+        let docs = source.appendingPathComponent("docs", isDirectory: true)
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        try Data("readme".utf8).write(to: source.appendingPathComponent("README.md"))
+        // Bytes that do not compress: a run of one byte would trip the zip-bomb guard.
+        try Self.noise(count: 50_000).write(to: docs.appendingPathComponent("guide.pdf"))
+        try Self.noise(count: 900).write(to: docs.appendingPathComponent("notes.txt"))
+        var request = CreationRequest(folder: root, name: name, format: format, inputs: [source])
+        request.password = password.map(SecurePassword.init)
+        return try await app.engine.create(request).archives[0]
+    }
+
+    private func opened(_ archive: URL) async throws -> DocumentSession {
+        let session = DocumentSession(url: archive, in: app)
+        try await settle("opening", until: { session.isReady && !session.rows.isEmpty })
+        return session
+    }
+
+    /// Pseudo-random bytes, the same on every run (SplitMix64).
+    private static func noise(count: Int) -> Data {
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(count)
+        while bytes.count < count {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var mixed = state
+            mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+            mixed ^= mixed >> 31
+            withUnsafeBytes(of: mixed) { bytes.append(contentsOf: $0) }
+        }
+        return Data(bytes.prefix(count))
+    }
+
+    private func names(_ session: DocumentSession) -> [String] { session.rows.map(\.name) }
+
+    /// What the app said once it was done: a toast, or a failure it is showing.
+    private var said: String {
+        "\(app.toast?.text ?? "no toast") | \(app.prompt.map { String(describing: $0) } ?? "no prompt")"
+    }
+
+    /// Waits for the session to finish and report; fails with what it said if that was a failure.
+    private func finished(_ session: DocumentSession, _ step: String) async throws {
+        try await settle(step, until: { !session.busy && (app.toast != nil || app.prompt != nil || session.lock != nil) })
+        if app.prompt != nil || session.lock != nil { XCTFail("\(step): \(said) · lock attempts \(session.lock?.attempts ?? -1)") }
+    }
+
+    // MARK: Browsing
+
+    func testOpeningShowsTheTopLevelAndFoldersOpenInPlace() async throws {
+        let session = try await opened(try await fixture("项目"))
+        XCTAssertEqual(names(session), ["项目"])
+        XCTAssertEqual(session.info?.formatName, "ZIP")
+        XCTAssertEqual(session.tree?.breadcrumb(to: nil).map(\.name), [""])
+        XCTAssertFalse(session.canGoBack)
+
+        let folder = session.rows[0].id
+        session.enter(folder)
+        try await settle("entering", until: { session.rows.count == 2 })
+        XCTAssertEqual(names(session), ["docs", "README.md"])
+        XCTAssertEqual(session.tree?.breadcrumb(to: session.folder).map(\.name), ["", "项目"])
+        XCTAssertTrue(session.canGoBack)
+        XCTAssertFalse(session.canGoForward)
+
+        XCTAssertTrue(session.goUp())
+        try await settle("going up", until: { session.folder == nil && names(session) == ["项目"] })
+        // Going up is a new place, not a step back: there is nothing to go forward to.
+        XCTAssertFalse(session.canGoForward)
+
+        XCTAssertTrue(session.goBack())
+        try await settle("going back", until: { session.folder == folder && session.rows.count == 2 })
+        XCTAssertTrue(session.goForward())
+        try await settle("going forward", until: { session.folder == nil && names(session) == ["项目"] })
+        XCTAssertFalse(session.goForward())
+        // Already at the top: the caller reveals the archive instead.
+        XCTAssertFalse(session.goUp())
+    }
+
+    func testSortingChangesTheOrderAndIsRemembered() async throws {
+        let session = try await opened(try await fixture("排序"))
+        session.enter(session.rows[0].id)
+        try await settle("entering", until: { session.rows.count == 2 })
+        session.enter(session.rows.first { $0.name == "docs" }!.id)
+        try await settle("entering docs", until: { session.rows.count == 2 && session.rows.allSatisfy { !$0.isDirectory } })
+        XCTAssertEqual(names(session), ["guide.pdf", "notes.txt"])
+
+        var version = session.rowsVersion
+        session.sort = SortRule(key: .name, ascending: false)
+        try await settle("descending", until: { session.rowsVersion > version })
+        XCTAssertEqual(names(session), ["notes.txt", "guide.pdf"])
+
+        version = session.rowsVersion
+        session.sort = SortRule(key: .size, ascending: false)
+        try await settle("by size", until: { session.rowsVersion > version })
+        XCTAssertEqual(names(session), ["guide.pdf", "notes.txt"])
+        XCTAssertEqual(AppPreferences.sort, SortRule(key: .size, ascending: false))
+    }
+
+    func testSearchNarrowsTheWholeArchiveAndClearingRestoresTheFolder() async throws {
+        let session = try await opened(try await fixture("搜索"))
+        session.searchText = "txt"
+        try await settle("searching", until: { session.matches != nil })
+        XCTAssertEqual(names(session), ["notes.txt"])
+        XCTAssertEqual(session.matches, 1)
+        XCTAssertTrue(session.isSearching)
+
+        session.searchText = ""
+        try await settle("clearing", until: { session.matches == nil && names(session) == ["搜索"] })
+        XCTAssertEqual(session.folder, nil)
+        XCTAssertEqual(session.searchText, "")
+    }
+
+    func testASelectionSurvivesResortingAndLeavingTheSearch() async throws {
+        let session = try await opened(try await fixture("选择"))
+        session.enter(session.rows[0].id)
+        try await settle("entering", until: { session.rows.count == 2 })
+        let readme = session.rows.first { $0.name == "README.md" }!.id
+        session.selection = [readme]
+        var version = session.rowsVersion
+        session.sort = SortRule(key: .name, ascending: false)
+        try await settle("sorting", until: { session.rowsVersion > version })
+        XCTAssertEqual(names(session), ["docs", "README.md"])
+        XCTAssertEqual(session.selection, [readme])
+
+        version = session.rowsVersion
+        session.enter(session.rows.first { $0.name == "docs" }!.id)
+        try await settle("entering docs", until: { session.rowsVersion > version && session.rows.allSatisfy { !$0.isDirectory } })
+        XCTAssertEqual(session.selection, [])
+    }
+
+    // MARK: Dragging out
+
+    /// What the Finder is handed when an item is dragged out of the list: a
+    /// file under its own name, a folder as itself, with nothing of what lies
+    /// above it in the archive, whichever way the Finder names the place.
+    func testADraggedOutFileAndFolderLandInTheFinderAsThemselves() async throws {
+        // How the Finder names where a promised item goes: exactly, or only by its folder.
+        let places: [(file: (URL) -> URL, folder: (URL) -> URL)] = [
+            ({ $0.appendingPathComponent("README.md") }, { $0 }),
+            ({ $0 }, { $0.appendingPathComponent("docs", isDirectory: true) }),
+            ({ $0.appendingPathComponent("README.md") }, { $0.appendingPathComponent("docs") }),
+        ]
+        for (format, place) in zip([CreationRequest.Format.zip, .sevenZip, .tarGzip], places) {
+            let kind = format.rawValue
+            let session = try await opened(try await fixture("项目-\(kind)", format: format))
+            guard let project = session.rows.first else { return XCTFail("nothing listed") }
+            session.enter(project.id)
+            try await settle("entering", until: { session.rows.count == 2 })
+            let delivered = root.appendingPathComponent("Delivered-\(kind)", isDirectory: true)
+            try FileManager.default.createDirectory(at: delivered, withIntermediateDirectories: true)
+
+            let readme = try XCTUnwrap(session.rows.first { $0.name == "README.md" }, kind)
+            let file = try XCTUnwrap(session.promise(for: readme.id), kind)
+            let writeFile = try XCTUnwrap(file.delegate as? EntryPromise, kind)
+            XCTAssertEqual(writeFile.filePromiseProvider(file, fileNameForType: file.fileType), "README.md")
+            try await writeFile.filePromiseProvider(NSFilePromiseProvider(fileType: file.fileType, delegate: writeFile), writePromiseTo: place.file(delivered))
+            XCTAssertEqual(try Data(contentsOf: delivered.appendingPathComponent("README.md")), Data("readme".utf8), kind)
+
+            let docs = try XCTUnwrap(session.rows.first { $0.name == "docs" }, kind)
+            let promised = try XCTUnwrap(session.promise(for: docs.id), kind)
+            XCTAssertEqual(promised.fileType, UTType.folder.identifier)
+            let writeFolder = try XCTUnwrap(promised.delegate as? EntryPromise, kind)
+            try await writeFolder.filePromiseProvider(NSFilePromiseProvider(fileType: promised.fileType, delegate: writeFolder), writePromiseTo: place.folder(delivered))
+            XCTAssertEqual(try names(in: delivered.appendingPathComponent("docs")), ["guide.pdf", "notes.txt"], kind)
+            // Nothing else is left where it landed.
+            XCTAssertEqual(try names(in: delivered), ["README.md", "docs"], kind)
+        }
+    }
+
+    /// A folder with nothing below it comes out as that: an empty folder, never
+    /// the whole archive.
+    func testAnEmptyFolderIsDraggedOutAsAnEmptyFolder() async throws {
+        let source = root.appendingPathComponent("空", isDirectory: true)
+        try FileManager.default.createDirectory(at: source.appendingPathComponent("空文件夹"), withIntermediateDirectories: true)
+        let archive = try await app.engine.create(CreationRequest(folder: root, name: "空", format: .zip, inputs: [source])).archives[0]
+        let session = try await opened(archive)
+        guard let top = session.rows.first else { return XCTFail("nothing listed") }
+        session.enter(top.id)
+        try await settle("entering", until: { session.rows.contains { $0.name == "空文件夹" } })
+        let delivered = root.appendingPathComponent("Delivered", isDirectory: true)
+        try FileManager.default.createDirectory(at: delivered, withIntermediateDirectories: true)
+
+        let empty = try XCTUnwrap(session.rows.first { $0.name == "空文件夹" })
+        let promised = try XCTUnwrap(session.promise(for: empty.id))
+        XCTAssertEqual(promised.fileType, UTType.folder.identifier)
+        let write = try XCTUnwrap(promised.delegate as? EntryPromise)
+        try await write.filePromiseProvider(NSFilePromiseProvider(fileType: promised.fileType, delegate: write), writePromiseTo: delivered)
+        let landed = delivered.appendingPathComponent("空文件夹")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: landed.path), "the folder was not written")
+        XCTAssertEqual(try names(in: landed), [])
+        XCTAssertEqual(try names(in: delivered), ["空文件夹"])
+    }
+
+    func testNothingIsDraggedOutOfAnArchiveWaitingForItsPassword() async throws {
+        let session = try await opened(try await fixture("加密", password: "test123"))
+        XCTAssertNil(session.lock, "the fixture asked before anything was taken out")
+        XCTAssertNil(session.promise(for: session.rows[0].id))
+    }
+
+    private func names(in folder: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+    }
+
+    // MARK: Extracting
+
+    func testExtractingWritesTheArchiveIntoTheFolderChosen() async throws {
+        let session = try await opened(try await fixture("解压"))
+        let destination = root.appendingPathComponent("out", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        session.extract(to: .folder(destination))
+        try await finished(session, "extracting")
+        XCTAssertFalse(session.busy)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path), ["解压"], "\(app.toast?.text ?? "") · \(String(describing: app.prompt))")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.appendingPathComponent("解压").path).sorted(), ["README.md", "docs"])
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("解压/docs/notes.txt")).count, 900)
+        XCTAssertEqual(app.toast?.text.contains("已解压"), true, said)
+    }
+
+    func testExtractingASelectionTakesOnlyThat() async throws {
+        let session = try await opened(try await fixture("选中"))
+        session.enter(session.rows[0].id)
+        try await settle("entering", until: { session.rows.count == 2 })
+        let docs = session.rows.first { $0.name == "docs" }!
+        let destination = root.appendingPathComponent("out", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        session.extract(selection: [docs.id], to: .folder(destination))
+        try await finished(session, "extracting")
+        // A selection keeps the folders it is stored in.
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path), ["选中"])
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: destination.appendingPathComponent("选中/docs").path)), ["guide.pdf", "notes.txt"])
+    }
+
+    func testVerifyingAnIntactArchivePasses() async throws {
+        let session = try await opened(try await fixture("校验"))
+        session.verify()
+        try await finished(session, "verifying")
+        XCTAssertEqual(app.toast?.text.contains("校验通过"), true, said)
+    }
+
+    // MARK: Password
+
+    func testAnArchiveWithHiddenNamesWaitsCountsWrongPasswordsAndResumes() async throws {
+        let archive = try await fixture("秘密", password: "test123", format: .sevenZip)
+        let session = DocumentSession(url: archive, in: app)
+        try await settle("asking", until: { session.lock != nil })
+        XCTAssertEqual(session.phase, .loading)
+        XCTAssertTrue(session.rows.isEmpty)
+        XCTAssertFalse(session.canDragOut)
+
+        session.unlock(with: "wrong")
+        try await settle("rejecting", until: { session.lock?.attempts == 1 })
+        session.unlock(with: "also wrong")
+        try await settle("rejecting again", until: { session.lock?.attempts == 2 })
+
+        session.unlock(with: "test123")
+        try await settle("unlocking", until: { session.isReady && !session.rows.isEmpty })
+        XCTAssertNil(session.lock)
+        XCTAssertTrue(session.canDragOut)
+        XCTAssertEqual(names(session), ["秘密"])
+
+        // What follows needs no second password.
+        let destination = root.appendingPathComponent("out", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        session.extract(to: .folder(destination))
+        try await finished(session, "extracting")
+        XCTAssertNil(session.lock)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.appendingPathComponent("秘密").path).count, 2)
+    }
+
+    func testAnEncryptedZipOpensAndAsksWhenSomethingIsTakenOut() async throws {
+        let session = try await opened(try await fixture("加密包", password: "test123"))
+        XCTAssertNil(session.lock)
+        XCTAssertTrue(session.info?.needsPassword == true)
+        XCTAssertEqual(names(session), ["加密包"])
+
+        let destination = root.appendingPathComponent("out", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        session.extract(to: .folder(destination))
+        try await settle("asking", until: { session.lock != nil })
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertEqual(session.lock?.attempts, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.appendingPathComponent("加密包").path))
+
+        session.unlock(with: "nope")
+        try await settle("rejecting", until: { session.lock?.attempts == 1 })
+        session.unlock(with: "test123")
+        try await finished(session, "extracting")
+        XCTAssertNil(session.lock)
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("加密包/docs/notes.txt")).count, 900)
+    }
+
+    func testGivingUpOnThePasswordEndsTheTabWithAWord() async throws {
+        let archive = try await fixture("放弃", password: "test123", format: .sevenZip)
+        let session = DocumentSession(url: archive, in: app)
+        try await settle("asking", until: { session.lock != nil })
+        session.dismissLock()
+        XCTAssertNil(session.lock)
+        guard case let .failed(failure) = session.phase else { return XCTFail("\(session.phase)") }
+        XCTAssertEqual(failure.title, "需要密码")
+    }
+
+    // MARK: Changing the archive
+
+    func testDeletingAsksFirstThenRewritesTheArchive() async throws {
+        let archive = try await fixture("删除")
+        let session = try await opened(archive)
+        XCTAssertTrue(session.isEditable)
+        session.enter(session.rows[0].id)
+        try await settle("entering", until: { session.rows.count == 2 })
+        let readme = session.rows.first { $0.name == "README.md" }!.id
+        session.delete([readme])
+        guard case let .delete(listed, confirm) = app.prompt else { return XCTFail("\(String(describing: app.prompt))") }
+        XCTAssertEqual(listed, ["README.md"])
+        // Nothing happened yet.
+        XCTAssertEqual(names(session).count, 2)
+        confirm()
+        app.prompt = nil
+        try await finished(session, "deleting")
+        app.prompt.map { XCTFail("deleting: \(String(describing: $0))") }
+        XCTAssertEqual(names(session), ["docs"])
+        let onDisk = try await app.engine.open(archive)
+        XCTAssertEqual(onDisk.info.entries.map(\.path).sorted(), ["删除", "删除/docs", "删除/docs/guide.pdf", "删除/docs/notes.txt"])
+    }
+
+    func testRenamingMovesTheEntry() async throws {
+        let archive = try await fixture("改名")
+        let session = try await opened(archive)
+        session.enter(session.rows[0].id)
+        try await settle("entering", until: { session.rows.count == 2 })
+        let readme = session.rows.first { $0.name == "README.md" }!.id
+        session.rename(readme, to: "说明.md")
+        try await settle("renaming", until: { !session.busy && names(session).contains("说明.md") })
+        XCTAssertEqual(names(session), ["docs", "说明.md"])
+        let onDisk = try await app.engine.open(archive)
+        XCTAssertTrue(onDisk.info.entries.contains { $0.path == "改名/说明.md" })
+    }
+
+    func testAddingPutsTheFileInTheOpenFolder() async throws {
+        let archive = try await fixture("添加")
+        let session = try await opened(archive)
+        session.enter(session.rows[0].id)
+        try await settle("entering", until: { session.rows.count == 2 })
+        let extra = root.appendingPathComponent("extra.txt")
+        try Data("extra".utf8).write(to: extra)
+        session.add([extra], to: session.folder)
+        try await settle("adding", until: { !session.busy && names(session).contains("extra.txt") })
+        let onDisk = try await app.engine.open(archive)
+        XCTAssertTrue(onDisk.info.entries.contains { $0.path == "添加/extra.txt" })
+    }
+
+    /// The `zip` command stores UTF-8 names without saying so: they are read as
+    /// they are, not called repaired, and the archive can still be changed.
+    func testAnArchiveFromTheZipCommandReadsAsStoredAndCanBeChanged() async throws {
+        let source = root.appendingPathComponent("命令行", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: source.appendingPathComponent("说明.txt"))
+        let archive = root.appendingPathComponent("命令行.zip")
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.arguments = ["-q", "-r", archive.path, "."]
+        zip.currentDirectoryURL = source
+        try zip.run()
+        zip.waitUntilExit()
+        XCTAssertEqual(zip.terminationStatus, 0)
+
+        let session = try await opened(archive)
+        XCTAssertEqual(names(session), ["说明.txt"])
+        XCTAssertFalse(session.info?.entries.contains { $0.encodingRepaired } ?? true)
+        XCTAssertTrue(session.isEditable)
+        session.rename(session.rows[0].id, to: "改名.txt")
+        try await settle("renaming", until: { !session.busy && names(session) == ["改名.txt"] })
+        let onDisk = try await app.engine.open(archive)
+        XCTAssertEqual(onDisk.info.entries.map(\.path), ["改名.txt"])
+    }
+
+    // MARK: The queue
+
+    func testTheQueueExtractsEachArchiveInTurn() async throws {
+        let first = try await fixture("一")
+        let second = try await fixture("二")
+        let queue = ExtractionQueue(urls: [first, second], in: app)
+        XCTAssertTrue(queue.isRunning)
+        try await settle("the queue", until: { queue.canClose && queue.doneCount == 2 })
+        XCTAssertTrue(queue.jobs.allSatisfy { $0.problems == 0 })
+        // Each came out into the folder of the same name, beside its archive.
+        for name in ["一", "二"] {
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(name).path).sorted(), ["README.md", "docs"], name)
+        }
+    }
+
+    func testTheQueueWaitsForAPasswordAndCountsAWrongOne() async throws {
+        let plain = try await fixture("明文")
+        let locked = try await fixture("加密", password: "test123", format: .sevenZip)
+        let queue = ExtractionQueue(urls: [plain, locked], in: app)
+        try await settle("reaching the locked one", until: { queue.needsAttention == [1] && !queue.isRunning })
+        XCTAssertEqual(queue.doneCount, 1)
+
+        queue.unlock(1, with: "nope")
+        try await settle("rejecting", until: { queue.needsAttention == [1] && !queue.isRunning && queue.jobs[1].state == .locked(attempts: 1) })
+        queue.unlock(1, with: "test123")
+        try await settle("finishing", until: { queue.canClose && queue.doneCount == 2 })
+        // The folder of the same name is the archive's own source, so this one came out beside it.
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("加密 2").path).sorted(), ["README.md", "docs"])
+    }
+
+    func testSkippingALockedArchiveEndsTheQueue() async throws {
+        let locked = try await fixture("跳过", password: "test123", format: .sevenZip)
+        let queue = ExtractionQueue(urls: [locked], in: app)
+        try await settle("reaching the locked one", until: { queue.needsAttention == [0] && !queue.isRunning })
+        queue.skip(0)
+        try await settle("closing", until: { queue.canClose })
+        XCTAssertEqual(queue.doneCount, 0)
+        guard case let .failed(reason) = queue.jobs[0].state else { return XCTFail("\(queue.jobs[0].state)") }
+        XCTAssertEqual(reason, "已跳过")
+    }
+
+    // MARK: What is said
+
+    func testFailuresAreWordedAndPasswordsAndCancellingAreNotFailures() {
+        XCTAssertNil(Failure.from(ArchiveError.passwordRequired))
+        XCTAssertNil(Failure.from(ArchiveError.wrongPassword))
+        XCTAssertNil(Failure.from(ArchiveError.cancelled))
+        XCTAssertEqual(Failure.from(ArchiveError.resourceLimit("too many"))?.recovery, .overrideLimits)
+        XCTAssertNotNil(Failure.from(ArchiveError.corrupted("truncated")))
+        XCTAssertNil(Failure.from(ArchiveError.corrupted("truncated"))?.recovery)
+    }
+
+    func testCreateModelSaysWhatIsMissing() async throws {
+        let source = root.appendingPathComponent("东西", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: source.appendingPathComponent("a.txt"))
+        try Data("y".utf8).write(to: source.appendingPathComponent("b.txt"))
+        let single = CreateModel(inputs: [source.appendingPathComponent("a.txt")], in: app)
+        XCTAssertEqual(single.name, "a")
+        XCTAssertEqual(single.problem, nil)
+        XCTAssertTrue(single.canCreate)
+
+        let empty = CreateModel(inputs: [], in: app)
+        XCTAssertNotNil(empty.problem)
+
+        let several = CreateModel(inputs: [source.appendingPathComponent("a.txt"), source.appendingPathComponent("b.txt")], in: app)
+        XCTAssertEqual(several.name, "东西")
+        several.encrypt = true
+        XCTAssertNotEqual(several.problem, nil)
+        several.password = "abc"
+        several.confirmation = "abd"
+        XCTAssertEqual(several.problem, "两次输入的密码不一致。")
+        several.confirmation = "abc"
+        XCTAssertEqual(several.problem, nil)
+        several.split = true
+        XCTAssertEqual(several.fileName, "东西.zip.001")
+
+        let started = CreateModel(inputs: [source.appendingPathComponent("a.txt")], in: app)
+        started.folder = root
+        started.start()
+        XCTAssertFalse(started.canCreate)
+        try await settle("creating", until: { started.result != nil || started.failure != nil })
+        XCTAssertNotNil(started.result)
+        XCTAssertNil(started.failure)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("a.zip").path))
+    }
+}

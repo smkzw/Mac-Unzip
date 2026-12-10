@@ -1,0 +1,484 @@
+import AppKit
+import ArchiveKit
+import QuickLookUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The list: a table of what the folder holds, the way the Finder lists a
+/// folder. A table rather than a SwiftUI list because a hundred thousand rows
+/// have to scroll as smoothly as a hundred.
+struct EntryListView: View {
+    @Bindable var session: DocumentSession
+
+    var body: some View {
+        // Read here, where SwiftUI notices a change, and hand the table plain
+        // values: a representable is not told when state it only read in its
+        // own update changes.
+        EntryTableRepresentable(session: session, state: EntryTableState(
+            version: session.rowsVersion, folder: session.folder, sort: session.sort,
+            selection: session.selection, isSearching: session.isSearching
+        ))
+    }
+}
+
+/// What the table shows, as values: a change to any of them is a redraw.
+struct EntryTableState: Equatable {
+    let version: Int
+    let folder: Int?
+    let sort: SortRule
+    let selection: Set<Int>
+    let isSearching: Bool
+}
+
+private struct EntryTableRepresentable: NSViewRepresentable {
+    let session: DocumentSession
+    let state: EntryTableState
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(session: session)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        let table = EntryTable()
+        table.coordinator = context.coordinator
+        table.dataSource = context.coordinator
+        table.delegate = context.coordinator
+        context.coordinator.table = table
+        Self.configure(table)
+        scroll.documentView = table
+        table.autoresizingMask = [.width]
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.apply(state)
+    }
+
+    /// Columns, sorting by header click, the Finder's selection look.
+    private static func configure(_ table: EntryTable) {
+        let columns: [(String, String, CGFloat, CGFloat)] = [
+            (SortRule.Key.name.column, L("名称"), 420, 160),
+            (SortRule.Key.size.column, L("大小"), 100, 70),
+            (SortRule.Key.modified.column, L("修改日期"), 190, 120),
+        ]
+        for (identifier, title, width, minimum) in columns {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier))
+            column.title = title
+            column.width = width
+            column.minWidth = minimum
+            column.headerCell.alignment = .left
+            table.addTableColumn(column)
+        }
+        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        table.autosaveName = "mu.entry-list"
+        table.autosaveTableColumns = true
+        table.rowHeight = 26
+        table.intercellSpacing = NSSize(width: 8, height: 0)
+        table.style = .inset
+        table.selectionHighlightStyle = .regular
+        table.allowsMultipleSelection = true
+        table.allowsEmptySelection = true
+        table.allowsTypeSelect = true
+        table.usesAlternatingRowBackgroundColors = false
+        table.gridStyleMask = []
+        table.backgroundColor = .clear
+        table.doubleAction = #selector(Coordinator.openFromDoubleClick(_:))
+        table.target = table.coordinator
+    }
+
+    // MARK: Table
+
+    final class EntryTable: NSTableView {
+        weak var coordinator: Coordinator?
+        var applying = false
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let point = convert(event.locationInWindow, from: nil)
+            let clicked = row(at: point)
+            if clicked >= 0, !selectedRowIndexes.contains(clicked) {
+                selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
+                coordinator?.selectionChanged(self)
+            }
+            return coordinator?.menu()
+        }
+
+        override func keyDown(with event: NSEvent) -> Void {
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            switch event.keyCode {
+            case 49 where modifiers.isEmpty:
+                // Space is Quick Look, as it is in the Finder.
+                coordinator?.quickLook()
+            case 36 where modifiers.isEmpty, 76 where modifiers.isEmpty, 125 where modifiers == .command:
+                coordinator?.open()
+            case 126 where modifiers == .command:
+                coordinator?.goUp()
+            case 51 where modifiers.isEmpty, 117 where modifiers.isEmpty:
+                coordinator?.delete()
+            case 53 where modifiers.isEmpty:
+                // Escape clears a search.
+                if coordinator?.session.isSearching == true { coordinator?.session.searchText = "" }
+            default:
+                super.keyDown(with: event)
+            }
+        }
+
+        override var acceptsFirstResponder: Bool { true }
+
+        override func layout() {
+            super.layout()
+            // The list was made wider or narrower; the name column takes what that leaves.
+            if let clip = enclosingScrollView?.contentView, clip.bounds.width != fittedWidth { fit() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // AppKit brings the column widths back from the last run once the table
+            // is in a window, with the width the list had then.
+            DispatchQueue.main.async { [self] in fit() }
+        }
+
+        /// The width of the list the columns were last fitted to.
+        private var fittedWidth: CGFloat = 0
+
+        /// As wide as the list's visible area, never wider: the size and the date
+        /// stay in view however much the pane beside the list takes. The widths
+        /// stand between one change and the next, so a column the user widened
+        /// stays widened.
+        private func fit() {
+            guard let clip = enclosingScrollView?.contentView, let name = tableColumns.first else { return }
+            let width = clip.bounds.width
+            guard width > 0, width != fittedWidth || frame.width != width else { return }
+            fittedWidth = width
+            sizeToFit()
+            let spare = width - frame.width
+            if spare != 0, name.width + spare >= name.minWidth {
+                name.width += spare
+                sizeToFit()
+            }
+            if frame.width != width {
+                setFrameSize(NSSize(width: width, height: frame.height))
+            }
+        }
+    }
+
+    // MARK: Cells
+
+    /// A row's name with its icon.
+    final class NameCell: NSTableCellView {
+        static let identifier = NSUserInterfaceItemIdentifier("mu.name")
+        private let icon = NSImageView()
+        private let label = NSTextField(labelWithString: "")
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            icon.imageScaling = .scaleProportionallyDown
+            label.lineBreakMode = .byTruncatingMiddle
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            label.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(icon)
+            addSubview(label)
+            textField = label
+            NSLayoutConstraint.activate([
+                icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+                icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 20),
+                icon.heightAnchor.constraint(equalToConstant: 20),
+                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+                label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
+                label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            ])
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        func show(_ row: Row) {
+            icon.image = Icons.icon(row.icon)
+            label.objectValue = row.name
+            label.font = row.isDirectory ? .systemFont(ofSize: 13, weight: .semibold) : .systemFont(ofSize: 13)
+            toolTip = row.isUnsafe ? L("路径不安全，解压时会跳过") : (row.isSymlink ? L("链接") : row.path)
+        }
+    }
+
+    // MARK: Coordinator
+
+    @MainActor
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+        let session: DocumentSession
+        weak var table: EntryTable?
+        private var shown: EntryTableState?
+
+        init(session: DocumentSession) {
+            self.session = session
+        }
+
+        private var rows: [Row] { session.rows }
+
+        private var selectedIDs: [Int] {
+            guard let table else { return [] }
+            return table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }
+        }
+
+        /// Brings the table to `state`: new rows are loaded, another folder
+        /// starts at the top, the selection follows the session's.
+        func apply(_ state: EntryTableState) {
+            guard let table else { return }
+            let previous = shown
+            shown = state
+            table.applying = true
+            defer { table.applying = false }
+
+            let descriptors = [NSSortDescriptor(key: state.sort.key.column, ascending: state.sort.ascending)]
+            if previous?.sort != state.sort, table.sortDescriptors != descriptors { table.sortDescriptors = descriptors }
+            if previous?.version != state.version {
+                table.reloadData()
+                if previous?.folder != state.folder { table.scrollRowToVisible(0) }
+            }
+            if previous?.selection != state.selection {
+                table.selectRowIndexes(IndexSet(rows.indices.filter { state.selection.contains(rows[$0].id) }), byExtendingSelection: false)
+            }
+        }
+
+        func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+            guard rows.indices.contains(row), let tableColumn else { return nil }
+            let item = rows[row]
+            switch tableColumn.identifier.rawValue {
+            case SortRule.Key.name.column:
+                let cell = (tableView.makeView(withIdentifier: NameCell.identifier, owner: nil) as? NameCell) ?? NameCell(frame: .zero)
+                cell.identifier = NameCell.identifier
+                cell.show(item)
+                return cell
+            case SortRule.Key.size.column:
+                let cell = Self.textCell(SortRule.Key.size.column, in: tableView)
+                cell.objectValue = item.size
+                return cell
+            default:
+                let cell = Self.textCell(SortRule.Key.modified.column, in: tableView)
+                cell.objectValue = item.modified
+                return cell
+            }
+        }
+
+        private static func textCell(_ identifier: String, in table: NSTableView) -> NSTextField {
+            let identifier = NSUserInterfaceItemIdentifier(identifier)
+            if let reused = table.makeView(withIdentifier: identifier, owner: nil) as? NSTextField { return reused }
+            let field = NSTextField(labelWithString: "")
+            field.identifier = identifier
+            field.textColor = .secondaryLabelColor
+            field.lineBreakMode = .byTruncatingTail
+            return field
+        }
+
+        func selectionChanged(_ table: EntryTable) {
+            guard !table.applying else { return }
+            session.selection = Set(selectedIDs)
+        }
+
+        func tableViewSelectionDidChange(_ notification: Notification) {
+            guard let table else { return }
+            selectionChanged(table)
+        }
+
+        func tableView(_ tableView: NSTableView, sortDescriptorsDidChange previous: [NSSortDescriptor]) {
+            guard let descriptor = tableView.sortDescriptors.first, let key = descriptor.key,
+                  let sortKey = SortRule.Key.allCases.first(where: { $0.column == key }) else { return }
+            session.sort = SortRule(key: sortKey, ascending: descriptor.ascending)
+        }
+
+        // MARK: Dragging out
+
+        /// One file promise per row: dropping it on the Finder writes it there.
+        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (NSPasteboardWriting)? {
+            guard rows.indices.contains(row) else { return nil }
+            return session.promise(for: rows[row].id)
+        }
+
+        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            .copy
+        }
+
+        // MARK: Actions
+
+        /// Return, or a double click: a folder opens here, a file in its own
+        /// app, an archive inside the archive in a tab of its own.
+        @objc func openFromDoubleClick(_ sender: Any?) {
+            guard let table, table.clickedRow >= 0 else { return }
+            let id = rows.indices.contains(table.clickedRow) ? rows[table.clickedRow].id : nil
+            if let id, session.tree?.node(id)?.isDirectory == true { session.enter(id); return }
+            open()
+        }
+
+        func open() {
+            let ids = selectedIDs
+            guard !ids.isEmpty, let tree = session.tree else { return }
+            let files = ids.filter { tree.node($0)?.isDirectory == false && tree.node($0)?.isSymlink == false }
+            if files.count == 1, ArchiveFileTypes.isArchive(path: tree.node(files[0])?.path ?? ""), let entry = session.entry(files[0]) {
+                session.openNested(entry)
+                return
+            }
+            session.unpack(files, for: .open) { files in
+                for file in files where !NSWorkspace.shared.open(file) {
+                    self.session.notify("exclamationmark.circle", L("没有能打开“%@”的应用", file.lastPathComponent))
+                }
+            }
+        }
+
+        func quickLook() {
+            let files = selectedIDs.filter { session.tree?.node($0)?.isDirectory == false }
+            guard !files.isEmpty else { return }
+            session.unpack(files, for: .quickLook) { QuickLookPanel.shared.show($0) }
+        }
+
+        func goUp() {
+            if !session.goUp() { NSWorkspace.shared.activateFileViewerSelecting([session.url]) }
+        }
+
+        func delete() {
+            let ids = selectedIDs
+            guard !ids.isEmpty, session.isEditable else { return }
+            session.delete(ids)
+        }
+
+        // MARK: Menu
+
+        func menu() -> NSMenu? {
+            let ids = selectedIDs
+            guard !ids.isEmpty, let tree = session.tree else { return nil }
+            let node = ids.count == 1 ? tree.node(ids[0]) : nil
+            let menu = NSMenu()
+            if node?.isDirectory == true {
+                menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
+            } else if ids.contains(where: { tree.node($0)?.isDirectory == false }) {
+                menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
+                menu.addItem(withTitle: L("快速查看"), action: #selector(quickLookAction), keyEquivalent: " ")
+            }
+            menu.addItem(.separator())
+            menu.addItem(withTitle: L("解压到…"), action: #selector(extractAction), keyEquivalent: "")
+            menu.addItem(.separator())
+            if session.isEditable {
+                if let node, !node.isImplied {
+                    menu.addItem(withTitle: L("重新命名…"), action: #selector(renameAction), keyEquivalent: "")
+                }
+                menu.addItem(withTitle: L("从压缩包移除…"), action: #selector(deleteAction), keyEquivalent: "")
+                menu.addItem(.separator())
+            }
+            menu.addItem(withTitle: L("拷贝项目名称"), action: #selector(copyNameAction), keyEquivalent: "")
+            for item in menu.items { item.target = self }
+            return menu
+        }
+
+        @objc private func openAction(_ sender: NSMenuItem?) { open() }
+        @objc private func quickLookAction(_ sender: NSMenuItem?) { quickLook() }
+        @objc private func extractAction(_ sender: NSMenuItem?) { session.extractElsewhere() }
+        @objc private func deleteAction(_ sender: NSMenuItem?) { session.delete(selectedIDs) }
+        @objc private func renameAction(_ sender: NSMenuItem?) {
+            if let id = selectedIDs.first { session.askRename(id) }
+        }
+        @objc private func copyNameAction(_ sender: NSMenuItem?) {
+            let names = selectedIDs.compactMap { session.tree?.node($0)?.name }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(names.joined(separator: "\n"), forType: .string)
+        }
+    }
+}
+
+/// Writes one entry, or one folder's worth of them, where the Finder asked for it.
+/// The Finder has it written from wherever the drop is handled, so everything
+/// it holds is fixed when it is made.
+final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Sendable {
+    let archive: OpenArchive
+    /// The stored entries to write; empty for a folder with nothing below it.
+    let ids: Set<Int>
+    let name: String
+    let folder: Bool
+    /// Where a folder sits in the archive, counted from its top.
+    let path: String
+
+    init(archive: OpenArchive, ids: Set<Int>, name: String, folder: Bool, path: String) {
+        self.archive = archive
+        self.ids = ids
+        self.name = name
+        self.folder = folder
+        self.path = path
+    }
+
+    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
+        name
+    }
+
+    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL) async throws {
+        let destination = Self.destination(url, name: name, folder: folder)
+        guard folder else {
+            guard let id = ids.first, archive.info.entries.indices.contains(id) else { return }
+            try await archive.write(archive.info.entries[id], to: destination)
+            return
+        }
+        try await writeFolder(to: destination)
+    }
+
+    /// A folder comes out as itself: what is below it keeps its place, and what
+    /// is above it in the archive is left behind. It is unpacked into a folder
+    /// beside the destination and moved from there, so the Finder sees either
+    /// nothing or the whole folder.
+    private func writeFolder(to destination: URL) async throws {
+        guard !ids.isEmpty else {
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+            return
+        }
+        let beside = destination.deletingLastPathComponent()
+            .appendingPathComponent(".macunzip-drag-\(UUID().uuidString)", isDirectory: true)
+        let unpacked = try await archive.extract(to: .folder(beside), selection: ids).destination
+        defer { try? FileManager.default.removeItem(at: unpacked) }
+        try FileManager.default.moveItem(at: unpacked.appendingPathComponent(path), to: destination)
+    }
+
+    /// Where the Finder wants what was promised. A file is named exactly, or
+    /// only by the folder it goes into. A folder is named exactly (it is not
+    /// there yet), or handed the folder it is to be written into.
+    static func destination(_ supplied: URL, name: String, folder: Bool) -> URL {
+        guard supplied.hasDirectoryPath else { return supplied }
+        if folder, !FileManager.default.fileExists(atPath: supplied.path) { return supplied }
+        return supplied.appendingPathComponent(name)
+    }
+}
+
+/// The system's own preview panel over files taken out of the archive.
+///
+/// Not main-actor-isolated as a whole: Quick Look asks for items from wherever
+/// it likes, so the list is guarded by a lock instead of an isolation domain.
+final class QuickLookPanel: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate, @unchecked Sendable {
+    static let shared = QuickLookPanel()
+    private let lock = NSLock()
+    private var files: [NSURL] = []
+
+    @MainActor
+    func show(_ urls: [URL]) {
+        guard let panel = QLPreviewPanel.shared(), !urls.isEmpty else { return }
+        lock.lock()
+        files = urls.map { $0 as NSURL }
+        lock.unlock()
+        panel.dataSource = self
+        panel.delegate = self
+        panel.reloadData()
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return files.count
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel, previewItemAt index: Int) -> QLPreviewItem? {
+        lock.lock()
+        defer { lock.unlock() }
+        return files.indices.contains(index) ? files[index] : nil
+    }
+}
+
+extension DocumentSession: Identifiable {}

@@ -2,10 +2,10 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "MacUnzip source dependency inventory",
-  "documentNamespace": "https://github.com/smkzw/Mac-Unzip/spdx/source-inventory/20261118T163238Z",
+  "name": "MacUnzip 2.0 dependency inventory",
+  "documentNamespace": "https://github.com/smkzw/Mac-Unzip/spdx/inventory/2.0",
   "creationInfo": {
-    "created": "2026-11-18T16:32:38Z",
+    "created": "2026-12-10T00:00:00Z",
     "creators": [
       "Organization: smkzw",
       "Tool: manual-spdx-2.3"
@@ -25,74 +25,43 @@
       "licenseConcluded": "MIT",
       "licenseDeclared": "MIT",
       "copyrightText": "Copyright (c) 2026 smkzw",
-      "description": "MacUnzip application source. Third-party packages are listed separately."
+      "description": "MacUnzip application source: the app, its Quick Look and Finder extensions, and the ArchiveKit engine.",
+      "versionInfo": "2.0"
     },
     {
-      "SPDXID": "SPDXRef-Package-minizip-ng",
-      "name": "minizip-ng",
-      "downloadLocation": "https://github.com/zlib-ng/minizip-ng/archive/26b4619120f714cb76c0c52cdd48223bee944d73.tar.gz",
+      "SPDXID": "SPDXRef-Package-libarchive-headers",
+      "name": "libarchive public headers",
+      "downloadLocation": "https://github.com/libarchive/libarchive",
+      "filesAnalyzed": false,
+      "primaryPackagePurpose": "LIBRARY",
+      "licenseConcluded": "BSD-2-Clause",
+      "licenseDeclared": "BSD-2-Clause",
+      "copyrightText": "Copyright (c) 2003-2010 Tim Kientzle; Copyright (c) 2003-2008 Tim Kientzle; Copyright (c) 2016 Martin Matuska",
+      "versionInfo": "3.7.4",
+      "sourceInfo": "archive.h and archive_entry.h, unmodified, kept at Packages/ArchiveKit/Sources/CLibArchive/include; only declarations are compiled from them.",
+      "description": "The SDK ships no libarchive headers; these two are vendored for the build."
+    },
+    {
+      "SPDXID": "SPDXRef-Package-libarchive-system",
+      "name": "libarchive (macOS system library)",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "primaryPackagePurpose": "LIBRARY",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "description": "/usr/lib/libarchive.2.dylib as provided by macOS; linked at run time, never copied into the app bundle."
+    },
+    {
+      "SPDXID": "SPDXRef-Package-zlib-system",
+      "name": "zlib (macOS system library)",
+      "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "primaryPackagePurpose": "LIBRARY",
       "licenseConcluded": "Zlib",
-      "licenseDeclared": "Zlib",
-      "copyrightText": "Copyright (C) Nathan Moinvaziri",
-      "versionInfo": "4.2.1",
-      "description": "Vendored ZIP engine at upstream commit 26b4619120f714cb76c0c52cdd48223bee944d73."
-    },
-    {
-      "SPDXID": "SPDXRef-Package-libarchive",
-      "name": "libarchive",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "primaryPackagePurpose": "LIBRARY",
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "BSD-2-Clause",
-      "copyrightText": "NOASSERTION",
-      "description": "Homebrew dylib copied into the app bundle. Record the resolved binary in the release SBOM."
-    },
-    {
-      "SPDXID": "SPDXRef-Package-xz",
-      "name": "XZ Utils (liblzma)",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "primaryPackagePurpose": "LIBRARY",
-      "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
-      "description": "Homebrew dylib copied into the app bundle."
-    },
-    {
-      "SPDXID": "SPDXRef-Package-zstd",
-      "name": "Zstandard (libzstd)",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "primaryPackagePurpose": "LIBRARY",
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "description": "Homebrew dylib copied into the app bundle."
-    },
-    {
-      "SPDXID": "SPDXRef-Package-lz4",
-      "name": "LZ4 (liblz4)",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "primaryPackagePurpose": "LIBRARY",
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "description": "Homebrew dylib copied into the app bundle."
-    },
-    {
-      "SPDXID": "SPDXRef-Package-libb2",
-      "name": "libb2",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "primaryPackagePurpose": "LIBRARY",
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "description": "Homebrew dylib copied into the app bundle."
+      "description": "/usr/lib/libz.1.dylib as provided by macOS; linked at run time for CRC-32 and raw deflate, never copied into the app bundle."
     },
     {
       "SPDXID": "SPDXRef-Package-7zz",
@@ -132,135 +101,37 @@
         }
       ],
       "sourceInfo": "Official ip7z release archive. Corresponding upstream source: https://github.com/ip7z/7zip/releases/download/26.03/7z2603-src.tar.xz"
-    },
-    {
-      "SPDXID": "SPDXRef-Package-rar",
-      "name": "RARLAB rar",
-      "downloadLocation": "https://www.rarlab.com/download.htm",
-      "filesAnalyzed": false,
-      "primaryPackagePurpose": "APPLICATION",
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "description": "External tool for RAR creation and selected extraction methods."
-    },
-    {
-      "SPDXID": "SPDXRef-Package-Apple-libcompression",
-      "name": "Apple libcompression",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "primaryPackagePurpose": "LIBRARY",
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "description": "Apple Compression library provided by macOS."
-    },
-    {
-      "SPDXID": "SPDXRef-Package-swift-markdown-ui",
-      "name": "MarkdownUI",
-      "downloadLocation": "https://github.com/gonzalezreal/swift-markdown-ui/archive/5f613358148239d0292c0cef674a3c2314737f9e.tar.gz",
-      "filesAnalyzed": false,
-      "primaryPackagePurpose": "LIBRARY",
-      "licenseConcluded": "MIT",
-      "licenseDeclared": "MIT",
-      "copyrightText": "Copyright (c) 2020 Guillermo Gonzalez",
-      "versionInfo": "2.4.1",
-      "description": "SwiftPM resolution at 5f613358148239d0292c0cef674a3c2314737f9e."
-    },
-    {
-      "SPDXID": "SPDXRef-Package-networkimage",
-      "name": "NetworkImage",
-      "downloadLocation": "https://github.com/gonzalezreal/NetworkImage/archive/2849f5323265386e200484b0d0f896e73c3411b9.tar.gz",
-      "filesAnalyzed": false,
-      "primaryPackagePurpose": "LIBRARY",
-      "licenseConcluded": "MIT",
-      "licenseDeclared": "MIT",
-      "copyrightText": "Copyright (c) 2020 Guille Gonzalez",
-      "versionInfo": "6.0.1",
-      "description": "SwiftPM resolution at 2849f5323265386e200484b0d0f896e73c3411b9."
-    },
-    {
-      "SPDXID": "SPDXRef-Package-swift-cmark",
-      "name": "swift-cmark",
-      "downloadLocation": "https://github.com/swiftlang/swift-cmark/archive/924936d0427cb25a61169739a7660230bffa6ea6.tar.gz",
-      "filesAnalyzed": false,
-      "primaryPackagePurpose": "LIBRARY",
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "versionInfo": "0.8.0",
-      "description": "SwiftPM resolution at 924936d0427cb25a61169739a7660230bffa6ea6."
     }
   ],
   "relationships": [
     {
       "spdxElementId": "SPDXRef-Package-MacUnzip",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-minizip-ng"
+      "relatedSpdxElement": "SPDXRef-Package-libarchive-system"
     },
     {
       "spdxElementId": "SPDXRef-Package-MacUnzip",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-libarchive"
+      "relatedSpdxElement": "SPDXRef-Package-zlib-system"
     },
     {
       "spdxElementId": "SPDXRef-Package-MacUnzip",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-Apple-libcompression"
-    },
-    {
-      "spdxElementId": "SPDXRef-Package-MacUnzip",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-swift-markdown-ui"
-    },
-    {
-      "spdxElementId": "SPDXRef-Package-libarchive",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-xz"
-    },
-    {
-      "spdxElementId": "SPDXRef-Package-libarchive",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-zstd"
-    },
-    {
-      "spdxElementId": "SPDXRef-Package-libarchive",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-lz4"
-    },
-    {
-      "spdxElementId": "SPDXRef-Package-libarchive",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-libb2"
-    },
-    {
-      "spdxElementId": "SPDXRef-Package-swift-markdown-ui",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-networkimage"
-    },
-    {
-      "spdxElementId": "SPDXRef-Package-swift-markdown-ui",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-swift-cmark"
+      "relatedSpdxElement": "SPDXRef-Package-libarchive-headers"
     },
     {
       "spdxElementId": "SPDXRef-Package-MacUnzip",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-Package-7zz",
-      "comment": "Applies to the Release configuration."
+      "comment": "The app starts 7zz as its own process; nothing of it is linked in."
     },
     {
       "spdxElementId": "SPDXRef-Package-7zz",
       "relationshipType": "GENERATED_FROM",
       "relatedSpdxElement": "SPDXRef-Package-7zz-upstream-macos"
-    },
-    {
-      "spdxElementId": "SPDXRef-Package-rar",
-      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
-      "relatedSpdxElement": "SPDXRef-Package-MacUnzip"
     }
   ],
-  "comment": "Source and build-configuration inventory, including the pinned 7-Zip release binaries. An artifact-specific SBOM must also identify the resolved dylibs and other release contents.",
+  "comment": "What goes into a MacUnzip 2.0 release. The app has no Swift package dependencies and bundles one third-party executable. From 2.0 on minizip-ng, the bundled libarchive build with XZ Utils, Zstandard, LZ4 and libb2, MarkdownUI, NetworkImage, swift-cmark and RARLAB rar are no longer part of it; their inventory stays with the 1.3.1 tag.",
   "hasExtractedLicensingInfos": [
     {
       "licenseId": "LicenseRef-7Zip-26.03-upstream",

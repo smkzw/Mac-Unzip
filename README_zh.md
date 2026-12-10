@@ -22,56 +22,91 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-26%2B-2563EB" alt="macOS 26 或以上">
   <img src="https://img.shields.io/badge/Apple%20silicon-arm64-334155" alt="Apple 芯片 arm64">
-  <img src="https://img.shields.io/badge/Swift-6.2-F05138" alt="Swift 6.2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18794E" alt="MIT 许可证"></a>
 </p>
 
 ![Mac 解霸浅色界面，在示例压缩包内预览图片](ArchiveWorkbench/Assets/screenshots/app_media_light.png)
 
-## 浏览、预览与解压
+## 一个窗口，打开所有压缩包
 
-将压缩包拖入窗口即可浏览和搜索内容。可打开受支持的嵌套压缩包、选择文件解压，或提取整个压缩包。应用内可预览受支持的图片、视频、PDF、Markdown 和 Office 文档。预览取决于文件和系统支持，部分预览会使用本地临时存储。
+把压缩包拖到窗口里，每个各占一个标签页。可以用列表浏览，也可以用画廊查看里面的图片和视频；用路径栏进出文件夹，边输入边搜索，点一下表头就能排序。选中一个项目，右侧面板会用快速预览显示它，按空格键也可以。项目可以拖到 Finder，也可以解压选中的项目或整个压缩包。
 
-拖入文件和文件夹即可开始创建压缩包。创建流程包含预检，可按格式调整压缩设置。ZIP 和 7z 支持 AES-256 加密，ZIP 另有 Windows 兼容性预设。
+一次拖入多个压缩包，它们会依次解压，队列随时可以停止。ZIP 和 7z 可以直接修改：添加、重新命名、移除项目。修改先在副本上完成，副本核对无误后才替换原文件。
 
 [欢迎页](ArchiveWorkbench/Assets/screenshots/app_welcome.png) · [深色模式](ArchiveWorkbench/Assets/screenshots/app_media_dark.png) · [创建压缩包](ArchiveWorkbench/Assets/screenshots/creation.png)
 
 截图中的文件均为虚构示例。
 
+## 创建压缩包
+
+把文件和文件夹拖进来，选一种格式：ZIP、7z、TAR、TAR.GZ、TAR.BZ2 或 TAR.XZ，压缩级别随意。ZIP 和 7z 可以用 AES-256 加密；ZIP 另外提供兼容旧软件的 ZipCrypto。写压缩包的过程中窗口不会卡住。
+
+## 更快的引擎
+
+v2.0 重写了引擎。ZIP 只读中央目录就能列出，解压时并行进行。7z、RAR 和其他格式交给随应用附带的 7-Zip 26.03。列目录的结果都会缓存，再次打开同一个压缩包几乎是瞬间。以下是在同一台机器上只对引擎计时、与 v1.3.1 对比的结果（[怎么测的，以及没有变快的地方](ArchiveWorkbench/Distribution/RELEASE_NOTES_v2.0.md)）：
+
+| | v1.3.1 | v2.0 |
+| --- | --- | --- |
+| 列出 10 万项的 ZIP | 228 ms | 16 ms |
+| 列出 5 万项的 7z | 5.32 s | 106 ms |
+| 再次打开这个 7z（读缓存） | 5.32 s | 7 ms |
+| 解压含 10 万个小文件的 ZIP | 11.9 s | 4.06 s |
+| 解压 1 GB、1000 个文件的 ZIP | 2.79 s | 248 ms |
+| 解压 AES 加密的 ZIP | 2.17 s | 126 ms |
+| 解压带文件夹的 7z，或含单个 512 MB 文件的 ZIP | 失败 | 可以 |
+
 ## 支持的格式
 
 | 格式 | 浏览与解压 | 创建 |
 | --- | --- | --- |
-| ZIP | 支持，包括受支持的 AES 和 ZipCrypto 加密压缩包 | 支持 |
-| TAR、TAR.GZ、TAR.BZ2、TAR.XZ、TAR.ZST | 支持 | TAR.GZ、TAR.XZ、TAR.ZST |
-| 7z | 支持，包括受支持的密码保护压缩包 | 支持 |
-| RAR | 通过 `7zz` 读取，部分压缩方法可在外部工具可用时使用 RARLAB 引擎解压 | 需要外部 [RARLAB 官方 `rar` 工具](https://www.rarlab.com/download.htm) |
-| DMG、ISO | 通过 `7zz` 以只读方式打开受支持的镜像，可将文件提取到其他目录 | — |
+| ZIP | 支持，包括 AES 和 ZipCrypto 加密压缩包 | 支持 |
+| 7z | 支持：固实压缩、加密、分卷 | 支持 |
+| TAR、TAR.GZ、TAR.BZ2、TAR.XZ、TAR.ZST | 支持 | 除 TAR.ZST 外都支持 |
+| RAR | 支持：RAR 5，包括加密文件名的压缩包 | — |
+| DMG、ISO、WIM | 支持 | — |
+| JAR 及其他基于 ZIP 的文件 | 支持 | — |
+| 单独的 `.zst` 或 `.xz` 流 | 支持 | — |
+
+表中每一行都用样例压缩包试过。CAB、LHA、XAR、cpio、AR 和 RAR 4 由同样的两个库读取，预期可用，但手头没有样例。v2.0 去掉了创建 RAR 和 TAR.ZST 的功能，也去掉了旧版本需要的 Homebrew 软件包和联网引擎检查。
 
 ## 安装
 
 需要搭载 **Apple 芯片（arm64）**、运行 **macOS 26 或以上版本**的 Mac。
 
-1. 前往 [GitHub Releases](https://github.com/smkzw/Mac-Unzip/releases)，选择提供 DMG 的版本。
-2. 打开 DMG，将 **Mac 解霸**拖入 **应用程序**。签名和校验信息见对应版本说明。
-3. v1.3.0 的 Release 构建内置 7-Zip `7zz` 26.03（arm64），使用 7z 无需安装 Homebrew。创建 RAR 仍需另行安装 RARLAB 官方 `rar`。
+1. 前往 [GitHub Releases](https://github.com/smkzw/Mac-Unzip/releases)，下载 `MacUnzip-2.0.dmg`。旁边的 `.sha256` 文件是它的校验值。
+2. 打开 DMG，将 **Mac 解霸**拖入 **应用程序**。
+3. 此版本采用 ad-hoc 签名，未经过 Apple 公证。如果 macOS 拦截，请先确认下载来源是本仓库，再前往「系统设置 → 隐私与安全性」，选择「仍要打开」。
+
+要让 Finder 的右键菜单里出现 Mac 解霸的命令，请在「系统设置 → 通用 → 登录项与扩展」里启用它的 Finder 扩展。
 
 ## 从源码构建
 
-在 Apple 芯片 Mac 上使用 **Xcode 26（Swift 6.2 工具链）**和 Homebrew。
+只需要 **Xcode 26 或以上版本**：不用装 Homebrew 软件包，也没有 Swift 包需要解析。
 
 ```sh
 git clone https://github.com/smkzw/Mac-Unzip.git
 cd Mac-Unzip/ArchiveWorkbench
-brew install libarchive xz zstd lz4 libb2
+./Scripts/prepare_7zz.sh    # 下载固定版本的 7-Zip 并校验 SHA-256
 open MacUnzip.xcodeproj
 ```
 
-在 Xcode 中选择 **MacUnzip** scheme 和 **My Mac**，然后运行。源码 Debug 构建可使用已检测到的外部 [7-Zip `7zz`](https://www.7-zip.org/download.html)。修改 `project.yml` 后，可用 XcodeGen 重新生成工程。 [构建与分发指南](ArchiveWorkbench/Distribution/BUILD_PROFILES.md)
+在 Xcode 中选择 **MacUnzip** scheme 和 **My Mac**，然后运行。[project.yml](ArchiveWorkbench/project.yml) 是仓库中 Xcode 工程的 XcodeGen 源文件。测试、截图、打包和签名见[构建与分发指南](ArchiveWorkbench/Distribution/BUILD_PROFILES.md)。
 
 ## 安全与隐私
 
-压缩包在本机处理。解压会检查路径并限制资源用量，按所用引擎额外检查不安全的归档条目。设置和最近打开记录保存在本机。引擎版本检查默认关闭，启用后可手动联网读取版本号；该操作不会下载或替换可执行文件。
+所有处理都在你的 Mac 上完成。应用里没有任何网络代码：不下载、不查询、不上传。
+
+压缩包被当作需要小心的输入：
+
+- 试图越出目标文件夹的路径（`..` 或绝对路径）不会被写到它指向的位置。这类项目列在最上方，按原样显示。
+- 只有目标仍在解压内容之内时才会创建链接，其余的会跳过并报告。
+- 解压有大小上限，超过时会先询问，小压缩包无法悄悄塞满磁盘。
+- 对压缩包的修改在副本上进行，中途中断时原文件保持原样。
+- 交给 7-Zip 的密码通过管道传递，不会出现在其他进程能读到的命令行里。
+- 从下载的压缩包里取出的文件保留隔离标记，Gatekeeper 仍会检查它们。
+- Finder 存在 `__MACOSX` 里的标签、图标和属性会写回到对应的文件上，不会留下垃圾文件。
+
+设置、最近打开记录和压缩包目录的缓存都保存在本机，缓存位于 `~/Library/Caches/MacUnzip`。随时可以删除，它会自动重建。文件名经过加密的压缩包，其中的文件名从不写入缓存。
 
 ## 许可与反馈
 

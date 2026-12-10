@@ -58,6 +58,13 @@ enum Quarantine {
         return read == size ? data : nil
     }
 
+    /// Puts `value` on an open file or folder.
+    static func tag(_ fd: Int32, _ value: Data) {
+        value.withUnsafeBytes { buffer in
+            _ = fsetxattr(fd, name, UnsafeMutableRawPointer(mutating: buffer.baseAddress), buffer.count, 0, 0)
+        }
+    }
+
     static func set(_ path: String, _ value: Data) {
         value.withUnsafeBytes { buffer in
             _ = setxattr(path, name, UnsafeMutableRawPointer(mutating: buffer.baseAddress), buffer.count, 0, XATTR_NOFOLLOW)

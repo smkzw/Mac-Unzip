@@ -1,3 +1,0 @@
-// Backward-compatible local overrides.
-// Prefer Config/Debug.xcconfig for day-to-day Debug builds.
-#include "Debug.xcconfig"

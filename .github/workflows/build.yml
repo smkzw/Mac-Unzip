@@ -11,6 +11,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The engine links the libarchive that ships with macOS and runs the bundled
+# 7zz, so nothing is installed: the only preparation is fetching that binary.
 jobs:
   unit:
     name: ArchiveKit unit tests
@@ -33,40 +35,33 @@ jobs:
           echo "DEVELOPER_DIR=$(xcode-select -p)"
           grep -q '^Apple Swift version ' <<< "$swift_version"
 
-      - name: Cache Homebrew
-        uses: actions/cache@v6
-        with:
-          path: |
-            $(brew --prefix)/opt/libarchive
-            $(brew --prefix)/opt/xz
-            $(brew --prefix)/opt/zstd
-            $(brew --prefix)/opt/lz4
-            $(brew --prefix)/opt/libb2
-            ~/Library/Caches/Homebrew
-          key: brew-archivekit-${{ runner.os }}-${{ hashFiles('**/Package.swift') }}
-
-      - name: Install libarchive
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: |
-          brew list libarchive >/dev/null 2>&1 || brew install libarchive xz zstd lz4 libb2
-
       - name: Prepare pinned 7zz
         working-directory: ArchiveWorkbench
         run: |
           ./Scripts/prepare_7zz.sh
           test -x App/Binaries/7zz
-          export MACUNZIP_PINNED_7ZZ="$PWD/App/Binaries/7zz"
-          echo "MACUNZIP_PINNED_7ZZ=$MACUNZIP_PINNED_7ZZ" >> "$GITHUB_ENV"
-          echo "MACUNZIP_REQUIRE_PINNED_7ZZ=1" >> "$GITHUB_ENV"
+          echo "MACUNZIP_7ZZ=$PWD/App/Binaries/7zz" >> "$GITHUB_ENV"
 
       - name: Run ArchiveKit tests
         working-directory: ArchiveWorkbench/Packages/ArchiveKit
         env:
-          MACUNZIP_PINNED_7ZZ: ${{ env.MACUNZIP_PINNED_7ZZ }}
-          MACUNZIP_REQUIRE_PINNED_7ZZ: "1"
+          MACUNZIP_7ZZ: ${{ env.MACUNZIP_7ZZ }}
         run: |
-          swift test --parallel
+          # Tests that need 7-Zip skip themselves when it is not announced.
+          # It is announced here, so a skipped test means one did not run.
+          # One after another, not in parallel: each test then leaves its own
+          # line in the log, which is what the checks below read.
+          swift test > test.log 2>&1 || { cat test.log; exit 1; }
+          summary="$(grep -E 'Executed [0-9]+ tests' test.log | tail -1)"
+          echo "$summary"
+          # XCTest reports a skip as "Test Case '…' skipped (0.0 seconds)".
+          if grep -q "' skipped (" test.log; then
+            echo "::error::a test was skipped"
+            grep "' skipped (" test.log
+            exit 1
+          fi
+          # No test at all is not a pass either.
+          grep -qE 'Executed [1-9][0-9]* tests, with 0 failures ' <<< "$summary"
 
   app:
     name: MacUnzip build & tests
@@ -90,87 +85,95 @@ jobs:
           echo "DEVELOPER_DIR=$(xcode-select -p)"
           grep -q '^Apple Swift version ' <<< "$swift_version"
 
-      - name: Cache Homebrew
-        uses: actions/cache@v6
-        with:
-          path: |
-            $(brew --prefix)/opt/libarchive
-            $(brew --prefix)/opt/xz
-            $(brew --prefix)/opt/zstd
-            $(brew --prefix)/opt/lz4
-            $(brew --prefix)/opt/libb2
-            ~/Library/Caches/Homebrew
-          key: brew-app-${{ runner.os }}-${{ hashFiles('ArchiveWorkbench/Packages/ArchiveKit/Package.swift') }}
-
-      - name: Cache SwiftPM
-        uses: actions/cache@v6
-        with:
-          path: ~/spm
-          key: spm-${{ runner.os }}-${{ hashFiles('ArchiveWorkbench/MacUnzip.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-
-      - name: Install build dependencies
-        working-directory: ArchiveWorkbench
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: |
-          brew list libarchive >/dev/null 2>&1 || brew install libarchive xz zstd lz4 libb2
-
       - name: Prepare pinned 7zz
         working-directory: ArchiveWorkbench
         run: |
           ./Scripts/prepare_7zz.sh
           test -x App/Binaries/7zz
-          echo "MACUNZIP_PINNED_7ZZ=$PWD/App/Binaries/7zz" >> "$GITHUB_ENV"
-          echo "MACUNZIP_REQUIRE_PINNED_7ZZ=1" >> "$GITHUB_ENV"
+
+      - name: Check the Xcode project lists every source
+        working-directory: ArchiveWorkbench
+        # The project is generated from project.yml and checked in; a file
+        # added without regenerating is silently left out of the build.
+        run: |
+          for file in App/Sources/*.swift AppTests/*.swift FinderExtension/*.swift QLExtension/*.swift; do
+            if ! grep -q "$(basename "$file")" MacUnzip.xcodeproj/project.pbxproj; then
+              echo "::error::$file is missing from MacUnzip.xcodeproj (run xcodegen generate)"
+              exit 1
+            fi
+          done
 
       - name: Build MacUnzip
         working-directory: ArchiveWorkbench
         run: |
-          # Independent derived data for Release so verify/zip use the same real path.
-          xcodebuild -project MacUnzip.xcodeproj \
-                     -scheme MacUnzip \
-                     -configuration Release \
-                     -destination 'platform=macOS' \
-                     -derivedDataPath "$PWD/build/ReleaseDD" \
-                     -clonedSourcePackagesDirPath "$HOME/spm" \
-                     CODE_SIGN_IDENTITY="" \
-                     CODE_SIGNING_REQUIRED=NO \
-                     CODE_SIGNING_ALLOWED=NO \
-                     build
+          xcodebuild -quiet \
+            -project MacUnzip.xcodeproj \
+            -scheme MacUnzip \
+            -configuration Release \
+            -destination 'platform=macOS' \
+            -derivedDataPath build/ReleaseDD \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
           test -x "build/ReleaseDD/Build/Products/Release/MacUnzip.app/Contents/MacOS/MacUnzip"
 
-      - name: Run unit tests (no UI suite)
+      - name: Run app tests
         working-directory: ArchiveWorkbench
-        env:
-          MACUNZIP_PINNED_7ZZ: ${{ env.MACUNZIP_PINNED_7ZZ }}
-          MACUNZIP_REQUIRE_PINNED_7ZZ: "1"
+        # The tests run inside the app and work on real archives; a test that
+        # hangs is stopped by its allowance instead of by the job timeout.
+        # Not -quiet: the checks below read the test lines from the log, and
+        # -quiet leaves them out.
         run: |
-          # Separate Debug derived data — never reuse ReleaseDD products for tests.
-          xcodebuild -project MacUnzip.xcodeproj \
-                     -scheme MacUnzip \
-                     -configuration Debug \
-                     -destination 'platform=macOS' \
-                     -derivedDataPath "$PWD/build/DebugDD" \
-                     -clonedSourcePackagesDirPath "$HOME/spm" \
-                     -only-testing:MacUnzipUnitTests \
-                     -only-testing:HelperSpikeTests \
-                     CODE_SIGN_IDENTITY="" \
-                     CODE_SIGNING_REQUIRED=NO \
-                     CODE_SIGNING_ALLOWED=NO \
-                     test
+          xcodebuild \
+            -project MacUnzip.xcodeproj \
+            -scheme MacUnzip \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -derivedDataPath build/DebugDD \
+            -only-testing:MacUnzipTests \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 90 \
+            -maximum-test-execution-time-allowance 180 \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            test > test.log 2>&1 || { cat test.log; exit 1; }
+          summary="$(grep -E 'Executed [0-9]+ tests' test.log | tail -1)"
+          echo "$summary"
+          if grep -q "' skipped (" test.log; then
+            echo "::error::a test was skipped"
+            grep "' skipped (" test.log
+            exit 1
+          fi
+          grep -qE 'Executed [1-9][0-9]* tests, with 0 failures ' <<< "$summary"
 
-      - name: Verify self-contained dylibs and pinned 7zz
+      - name: Verify the app stands on its own
         working-directory: ArchiveWorkbench
+        # Nothing from a package manager, nothing copied in: the system
+        # libarchive and zlib, and the pinned 7zz with its notices.
         run: |
           APP="build/ReleaseDD/Build/Products/Release/MacUnzip.app"
           BIN="$APP/Contents/MacOS/MacUnzip"
-          test -f "$BIN"
-          if otool -L "$BIN" | grep -E '/opt/homebrew|/usr/local/opt'; then
-            echo "::error::App still references Homebrew absolute dylib paths"
-            otool -L "$BIN"
+          test -x "$BIN"
+          LINKS="$(otool -L "$BIN")"
+          if grep -E '/opt/homebrew|/usr/local/opt|@rpath' <<< "$LINKS"; then
+            echo "::error::the app links a library outside the system folders"
+            echo "$LINKS"
             exit 1
           fi
-          test -f "$APP/Contents/Frameworks/libarchive.13.dylib"
+          grep -q $'^\t/usr/lib/libarchive\.2\.dylib' <<< "$LINKS" || {
+            echo "::error::the app does not link the system libarchive"
+            echo "$LINKS"
+            exit 1
+          }
+          if find "$APP" -name '*.dylib' | grep -q .; then
+            echo "::error::the app bundle carries dylibs"
+            find "$APP" -name '*.dylib'
+            exit 1
+          fi
+          test -d "$APP/Contents/PlugIns/MacUnzipQLExtension.appex"
+          test -d "$APP/Contents/PlugIns/MacUnzipFinderExtension.appex"
           BUNDLED="$APP/Contents/Resources/Binaries/7zz"
           test -x "$BUNDLED"
           ACTUAL="$(shasum -a 256 "$BUNDLED" | awk '{print $1}')"
@@ -178,7 +181,7 @@ jobs:
           test "$ACTUAL" = "$EXPECTED"
           test -f "$APP/Contents/Resources/Binaries/7zz-License.txt"
           test -f "$APP/Contents/Resources/Binaries/7zz-SOURCE.txt"
-          echo "Self-contained + pinned 7zz check OK"
+          echo "System libraries and pinned 7zz: OK"
 
       - name: Package artifact as zip
         run: |

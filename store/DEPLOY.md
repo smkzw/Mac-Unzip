@@ -17,12 +17,12 @@
 
 ## 引擎版本检查
 
-[engine-versions.json](engine-versions.json)保存 `7zz` 和 `rar` 的版本字符串。它属于应用更新提示的数据源。仓库里的文件路径应保留为 `store/engine-versions.json`。
+v2.0 没有任何网络代码，不再检查引擎版本。[engine-versions.json](engine-versions.json)只为 v1.3.1 及更早的旧客户端保留：它们的设置里有一个默认关闭的引擎版本检查，会按下述地址读取这个文件。只要还有旧客户端在用，`store/engine-versions.json` 这个路径就应保留。
 
-当前 [SettingsView.swift](../ArchiveWorkbench/App/Sources/SettingsView.swift) 依次尝试以下端点：
+v1.3.1 的客户端依次尝试以下端点：
 
 - `gerymk.qd.je` 上的 `/engine-versions.json` 和 `/store/engine-versions.json`。
 - GitHub raw 文件，按 `release`、`main` 顺序读取 `store/engine-versions.json`。
 - GitHub Contents API，按 `release`、`main` 顺序读取同一文件。
 
-以上是现有客户端中写入的地址。若另行迁移清单，应先验证旧客户端对原路径和 GitHub 回退的兼容性，并用实际客户端确认读取成功。
+以上是旧客户端里写死的地址。若迁移清单，应先验证旧客户端对原路径和 GitHub 回退的兼容性。

@@ -49,14 +49,18 @@ let engine = ArchiveEngine(configuration: configuration)
 let semaphore = DispatchSemaphore(value: 0)
 
 Task.detached {
+    // Seconds per operation over the runs; their medians are the last line.
+    var times: [String: [Double]] = [:]
     do {
         for run in 0..<repeats {
             var start = now()
             var archive = try await engine.open(url, password: password)
+            let listed = now() - start
             emit([
                 "op": "list", "archive": name, "run": run, "entries": archive.info.entries.count,
-                "seconds": now() - start, "cached": archive.info.fromCache,
+                "seconds": listed, "cached": archive.info.fromCache,
             ])
+            times[archive.info.fromCache ? "reopen" : "list", default: []].append(listed)
 
             if op == "read" || op == "all" {
                 start = now()
@@ -66,10 +70,12 @@ Task.detached {
                 let middle = files[files.count / 2]
                 // `read` is the preview path and refuses entries past its size limit.
                 let bytes = (try? await archive.read(middle))?.count ?? -1
+                let read = now() - start
                 emit([
                     "op": "read", "archive": name, "run": run, "entry": files.count / 2,
-                    "bytes": bytes, "seconds_incl_list": now() - start,
+                    "bytes": bytes, "seconds_incl_list": read,
                 ])
+                times["read", default: []].append(read)
             }
 
             if op == "extract" || op == "all" {
@@ -86,8 +92,21 @@ Task.detached {
                     "destination": outcome.destination.path,
                 ])
                 if ProcessInfo.processInfo.environment["KEEP"] == nil { try? FileManager.default.removeItem(at: root) }
+                times["extract", default: []].append(seconds)
             }
         }
+        var medians: [String: Any] = ["op": "median", "archive": name, "runs": repeats]
+        for (operation, values) in times {
+            let ordered = values.sorted()
+            let middle = ordered.count / 2
+            medians[operation] = ordered.count % 2 == 1 ? ordered[middle] : (ordered[middle - 1] + ordered[middle]) / 2
+        }
+        emit(medians)
+        var line: [String] = []
+        for operation in ["list", "reopen", "read", "extract"] {
+            if let median = medians[operation] { line.append("\(operation) \(Int((median as? Double ?? 0) * 1000)) ms") }
+        }
+        print("median \(name): " + line.joined(separator: ", "))
     } catch {
         emit(["op": "error", "archive": name, "error": "\(error)"])
     }

@@ -1,167 +1,134 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    "%@ (%@ 字节)": {
+    "%lld × %lld 像素": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ (%2$@ bytes)"
+            "value": "%1$lld × %2$lld pixels"
           }
         }
       }
     },
-    "%@ Quick Look 预览": {
+    "%lld 个": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ Quick Look preview"
+            "value": "%lld items"
           }
         }
       }
     },
-    "%@ 文件": {
+    "%lld 个分卷": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ File"
+            "value": "%lld volumes"
           }
         }
       }
     },
-    "%@内容": {
+    "%lld 个文件": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ content"
+            "value": "%lld files"
           }
         }
       }
     },
-    "%@，%@，%@": {
+    "%lld 个文件夹": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@, %2$@, %3$@"
+            "value": "%lld folders"
           }
         }
       }
     },
-    "%@，%ld 项": {
+    "%lld 个文件夹，%lld 个文件": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@, %ld items"
+            "value": "%1$lld folders, %2$lld files"
           }
         }
       }
     },
-    "%@，当前显示 %ld 项": {
+    "%lld 个文件，%lld 个文件夹": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@, %2$ld items shown"
+            "value": "%1$lld files, %2$lld folders"
           }
         }
       }
     },
-    "%@，解压缩进度 %@": {
+    "%lld 个项目": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@, extraction progress %2$@"
+            "value": "%lld items"
           }
         }
       }
     },
-    "%ld 项": {
+    "%lld 个项目已损坏": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%ld items"
+            "value": "%lld Items Are Damaged"
           }
         }
       }
     },
-    "10 个": {
+    "%lld 个项目，共 %@ · %@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "10"
+            "value": "%1$lld items, %2$@ total · %3$@"
           }
         }
       }
     },
-    "20 个": {
+    "3.7 · Tim Kientzle 等 · BSD": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "20"
+            "value": "3.7 · Tim Kientzle et al. · BSD"
           }
         }
       }
     },
-    "5 个": {
+    "7-Zip 引擎不可用": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "5"
-          }
-        }
-      }
-    },
-    "7-Zip / Keka / The Unarchiver 兼容": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compatible with 7-Zip / Keka / The Unarchiver"
-          }
-        }
-      }
-    },
-    "7z / RAR 读取": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "7z / RAR reading"
-          }
-        }
-      }
-    },
-    "AES-256 加密，高压缩率；Windows 需 7-Zip 打开，macOS 可用 Keka 或 The Unarchiver。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AES-256 encryption, high compression. Requires 7-Zip on Windows; works with Keka or The Unarchiver on macOS."
+            "value": "7-Zip Engine Unavailable"
           }
         }
       }
@@ -177,963 +144,233 @@
         }
       }
     },
-    "Excel 表格": {
+    "Windows、macOS 和 Linux 都能直接打开。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Excel Spreadsheet"
+            "value": "Opens directly on Windows, macOS and Linux."
           }
         }
       }
     },
-    "HEIC 图像": {
+    "ZIP 的密码只能使用英文字母、数字和符号。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "HEIC image"
+            "value": "A ZIP password can only use ASCII letters, digits and symbols."
           }
         }
       }
     },
-    "MPEG-4 视频": {
+    "ZIP、7Z、RAR、TAR、GZ、BZ2、XZ、ZST、DMG、ISO 等数十种格式": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "MPEG-4 video"
+            "value": "ZIP, 7Z, RAR, TAR, GZ, BZ2, XZ, ZST, DMG, ISO and dozens more"
           }
         }
       }
     },
-    "MacUnzip": {
+    "ZipCrypto（旧软件兼容）": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "MacUnzip"
+            "value": "ZipCrypto (works with old software)"
           }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac解霸"
-          }
-        }
-      }
-    },
-    "MacUnzip 已是默认解压缩工具": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "MacUnzip is already the default archive handler"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac解霸 已是默认解压缩工具"
-          }
-        }
-      }
-    },
-    "MacUnzip 帮助": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "MacUnzip Help"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac解霸 帮助"
-          }
-        }
-      }
-    },
-    "Markdown 预览：%@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Markdown Preview: %@"
-          }
-        }
-      }
-    },
-    "Office Quick Look 安全缓存预览": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Secure Office Quick Look preview"
-          }
-        }
-      }
-    },
-    "PDF 文档": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF document"
-          }
-        }
-      }
-    },
-    "PDF 文档加载失败": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF could not be loaded"
-          }
-        }
-      }
-    },
-    "PDF 文档已加载，%ld 页": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF loaded, %ld pages"
-          }
-        }
-      }
-    },
-    "PDF 文档页面内容": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF page content"
-          }
-        }
-      }
-    },
-    "PDF 文档页面内容，共 %ld 页": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF page content, %ld pages"
-          }
-        }
-      }
-    },
-    "PDF 滚动控制": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF scroll controls"
-          }
-        }
-      }
-    },
-    "PDF 页面容器，共 %ld 页": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF page container, %ld pages"
-          }
-        }
-      }
-    },
-    "PDFKit 安全缓存预览，%ld 页": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Secure PDFKit preview, %ld pages"
-          }
-        }
-      }
-    },
-    "PDFKit 预览": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDFKit Preview"
-          }
-        }
-      }
-    },
-    "PNG 图像": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PNG image"
-          }
-        }
-      }
-    },
-    "PowerPoint 演示文稿": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PowerPoint Presentation"
-          }
-        }
-      }
-    },
-    "RAR 创建失败：%@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "RAR creation failed: %@"
-          }
-        }
-      }
-    },
-    "RAR 创建（外部）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "RAR creation (external)"
-          }
-        }
-      }
-    },
-    "RARLAB 专有格式，广泛兼容；需已安装并授权 RARLAB rar 命令行工具。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "RARLAB proprietary format with broad compatibility. Requires the installed and licensed RARLAB rar command-line tool."
-          }
-        }
-      }
-    },
-    "SVG 图像": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SVG image"
-          }
-        }
-      }
-    },
-    "WinRAR / 7-Zip / Keka 兼容": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compatible with WinRAR / 7-Zip / Keka"
-          }
-        }
-      }
-    },
-    "Windows 11 可直接打开": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opens directly in Windows 11"
-          }
-        }
-      }
-    },
-    "Windows 保留名称": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Windows reserved name"
-          }
-        }
-      }
-    },
-    "Windows 兼容性检查": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Windows Compatibility Check"
-          }
-        }
-      }
-    },
-    "Windows 兼容模式": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Windows Compatibility Mode"
-          }
-        }
-      }
-    },
-    "Windows 文件名检查": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Windows Filename Checks"
-          }
-        }
-      }
-    },
-    "Windows 设备名称": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Windows device name"
-          }
-        }
-      }
-    },
-    "Word 文档": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Word Document"
-          }
-        }
-      }
-    },
-    "ZIP 读写引擎": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ZIP read/write engine"
-          }
-        }
-      }
-    },
-    "ZIP 读写引擎（内嵌）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ZIP read/write engine (embedded)"
-          }
-        }
-      }
-    },
-    "ZipCrypto（旧版兼容）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ZipCrypto (Legacy)"
-          }
-        }
-      }
-    },
-    "gzip 压缩": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "gzip compression"
-          }
-        }
-      }
-    },
-    "macOS / Linux / Windows (7-Zip) 兼容": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compatible with macOS / Linux / Windows (7-Zip)"
-          }
-        }
-      }
-    },
-    "xz 压缩": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "xz compression"
-          }
-        }
-      }
-    },
-    "zstd 压缩": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "zstd compression"
-          }
-        }
-      }
-    },
-    "© 2026 MacUnzip. 保留所有权利。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "© 2026 MacUnzip. All rights reserved."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "© 2026 Mac解霸. 保留所有权利。"
-          }
-        }
-      }
-    },
-    "“%@”不是可加入的普通文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” is not a regular file that can be added."
-          }
-        }
-      }
-    },
-    "“%@”不符合 Windows 文件名规则，请重命名后再试。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” is not valid on Windows. Rename it and try again."
-          }
-        }
-      }
-    },
-    "“%@”与“%@”在 Windows 中会发生名称冲突。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%1$@” and “%2$@” conflict on Windows."
-          }
-        }
-      }
-    },
-    "“%@”与“%@”在压缩包中会发生名称冲突。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” and “%@” would collide inside the archive."
-          }
-        }
-      }
-    },
-    "“%@”使用了当前版本无法编辑的加密或压缩方式，保存已取消。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” uses encryption or compression that this version cannot edit. Save canceled."
-          }
-        }
-      }
-    },
-    "“%@”包含无效的文件路径，无法加入压缩包。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” has an invalid file path and cannot be added to the archive."
-          }
-        }
-      }
-    },
-    "“%@”已存在。继续创建将替换原有文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” already exists. Continuing will replace the existing file."
-          }
-        }
-      }
-    },
-    "“%@”是特殊文件类型，无法归档。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” is a special file type and cannot be archived."
-          }
-        }
-      }
-    },
-    "• 7z（读取 + 创建，需安装 7zz）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "• 7z (read + create, requires 7zz)"
-          }
-        }
-      }
-    },
-    "• DMG / ISO（只读）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "• DMG / ISO (read-only)"
-          }
-        }
-      }
-    },
-    "• RAR（读取，需安装 7zz）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "• RAR (read, requires 7zz)"
-          }
-        }
-      }
-    },
-    "• TAR / TAR.GZ / TAR.BZ2 / TAR.XZ / TAR.ZST（读取 + 创建，含 TGZ、TBZ2、TXZ 等别名）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "• TAR / TAR.GZ / TAR.BZ2 / TAR.XZ / TAR.ZST (read + create, including TGZ, TBZ2, TXZ aliases)"
-          }
-        }
-      }
-    },
-    "• ZIP / ZIPX（读写，内置 minizip-ng 引擎，支持 AES-256 加密）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "• ZIP / ZIPX (read/write, built-in minizip-ng engine, AES-256 encryption)"
-          }
-        }
-      }
-    },
-    "• 所有解压操作均经过路径安全检查，防止路径穿越攻击。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "• All extractions pass path safety checks to prevent path traversal attacks."
-          }
-        }
-      }
-    },
-    "• 诊断信息导出已脱敏，不包含用户路径或敏感数据。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "• Diagnostics export is sanitized and contains no user paths or sensitive data."
-          }
-        }
-      }
-    },
-    "• 预览文件有大小限制，防止内存溢出。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "• Previews are size-limited to prevent memory exhaustion."
-          }
-        }
-      }
-    },
-    "✅ 内置": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✅ Built-in"
-          }
-        }
-      }
-    },
-    "✅ 已检测到": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✅ Detected"
-          }
-        }
-      }
-    },
-    "❌ 未检测到": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "❌ Not detected"
-          }
-        }
-      }
-    },
-    "上次保存 %@ 时中断，是否恢复？": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The last save of %@ was interrupted. Restore it?"
-          }
-        }
-      }
-    },
-    "不保存": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Don’t Save"
-          }
-        }
-      }
-    },
-    "不保存并打开": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open Without Saving"
-          }
-        }
-      }
-    },
-    "不保存并继续": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continue Without Saving"
-          }
-        }
-      }
-    },
-    "不加密": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No encryption"
-          }
-        }
-      }
-    },
-    "不支持的加密方式，请尝试使用 7zz 或更新版本打开": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unsupported encryption. Try opening with 7zz or a newer version."
-          }
-        }
-      }
-    },
-    "不支持的文件类型：%@。请拖入 ZIP、7z、RAR、TAR 等压缩包文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unsupported file type: %@. Drop archive files such as ZIP, 7z, RAR, or TAR."
-          }
-        }
-      }
-    },
-    "不能以点或空格结尾": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cannot end with a dot or space"
-          }
-        }
-      }
-    },
-    "不覆盖": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Do Not Overwrite"
-          }
-        }
-      }
-    },
-    "与归档同目录": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Same as Archive"
-          }
         }
       }
     },
-    "专业归档工具 · 解压 · 创建 · 预览": {
+    "“%@”受密码保护。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Professional archive tool · Extract · Create · Preview"
+            "value": "“%@” is password protected."
           }
         }
       }
     },
-    "两次输入的密码不一致": {
+    "“全部”让 MacUnzip 接管上面列出的所有格式。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The passwords you entered do not match"
+            "value": "“All” makes MacUnzip the default for every format listed above."
           }
         }
       }
     },
-    "仍然创建": {
+    "上一个标签页": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Create Anyway"
+            "value": "Previous Tab"
           }
         }
       }
     },
-    "从压缩包移除所选项目": {
-      "comment": "移除操作的帮助文本。",
+    "上一层": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove the selected item from the archive"
+            "value": "Up One Level"
           }
         }
       }
     },
-    "从左侧列表选择一个组件以查看许可证详情。": {
+    "下一个标签页": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Select a component from the list on the left to view its license details."
+            "value": "Next Tab"
           }
         }
       }
     },
-    "使用 UTF-8 文件名，自动排除 macOS 元数据；创建前检查 Windows 保留名、非法字符和名称冲突。": {
+    "不压缩": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uses UTF-8 filenames and excludes macOS metadata. Windows reserved names, invalid characters, and name conflicts are checked before creation."
+            "value": "Store"
           }
         }
       }
     },
-    "使用 ⌘O 或点击「打开压缩包」按钮，支持 ZIP、7z、RAR、TAR 等格式。": {
+    "不安全的路径": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Press ⌘O or click “Open Archive”. Supports ZIP, 7z, RAR, TAR, and more."
+            "value": "Unsafe Paths"
           }
         }
       }
     },
-    "侧栏": {
+    "不能把文件夹移动到它自己里面。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sidebar"
+            "value": "A folder can’t be moved into itself."
           }
         }
       }
     },
-    "保存": {
+    "两次输入的密码不一致。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save"
+            "value": "The two passwords don’t match."
           }
         }
       }
     },
-    "保存位置": {
+    "为保护这台电脑，已停止解压": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save Location"
+            "value": "Extraction Stopped to Protect This Mac"
           }
         }
       }
     },
-    "保存修改": {
+    "仍然解压": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save Changes"
+            "value": "Extract Anyway"
           }
         }
       }
     },
-    "保存前会重新打开并核对全部文件。": {
-      "comment": "说明创建结果会在正式保存前重新打开并核对。",
+    "从“最近打开”移除": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive will be reopened and verified before it is saved."
+            "value": "Remove from Recent"
           }
         }
       }
     },
-    "保存压缩包": {
+    "从压缩包移除 %lld 个项目？": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save Archive"
+            "value": "Remove %lld Items from the Archive?"
           }
         }
       }
     },
-    "保存并打开": {
+    "从压缩包移除…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save and Open"
+            "value": "Remove from Archive…"
           }
         }
       }
     },
-    "保存并继续": {
+    "以及另外 %lld 个": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save and Continue"
+            "value": "and %lld more"
           }
         }
       }
     },
-    "保留 Unix 权限；适合 macOS/Linux 分发，Windows 需 7-Zip 解压。符号链接出于安全考虑不予包含。": {
+    "位置": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preserves Unix permissions. Good for macOS/Linux distribution; requires 7-Zip to extract on Windows. Symlinks are excluded for security."
+            "value": "Location"
           }
         }
       }
     },
-    "保留文件时间戳": {
+    "保留权限、链接和扩展属性，适合在类 Unix 系统之间传递。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preserve Timestamps"
+            "value": "Keeps permissions, links and extended attributes: for moving files between Unix-like systems."
           }
         }
       }
@@ -1149,17 +386,6 @@
         }
       }
     },
-    "修改已暂存，尚未保存": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changes staged but not saved"
-          }
-        }
-      }
-    },
     "修改日期": {
       "extractionState": "manual",
       "localizations": {
@@ -1171,85 +397,123 @@
         }
       }
     },
-    "共享": {
+    "停止": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Share"
+            "value": "Stop"
           }
         }
       }
     },
-    "关于 MacUnzip": {
+    "全部": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "About MacUnzip"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关于 Mac解霸"
+            "value": "All"
           }
         }
       }
     },
-    "关闭格式警告": {
+    "全部解压到各自的文件夹": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dismiss Format Warning"
+            "value": "Extract All to Their Own Folders"
           }
         }
       }
     },
-    "关闭错误提示": {
+    "共 %@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dismiss Error"
+            "value": "%@ in total"
           }
         }
       }
     },
-    "其他分卷": {
+    "关于": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "other volumes"
+            "value": "About"
           }
         }
       }
     },
-    "兼容性": {
+    "关闭其他标签页": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compatibility"
+            "value": "Close Other Tabs"
           }
         }
       }
     },
-    "内嵌于应用": {
+    "关闭标签页": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Embedded in app"
+            "value": "Close Tab"
+          }
+        }
+      }
+    },
+    "其余项目完好。压缩包可能在下载或拷贝时出了问题。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other items are intact. The archive may have been damaged in transit."
+          }
+        }
+      }
+    },
+    "其余项目已经解压。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everything else was extracted."
+          }
+        }
+      }
+    },
+    "内容": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contents"
+          }
+        }
+      }
+    },
+    "内容与归档时的记录对不上。请重新下载，或向提供者索取完好的文件。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The contents don’t match what was recorded when the archive was made. Download it again, or ask for an intact copy."
           }
         }
       }
@@ -1265,72 +529,6 @@
         }
       }
     },
-    "分卷创建暂不可用。为避免生成未分卷的压缩包，已停止创建。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Volume splitting is unavailable. Creation stopped to avoid producing an unsplit archive."
-          }
-        }
-      }
-    },
-    "分卷大小": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Volume Size"
-          }
-        }
-      }
-    },
-    "切换为列表视图": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Switch to List View"
-          }
-        }
-      }
-    },
-    "切换为媒体预览": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Switch to Media Preview"
-          }
-        }
-      }
-    },
-    "切换列表/媒体视图": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toggle list/media view"
-          }
-        }
-      }
-    },
-    "切换到媒体视图（工具栏右侧）可预览图片和文本内容。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Switch to the media view (right side of the toolbar) to preview images and text."
-          }
-        }
-      }
-    },
     "列表": {
       "extractionState": "manual",
       "localizations": {
@@ -1342,229 +540,24 @@
         }
       }
     },
-    "列表视图": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "List View"
-          }
-        }
-      }
-    },
     "创建": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
+            "value": "Create"
+          }
+        }
+      }
+    },
+    "创建选项": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
             "value": "Creation"
-          }
-        }
-      }
-    },
-    "创建 7z 需要免费的 7zz 工具。可在「终端」运行 brew install 7zip，或从 7-zip.org 下载，安装后在「设置 → 引擎」确认已检测到。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creating 7z requires the free 7zz tool. Run “brew install 7zip” in Terminal or download it from 7-zip.org, then confirm detection in Settings → Engines."
-          }
-        }
-      }
-    },
-    "创建 RAR 前需要确认 RARLAB 许可。请重新选择 RAR 格式并确认后重试。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You must accept the RARLAB license before creating RAR. Select the RAR format again, confirm, and retry."
-          }
-        }
-      }
-    },
-    "创建 RAR 将调用你自行安装的 RARLAB 官方 rar 工具。RARLAB rar 是共享软件，需要合法许可才能使用；MacUnzip 不随附该工具。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creating a RAR archive invokes the official RARLAB rar tool you installed yourself. RARLAB rar is shareware that requires a valid license; MacUnzip does not bundle it."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "创建 RAR 将调用你自行安装的 RARLAB 官方 rar 工具。RARLAB rar 是共享软件，需要合法许可才能使用；Mac解霸 不随附该工具。"
-          }
-        }
-      }
-    },
-    "创建 RAR 需要 RARLAB 官方 rar 工具。请从 rarlab.com 下载 macOS 版并安装，然后在「设置 → 引擎」确认已检测到。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creating RAR requires the official RARLAB rar tool. Download the macOS version from rarlab.com, install it, then confirm detection in Settings → Engines."
-          }
-        }
-      }
-    },
-    "创建 Windows 11 可直接打开的 ZIP 压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create a ZIP archive that opens directly in Windows 11"
-          }
-        }
-      }
-    },
-    "创建 Windows 用户可直接打开的 ZIP 压缩包": {
-      "comment": "Windows ZIP 创建面板的副标题。",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create a ZIP archive that Windows users can open directly"
-          }
-        }
-      }
-    },
-    "创建 ZIP、7z、RAR、TAR.GZ、TAR.XZ、TAR.ZST 压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create ZIP, 7z, RAR, TAR.GZ, TAR.XZ, and TAR.ZST archives"
-          }
-        }
-      }
-    },
-    "创建压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create Archive"
-          }
-        }
-      }
-    },
-    "创建后的校验未通过，未生成压缩包。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verification failed after creation, so no archive was created."
-          }
-        }
-      }
-    },
-    "创建失败": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creation failed"
-          }
-        }
-      }
-    },
-    "创建完成": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creation complete"
-          }
-        }
-      }
-    },
-    "创建完成：%@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Created: %@"
-          }
-        }
-      }
-    },
-    "创建归档": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create Archive"
-          }
-        }
-      }
-    },
-    "创建归档面板": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create Archive panel"
-          }
-        }
-      }
-    },
-    "创建设置": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creation Settings"
-          }
-        }
-      }
-    },
-    "删除": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete"
-          }
-        }
-      }
-    },
-    "刷新": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Refresh"
-          }
-        }
-      }
-    },
-    "前往下一个文件夹": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Go to the next folder"
           }
         }
       }
@@ -1580,17 +573,6 @@
         }
       }
     },
-    "加密": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Encryption"
-          }
-        }
-      }
-    },
     "加密方式": {
       "extractionState": "manual",
       "localizations": {
@@ -1602,24 +584,13 @@
         }
       }
     },
-    "包含非法字符": {
+    "升序": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Contains invalid characters"
-          }
-        }
-      }
-    },
-    "即将把 %ld 个压缩包解压到各自所在的文件夹。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "About to extract %ld archives into their containing folders."
+            "value": "Ascending"
           }
         }
       }
@@ -1635,145 +606,123 @@
         }
       }
     },
-    "压缩包中找不到“%@”。": {
+    "压缩包": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@” was not found in the archive."
+            "value": "Archive"
           }
         }
       }
     },
-    "压缩包信息": {
+    "压缩包会先被改写一份副本，核对无误后才替换原文件。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Archive Info"
+            "value": "A copy of the archive is rewritten and checked before it replaces the original."
           }
         }
       }
     },
-    "压缩包内存在仅大小写不同的同名文件，无法解压到当前磁盘格式。": {
+    "压缩包保持原样。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive contains names that differ only by case and cannot be extracted to this disk format."
+            "value": "The archive is unchanged."
           }
         }
       }
     },
-    "压缩包内容超出安全解压限制，未生成任何文件。": {
+    "压缩包内容的索引": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive exceeds the safe extraction limits, so no files were created."
+            "value": "Index of archive contents"
           }
         }
       }
     },
-    "压缩包内容超出安全限制，已停止打开。": {
+    "压缩包可能有损坏，或磁盘空间不足。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive exceeds the safety limits and was not opened."
+            "value": "The archive may be damaged, or the disk may be full."
           }
         }
       }
     },
-    "压缩包包含不安全的文件路径，已停止打开。": {
+    "压缩包在读取时被修改": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive contains an unsafe file path and was not opened."
+            "value": "Archive Changed While Being Read"
           }
         }
       }
     },
-    "压缩包包含不安全的文件路径，已停止解压缩，未生成任何文件。": {
+    "压缩包已损坏或没有下载完整": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive contains an unsafe file path. Extraction stopped and no files were created."
+            "value": "The Archive Is Damaged or Incomplete"
           }
         }
       }
     },
-    "压缩包包含当前版本尚不支持的压缩方式。": {
+    "压缩包已更新": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This archive uses a compression method that is not supported yet."
+            "value": "Archive updated"
           }
         }
       }
     },
-    "压缩包可能已损坏，解压缩未完成，也未生成任何文件。": {
+    "压缩包里已经有同名的项目。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive may be damaged. Extraction did not finish and no files were created."
+            "value": "The archive already holds an item with that name."
           }
         }
       }
     },
-    "压缩包在编辑期间发生了变化，请重新打开后再保存。": {
+    "压缩包里有不安全的路径": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive changed while you were editing it. Reopen it before saving."
+            "value": "The Archive Holds Unsafe Paths"
           }
         }
       }
     },
-    "压缩包在读取期间发生了变化，请重新打开。": {
+    "压缩后": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive changed while it was being read. Open it again."
-          }
-        }
-      }
-    },
-    "压缩包已发生变化，请重新打开后再预览。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The archive changed. Open it again before previewing."
-          }
-        }
-      }
-    },
-    "压缩包根目录": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Archive Root"
+            "value": "Compressed"
           }
         }
       }
@@ -1789,57 +738,68 @@
         }
       }
     },
-    "压缩方式": {
+    "压缩比": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compression"
+            "value": "Ratio"
           }
         }
       }
     },
-    "压缩级别": {
+    "压缩比超过 %lld 倍，可能是“压缩炸弹”。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compression Level"
+            "value": "It expands to more than %lld times its size: possibly a “zip bomb”."
           }
         }
       }
     },
-    "原生视频预览": {
+    "压缩率最高，适合备份和大文件。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Native video preview"
+            "value": "Highest compression: good for backups and large files."
           }
         }
       }
     },
-    "发现未完成的保存操作": {
+    "双击压缩包时用 MacUnzip 打开": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unfinished Save Found"
+            "value": "Use MacUnzip when an archive is double-clicked"
           }
         }
       }
     },
-    "发给 Windows 用户": {
+    "反馈问题": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Send to Windows users"
+            "value": "Report a Problem"
+          }
+        }
+      }
+    },
+    "发生未知错误。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An unknown error occurred."
           }
         }
       }
@@ -1855,69 +815,13 @@
         }
       }
     },
-    "取消解压缩": {
+    "同时加密文件名": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancel Extraction"
-          }
-        }
-      }
-    },
-    "另存为": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save As"
-          }
-        }
-      }
-    },
-    "另存为…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save As…"
-          }
-        }
-      }
-    },
-    "可以选择多个文件和文件夹；创建前会检查 Windows 文件名兼容性。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select multiple files and folders. Windows filename compatibility will be checked before creation."
-          }
-        }
-      }
-    },
-    "可以选择多个文件或文件夹；所选内容会添加到压缩包根目录。": {
-      "comment": "添加文件面板的说明。",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can choose multiple files or folders. Selections are added to the archive root."
-          }
-        }
-      }
-    },
-    "可用": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Available"
+            "value": "Encrypt file names too"
           }
         }
       }
@@ -1933,79 +837,57 @@
         }
       }
     },
-    "名称无效，不能包含路径分隔符或特殊字符。": {
+    "名称不能为空。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Invalid name. It cannot contain path separators or special characters."
+            "value": "The name can’t be empty."
           }
         }
       }
     },
-    "向前滚动 PDF": {
+    "名称里不能有“/”。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scroll PDF forward"
+            "value": "The name can’t contain “/”."
           }
         }
       }
     },
-    "向压缩包添加文件": {
+    "名称里有不能用的字符。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add files to the archive"
+            "value": "The name holds a character that can’t be used."
           }
         }
       }
     },
-    "向后滚动 PDF": {
+    "后退": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scroll PDF backward"
+            "value": "Back"
           }
         }
       }
     },
-    "启用详细日志": {
+    "固实": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enable Verbose Logging"
-          }
-        }
-      }
-    },
-    "图像": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "image"
-          }
-        }
-      }
-    },
-    "在 Dock 中显示": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show in Dock"
+            "value": "Solid"
           }
         }
       }
@@ -2021,24 +903,24 @@
         }
       }
     },
-    "在欢迎界面点击「新建压缩包」，支持 ZIP、7z、RAR、TAR.GZ、TAR.XZ、TAR.ZST。": {
+    "在 Finder 中显示压缩包": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Click “New Archive” on the welcome screen. Supports ZIP, 7z, RAR, TAR.GZ, TAR.XZ, and TAR.ZST."
+            "value": "Show Archive in Finder"
           }
         }
       }
     },
-    "外观": {
+    "在标签页中打开": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appearance"
+            "value": "Open in Tabs"
           }
         }
       }
@@ -2054,6 +936,17 @@
         }
       }
     },
+    "失败": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed"
+          }
+        }
+      }
+    },
     "好": {
       "extractionState": "manual",
       "localizations": {
@@ -2065,46 +958,35 @@
         }
       }
     },
-    "如果不保存，所做的修改将会丢失。": {
+    "如果你信任这个文件，可以仍然解压。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "If you don’t save, your changes will be lost."
+            "value": "If you trust this file, you can extract it anyway."
           }
         }
       }
     },
-    "媒体条带": {
+    "它使用的加密方式尚不支持。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Media Strip"
+            "value": "The encryption it uses isn’t supported yet."
           }
         }
       }
     },
-    "媒体预览": {
+    "它使用的压缩方式尚不支持。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Media Preview"
-          }
-        }
-      }
-    },
-    "安全说明": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Security Notes"
+            "value": "The compression method it uses isn’t supported yet."
           }
         }
       }
@@ -2120,17 +1002,6 @@
         }
       }
     },
-    "定位": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reveal"
-          }
-        }
-      }
-    },
     "密码": {
       "extractionState": "manual",
       "localizations": {
@@ -2142,189 +1013,79 @@
         }
       }
     },
-    "密码不一致": {
+    "密码不正确": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Passwords do not match"
+            "value": "Wrong password"
           }
         }
       }
     },
-    "密码不正确，请重新输入。": {
+    "密码不正确，请重试。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The password is incorrect. Try again."
+            "value": "That password isn’t right. Try again."
           }
         }
       }
     },
-    "密码错误": {
+    "将创建：%@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wrong Password"
+            "value": "Will create: %@"
           }
         }
       }
     },
-    "密码错误次数过多": {
+    "将压缩包拖到这里": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Too Many Wrong Passwords"
+            "value": "Drop an Archive Here"
           }
         }
       }
     },
-    "导出": {
+    "嵌套": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export"
+            "value": "Nested"
           }
         }
       }
     },
-    "导出失败": {
+    "已创建": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export Failed"
+            "value": "Archive Created"
           }
         }
       }
     },
-    "导出诊断信息": {
+    "已加密": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export Diagnostics"
-          }
-        }
-      }
-    },
-    "导出诊断信息…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Export Diagnostics…"
-          }
-        }
-      }
-    },
-    "导出诊断信息（已脱敏）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Export Diagnostics (Sanitized)"
-          }
-        }
-      }
-    },
-    "导出诊断信息（已脱敏）…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Export Diagnostics (Sanitized)…"
-          }
-        }
-      }
-    },
-    "尚未保存": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not saved yet"
-          }
-        }
-      }
-    },
-    "尚未选择": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not Selected"
-          }
-        }
-      }
-    },
-    "嵌套压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nested archive"
-          }
-        }
-      }
-    },
-    "嵌套压缩包为只读，请返回上级编辑": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nested archives are read-only. Go back to the parent to edit."
-          }
-        }
-      }
-    },
-    "工具栏「解压缩全部」按钮导出全部内容；选中文件或文件夹后按 ⌘E 或右键「解压选中」仅导出所选项目。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The “Extract All” toolbar button exports everything. Select files or folders, then press ⌘E or right-click “Extract Selected” to export only the selection."
-          }
-        }
-      }
-    },
-    "已为 Windows 兼容性自动修正": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatically fixed for Windows compatibility"
-          }
-        }
-      }
-    },
-    "已保存修改": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changes saved"
+            "value": "Encrypted"
           }
         }
       }
@@ -2340,222 +1101,68 @@
         }
       }
     },
-    "已取消创建归档": {
+    "已解压 %@，其中 %lld 个不安全的项目已跳过": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Archive creation canceled"
+            "value": "Extracted %1$@, skipping %2$lld unsafe items"
           }
         }
       }
     },
-    "已取消创建，未覆盖原有文件。": {
+    "已解压 %lld 个压缩包": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Creation canceled. The existing file was not replaced."
+            "value": "Extracted %lld archives"
           }
         }
       }
     },
-    "已取消解压缩": {
+    "已解压 %lld 个项目": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extraction canceled"
+            "value": "%lld items extracted"
           }
         }
       }
     },
-    "已存在同名项目，无法重命名。": {
+    "已解压 %lld 个项目到“%@”": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "An item with this name already exists. Cannot rename."
+            "value": "Extracted %lld items to “%@”"
           }
         }
       }
     },
-    "已安装": {
+    "已解压 %lld 个项目，%lld 个未能解压": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installed"
+            "value": "Extracted %1$lld items; %2$lld could not be extracted"
           }
         }
       }
     },
-    "已导出": {
+    "已跳过": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exported"
-          }
-        }
-      }
-    },
-    "已导出诊断信息": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diagnostics Exported"
-          }
-        }
-      }
-    },
-    "已就绪，可添加文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ready to add files"
-          }
-        }
-      }
-    },
-    "已就绪，可选择解压位置": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ready to choose an extraction location"
-          }
-        }
-      }
-    },
-    "已打开嵌套压缩包 %@（第 %ld 层）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opened nested archive %@ (level %ld)"
-          }
-        }
-      }
-    },
-    "已打开第一个压缩包，其余 %ld 个文件未处理。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opened the first archive. The remaining %ld files were not processed."
-          }
-        }
-      }
-    },
-    "已拷贝路径": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Path Copied"
-          }
-        }
-      }
-    },
-    "已撤销上一步修改": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Undid last change"
-          }
-        }
-      }
-    },
-    "已检测的 Provider": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Detected Providers"
-          }
-        }
-      }
-    },
-    "已检测的引擎": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Detected Engines"
-          }
-        }
-      }
-    },
-    "已清除": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cleared"
-          }
-        }
-      }
-    },
-    "已达到最大嵌套深度限制。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Maximum nesting depth reached."
-          }
-        }
-      }
-    },
-    "已选择 1 项 · %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 item selected · %@"
-          }
-        }
-      }
-    },
-    "应用会在所选位置创建一个新文件夹，不会覆盖已有文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A new folder will be created at the selected location. Existing files will not be replaced."
-          }
-        }
-      }
-    },
-    "引擎": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Engines"
+            "value": "Skipped"
           }
         }
       }
@@ -2571,277 +1178,57 @@
         }
       }
     },
-    "归档.zip": {
+    "快速": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Archive.zip"
+            "value": "Fast"
           }
         }
       }
     },
-    "归档信息": {
+    "快速查看": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Archive Info"
+            "value": "Quick Look"
           }
         }
       }
     },
-    "归档信息检查器": {
+    "恢复全部默认设置…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Archive Inspector"
+            "value": "Reset All Settings…"
           }
         }
       }
     },
-    "归档内容": {
+    "或者它使用的格式无法识别。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Archive Contents"
+            "value": "Or its format can’t be recognized."
           }
         }
       }
     },
-    "归档分栏": {
+    "所选项目": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Archive Split View"
-          }
-        }
-      }
-    },
-    "归档工具栏": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Archive Toolbar"
-          }
-        }
-      }
-    },
-    "归档数据损坏": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Archive data corrupted"
-          }
-        }
-      }
-    },
-    "归档目录": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Archive Directory"
-          }
-        }
-      }
-    },
-    "当前压缩包无法解压缩": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive cannot be extracted"
-          }
-        }
-      }
-    },
-    "当前操作": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current Operation"
-          }
-        }
-      }
-    },
-    "当前操作面板": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current Operation panel"
-          }
-        }
-      }
-    },
-    "当前没有进行中的操作": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No operation in progress"
-          }
-        }
-      }
-    },
-    "当前版本无法预览这种压缩或加密方式。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This compression or encryption method cannot be previewed."
-          }
-        }
-      }
-    },
-    "当前版本暂不支持这种加密方式，未生成任何文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This encryption method is not supported yet, so no files were created."
-          }
-        }
-      }
-    },
-    "当前版本暂不支持这种压缩方式，未生成任何文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This compression method is not supported yet, so no files were created."
-          }
-        }
-      }
-    },
-    "待归档项目 · %ld 项": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Items to Archive · %ld"
-          }
-        }
-      }
-    },
-    "待替换": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pending replace"
-          }
-        }
-      }
-    },
-    "待添加": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pending add"
-          }
-        }
-      }
-    },
-    "快捷操作": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quick Actions"
-          }
-        }
-      }
-    },
-    "快捷键": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcuts"
-          }
-        }
-      }
-    },
-    "快速开始": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quick Start"
-          }
-        }
-      }
-    },
-    "恢复": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restore"
-          }
-        }
-      }
-    },
-    "恢复默认": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset"
-          }
-        }
-      }
-    },
-    "恢复默认设置": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset All Settings"
-          }
-        }
-      }
-    },
-    "我已安装并拥有许可": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I Have Installed and Licensed It"
+            "value": "Selected Item"
           }
         }
       }
@@ -2857,24 +1244,24 @@
         }
       }
     },
-    "打开 ZIP 压缩包，安全查看其中的文件。": {
+    "打开、浏览、解压、创建": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open ZIP archives and inspect their files safely."
+            "value": "Open, browse, extract, create"
           }
         }
       }
     },
-    "打开压缩包": {
+    "打开了 %lld 个压缩包": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Archive"
+            "value": "%lld Archives Opened"
           }
         }
       }
@@ -2890,79 +1277,112 @@
         }
       }
     },
-    "打开压缩包后，使用「添加」按钮向归档中追加文件。": {
+    "打开过的压缩包会记下内容清单，下次打开时直接显示。压缩包一旦改变就会重新读取。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "After opening an archive, use the “Add” button to append files."
+            "value": "Archives you open are indexed so they show instantly next time. A changed archive is read again."
           }
         }
       }
     },
-    "打开帮助": {
+    "批量解压…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Help"
+            "value": "Extract Several…"
           }
         }
       }
     },
-    "打开选中的嵌套压缩包": {
+    "找到 %lld 个项目": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open selected nested archive"
+            "value": "%lld items found"
           }
         }
       }
     },
-    "找不到分卷压缩包的其他部分。请将所有分卷放在同一文件夹后再试。": {
+    "把文件或文件夹拖到这里，或点按“添加…”": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Other parts of this split archive are missing. Place all parts in the same folder and try again."
+            "value": "Drop files or folders here, or click “Add…”"
           }
         }
       }
     },
-    "找到 %ld 个项目": {
+    "把要压缩的文件或文件夹拖到这里。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Found %ld items"
+            "value": "Drop the files or folders to archive here."
           }
         }
       }
     },
-    "拷贝路径": {
+    "拖入文件或文件夹，则用它们创建压缩包": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy Path"
+            "value": "Drop files or folders to make an archive of them"
           }
         }
       }
     },
-    "排除 macOS 元数据": {
+    "拷贝压缩包的路径": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exclude macOS Metadata"
+            "value": "Copy Archive Path"
+          }
+        }
+      }
+    },
+    "拷贝项目名称": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Item Names"
+          }
+        }
+      }
+    },
+    "按空格键也可以用 Quick Look 预览": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Space to Quick Look as well"
+          }
+        }
+      }
+    },
+    "排序方式": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort By"
           }
         }
       }
@@ -2978,68 +1398,13 @@
         }
       }
     },
-    "搜索压缩包内容": {
+    "搜索结果": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Search Archive Contents"
-          }
-        }
-      }
-    },
-    "搜索框": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search Field"
-          }
-        }
-      }
-    },
-    "撤销修改": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Undo Changes"
-          }
-        }
-      }
-    },
-    "撤销失败，修改仍然存在。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Undo failed. The changes are still present."
-          }
-        }
-      }
-    },
-    "播放视频时发生错误。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "An error occurred while playing the video."
-          }
-        }
-      }
-    },
-    "操作": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actions"
+            "value": "Search Results"
           }
         }
       }
@@ -3055,184 +1420,24 @@
         }
       }
     },
-    "支持 AES-256 加密": {
+    "文件名编码": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supports AES-256 encryption"
+            "value": "Name Encoding"
           }
         }
       }
     },
-    "支持加密": {
+    "文件名编码已修正": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supports encryption"
-          }
-        }
-      }
-    },
-    "支持加密和分卷": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Supports encryption and splitting"
-          }
-        }
-      }
-    },
-    "支持压缩级别": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Supports compression level"
-          }
-        }
-      }
-    },
-    "支持的格式": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Supported Formats"
-          }
-        }
-      }
-    },
-    "收集诊断数据": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Collect Diagnostic Data"
-          }
-        }
-      }
-    },
-    "文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File"
-          }
-        }
-      }
-    },
-    "文件内容实际为 %@ 格式，但扩展名为 .%@。已按实际格式打开。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The file content is actually in %@ format, but its extension is .%@. It was opened using the actual format."
-          }
-        }
-      }
-    },
-    "文件写入失败，请确认磁盘空间充足且目标位置可写。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Failed to write files. Make sure the disk has enough space and the destination is writable."
-          }
-        }
-      }
-    },
-    "文件冲突策略": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File Conflict Strategy"
-          }
-        }
-      }
-    },
-    "文件名": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File name"
-          }
-        }
-      }
-    },
-    "文件名称": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filename"
-          }
-        }
-      }
-    },
-    "文件名过长": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File name too long"
-          }
-        }
-      }
-    },
-    "文件名：%@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filename: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "文件名：%@"
-          }
-        }
-      }
-    },
-    "文件大小": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File Size"
-          }
-        }
-      }
-    },
-    "文件大小：%@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File size: %@"
+            "value": "Name encoding fixed"
           }
         }
       }
@@ -3248,35 +1453,13 @@
         }
       }
     },
-    "文件夹内存在仅大小写不同的同名文件，无法解压到当前磁盘格式。": {
+    "文件夹嵌套超过 %lld 层。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The folder contains names that differ only by case and cannot be extracted to this disk format."
-          }
-        }
-      }
-    },
-    "文件已存在": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File Already Exists"
-          }
-        }
-      }
-    },
-    "新名称：": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New name:"
+            "value": "Folders are nested more than %lld deep."
           }
         }
       }
@@ -3303,35 +1486,13 @@
         }
       }
     },
-    "无": {
+    "无法修改压缩包": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "None"
-          }
-        }
-      }
-    },
-    "无法写入目标位置，未生成压缩包。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The destination could not be written to, so no archive was created."
-          }
-        }
-      }
-    },
-    "无法写入诊断报告文件，请检查磁盘空间或目标路径。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not write the diagnostics report. Check disk space or the destination path."
+            "value": "Couldn’t Change the Archive"
           }
         }
       }
@@ -3347,178 +1508,13 @@
         }
       }
     },
-    "无法创建压缩包，未生成任何文件。": {
+    "无法打开": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive could not be created. No files were generated."
-          }
-        }
-      }
-    },
-    "无法安全预览": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Secure Preview Unavailable"
-          }
-        }
-      }
-    },
-    "无法安全预览这个文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file cannot be previewed safely."
-          }
-        }
-      }
-    },
-    "无法完成解压缩，未生成任何文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Extraction could not be completed and no files were created."
-          }
-        }
-      }
-    },
-    "无法完成该操作，请检查磁盘空间或目标路径后重试。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The operation could not be completed. Check disk space or the destination path and retry."
-          }
-        }
-      }
-    },
-    "无法打开压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn’t Open Archive"
-          }
-        }
-      }
-    },
-    "无法打开这个压缩包。文件可能已损坏或不是受支持的 ZIP 格式。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive could not be opened. It may be damaged or not a supported ZIP file."
-          }
-        }
-      }
-    },
-    "无法打开这个压缩包。文件可能已损坏或不是受支持的格式。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive cannot be opened. The file may be corrupted or in an unsupported format."
-          }
-        }
-      }
-    },
-    "无法打开这个压缩包。请确认文件仍然可访问后再试。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive could not be opened. Make sure the file is still available and try again."
-          }
-        }
-      }
-    },
-    "无法打开这个文件。它不是受支持的压缩包格式。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file could not be opened because it is not a supported archive format."
-          }
-        }
-      }
-    },
-    "无法生成这个文件的安全预览。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A safe preview could not be generated for this file."
-          }
-        }
-      }
-    },
-    "无法解压缩": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn’t Extract Archive"
-          }
-        }
-      }
-    },
-    "无法设置安全隔离属性，已阻止打开。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not set the quarantine attribute. Opening was blocked."
-          }
-        }
-      }
-    },
-    "无法读取 Markdown 文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cannot read the Markdown file."
-          }
-        }
-      }
-    },
-    "无法读取“%@”，请确认文件仍然可访问。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cannot read “%@”. Make sure the file is still accessible."
-          }
-        }
-      }
-    },
-    "无法读取压缩包。请稍后再试。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The archive could not be read. Try again later."
+            "value": "Couldn’t Open"
           }
         }
       }
@@ -3534,46 +1530,24 @@
         }
       }
     },
-    "无法读取这张图片。": {
+    "无法读取这个压缩包": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This image could not be loaded."
+            "value": "This archive can’t be read"
           }
         }
       }
     },
-    "无法重新打开上级压缩包，请重新打开文件。": {
+    "日文（Shift-JIS）": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not reopen the parent archive. Open the file again."
-          }
-        }
-      }
-    },
-    "无法预览": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preview Unavailable"
-          }
-        }
-      }
-    },
-    "旧版编码检测": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Legacy Encoding Detection"
+            "value": "Japanese (Shift-JIS)"
           }
         }
       }
@@ -3584,172 +1558,29 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "View"
+            "value": "Show"
           }
         }
       }
     },
-    "显示/隐藏侧栏": {
+    "显示或隐藏预览面板": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show/hide sidebar"
+            "value": "Show or hide the preview pane"
           }
         }
       }
     },
-    "显示/隐藏信息面板": {
+    "更多": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show/hide inspector"
-          }
-        }
-      }
-    },
-    "显示侧栏": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show Sidebar"
-          }
-        }
-      }
-    },
-    "显示信息": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show Inspector"
-          }
-        }
-      }
-    },
-    "显示共享、标签和当前操作": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show sharing, tags, and current operation"
-          }
-        }
-      }
-    },
-    "显示或隐藏归档信息检查器": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show or hide the archive inspector"
-          }
-        }
-      }
-    },
-    "暂无最近打开的压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No recent archives"
-          }
-        }
-      }
-    },
-    "更多操作": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "More Actions"
-          }
-        }
-      }
-    },
-    "替换": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replace"
-          }
-        }
-      }
-    },
-    "替换文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replace File"
-          }
-        }
-      }
-    },
-    "替换选中文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replace selected file"
-          }
-        }
-      }
-    },
-    "最小": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Smallest"
-          }
-        }
-      }
-    },
-    "最小（Maximum）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Smallest (Maximum)"
-          }
-        }
-      }
-    },
-    "最快": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fastest"
-          }
-        }
-      }
-    },
-    "最快（Store）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fastest (Store)"
+            "value": "More"
           }
         }
       }
@@ -3765,134 +1596,68 @@
         }
       }
     },
-    "最近打开的压缩包": {
+    "最高": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recent Archives"
+            "value": "Maximum"
           }
         }
       }
     },
-    "清除": {
+    "有项目无法写入": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clear"
+            "value": "Some Items Couldn’t Be Written"
           }
         }
       }
     },
-    "未找到匹配的文件": {
+    "标准": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Matching Files"
+            "value": "Normal"
           }
         }
       }
     },
-    "未检测到": {
+    "校验完整性": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not Detected"
+            "value": "Verify"
           }
         }
       }
     },
-    "未选择项目": {
+    "校验完整性…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Selection"
+            "value": "Verify Archive…"
           }
         }
       }
     },
-    "权限不足，请在 Finder 中检查": {
+    "校验通过，所有项目完好": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Permission denied. Check in Finder."
-          }
-        }
-      }
-    },
-    "松开以打开压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop to open archive"
-          }
-        }
-      }
-    },
-    "构建信息": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Build Info"
-          }
-        }
-      }
-    },
-    "架构": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Architecture"
-          }
-        }
-      }
-    },
-    "架构：%@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Architecture: %@"
-          }
-        }
-      }
-    },
-    "标准压缩": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standard compression"
-          }
-        }
-      }
-    },
-    "标签": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tags"
+            "value": "Verified: every item is intact"
           }
         }
       }
@@ -3908,90 +1673,24 @@
         }
       }
     },
-    "格式支持状态": {
+    "欢迎屏幕": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Format Support Status"
+            "value": "Welcome Screen"
           }
         }
       }
     },
-    "桌面": {
+    "正在修改压缩包…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desktop"
-          }
-        }
-      }
-    },
-    "检测完整性": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Test Archive"
-          }
-        }
-      }
-    },
-    "欢迎": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Welcome"
-          }
-        }
-      }
-    },
-    "正在准备%@预览": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preparing %@ preview"
-          }
-        }
-      }
-    },
-    "正在准备创建归档…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preparing to create the archive…"
-          }
-        }
-      }
-    },
-    "正在准备视频预览…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preparing video preview…"
-          }
-        }
-      }
-    },
-    "正在准备解压缩…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preparing to extract…"
+            "value": "Changing the archive…"
           }
         }
       }
@@ -4007,62 +1706,40 @@
         }
       }
     },
-    "正在创建 · %ld/%ld 项": {
+    "正在取出项目…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Creating · %1$ld/%2$ld items"
+            "value": "Taking items out…"
           }
         }
       }
     },
-    "正在创建中…": {
+    "正在校验…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Creation in progress…"
+            "value": "Verifying…"
           }
         }
       }
     },
-    "正在创建中，暂不能更改保存位置": {
+    "正在解压 %lld 个压缩包": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Creation in progress. The save location cannot be changed."
+            "value": "Extracting %lld archives"
           }
         }
       }
     },
-    "正在检查文件名兼容性…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checking filename compatibility…"
-          }
-        }
-      }
-    },
-    "正在解压缩 · %ld/%ld 项": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Extracting · %1$ld/%2$ld items"
-          }
-        }
-      }
-    },
-    "正在解压缩…": {
+    "正在解压…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -4073,211 +1750,46 @@
         }
       }
     },
-    "正在读取 Markdown…": {
+    "正在解压选中的项目…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loading Markdown…"
+            "value": "Extracting the selected items…"
           }
         }
       }
     },
-    "正在读取 PDF…": {
+    "正在读取…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loading PDF…"
+            "value": "Reading…"
           }
         }
       }
     },
-    "正在读取压缩包…": {
+    "每个压缩包解压到它所在的文件夹": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reading archive…"
+            "value": "Each archive is extracted next to where it is"
           }
         }
       }
     },
-    "正在读取压缩包，请稍候再保存。": {
+    "每卷大小": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The archive is still loading. Try saving again in a moment."
-          }
-        }
-      }
-    },
-    "正在读取图片…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading image…"
-          }
-        }
-      }
-    },
-    "正在预览 %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Previewing %@"
-          }
-        }
-      }
-    },
-    "此压缩包中没有可在媒体视图中显示的文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive has no files that can be shown in the media view."
-          }
-        }
-      }
-    },
-    "此压缩包受密码保护，请输入密码后打开": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive is password-protected. Enter the password to open it."
-          }
-        }
-      }
-    },
-    "此嵌套压缩包需要密码，请先解压后再单独打开。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This nested archive requires a password. Extract it first, then open it separately."
-          }
-        }
-      }
-    },
-    "此归档有未保存的更改": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive has unsaved changes"
-          }
-        }
-      }
-    },
-    "此操作将清除所有自定义设置，无法撤销。部分更改（如外观）将在重启后生效。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This clears all custom settings and cannot be undone. Some changes (such as appearance) take effect after a restart."
-          }
-        }
-      }
-    },
-    "此文件夹为空。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This folder is empty."
-          }
-        }
-      }
-    },
-    "此文件夹无法直接打开": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This folder cannot be opened directly"
-          }
-        }
-      }
-    },
-    "此文件类型暂不支持预览": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preview is not supported for this file type"
-          }
-        }
-      }
-    },
-    "此格式不支持解压缩": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This format does not support extraction"
-          }
-        }
-      }
-    },
-    "此格式不支持该操作。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This format does not support that operation."
-          }
-        }
-      }
-    },
-    "此格式为只读，不支持添加": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This format is read-only. Adding is not supported."
-          }
-        }
-      }
-    },
-    "此格式为只读，不支持编辑": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This format is read-only. Editing is not supported."
-          }
-        }
-      }
-    },
-    "此格式需要免费的 7zz 工具，但未检测到。可在「终端」运行 brew install 7zip，或从 7-zip.org 下载后重试。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This format requires the free 7zz tool, which was not detected. Run “brew install 7zip” in Terminal or download it from 7-zip.org, then retry."
+            "value": "Volume Size"
           }
         }
       }
@@ -4293,148 +1805,134 @@
         }
       }
     },
-    "没有可归档的文件。": {
+    "没有任何改动。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "There are no files to archive."
+            "value": "Nothing was changed."
           }
         }
       }
     },
-    "没有可添加的文件。": {
-      "comment": "所选内容中没有可添加的常规文件。",
+    "没有匹配的项目": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "There are no files to add."
+            "value": "No Matching Items"
           }
         }
       }
     },
-    "没有可用的应用程序打开此文件。": {
+    "没有替换任何文件。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No application is available to open this file."
+            "value": "No file was replaced."
           }
         }
       }
     },
-    "没有可预览的文件": {
+    "没有留下任何文件。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Previewable Files"
+            "value": "No file was left behind."
           }
         }
       }
     },
-    "没有符合搜索条件的文件。": {
+    "没有能打开“%@”的应用": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No files match your search."
+            "value": "No app can open “%@”"
           }
         }
       }
     },
-    "没有需要保存的更改": {
+    "没有选择要添加的项目。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No changes to save"
+            "value": "No items were chosen to add."
           }
         }
       }
     },
-    "浅色": {
+    "没有选择项目": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Light"
+            "value": "No Selection"
           }
         }
       }
     },
-    "深色": {
+    "添加…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dark"
+            "value": "Add…"
           }
         }
       }
     },
-    "添加": {
-      "comment": "添加文件面板的确认按钮。",
+    "添加到压缩包…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add"
+            "value": "Add to Archive…"
           }
         }
       }
     },
-    "添加功能将在安全编辑事务接入后启用": {
+    "添加文件到这个文件夹…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add will be available after safe editing is enabled"
+            "value": "Add Files to This Folder…"
           }
         }
       }
     },
-    "添加文件": {
-      "comment": "添加文件面板的标题。",
+    "清除…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add Files"
+            "value": "Clear…"
           }
         }
       }
     },
-    "清除预览缓存": {
+    "点按“解压”时": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clear Preview Cache"
-          }
-        }
-      }
-    },
-    "点击此按钮可隐藏当前警告": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Click to dismiss this warning"
+            "value": "When You Click “Extract”"
           }
         }
       }
@@ -4450,79 +1948,35 @@
         }
       }
     },
-    "版本 %@（%@）": {
+    "用密码保护": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Version %@ (%@)"
+            "value": "Protect with a password"
           }
         }
       }
     },
-    "版权": {
+    "画廊": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copyright"
+            "value": "Gallery"
           }
         }
       }
     },
-    "状态栏：%@": {
+    "目标位置已有同名项目": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Status bar: %@"
-          }
-        }
-      }
-    },
-    "用途": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Purpose"
-          }
-        }
-      }
-    },
-    "目标位置已存在同名压缩包，未覆盖原文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "An archive with the same name already exists at the destination. The existing file was not replaced."
-          }
-        }
-      }
-    },
-    "确定": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OK"
-          }
-        }
-      }
-    },
-    "确认 RAR 许可": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirm RAR License"
+            "value": "An Item with That Name Is Already There"
           }
         }
       }
@@ -4538,41 +1992,40 @@
         }
       }
     },
-    "确认恢复默认设置？": {
+    "磁盘可能已满、只读，或目标位置没有写入权限。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reset all settings to defaults?"
+            "value": "The disk may be full or read-only, or you may lack permission to write there."
           }
         }
       }
     },
-    "磁盘空间不足（需要 %@）": {
+    "磁盘操作失败": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not enough disk space (%@ required)"
+            "value": "Disk Operation Failed"
           }
         }
       }
     },
-    "磁盘空间不足，请释放空间后重试": {
+    "种类": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not enough disk space. Free up space and retry."
+            "value": "Kind"
           }
         }
       }
     },
     "移除": {
-      "comment": "从压缩包移除所选项目的操作。",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -4583,200 +2036,46 @@
         }
       }
     },
-    "移除 < > : \" | ? * 等字符": {
+    "符号链接": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove characters such as < > : \" | ? *"
+            "value": "Symbolic Links"
           }
         }
       }
     },
-    "移除末尾的点或空格": {
+    "简体中文（GBK）": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove the trailing dot or space"
+            "value": "Chinese, Simplified (GBK)"
           }
         }
       }
     },
-    "移除选中": {
+    "缓存": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove Selected"
+            "value": "Cache"
           }
         }
       }
     },
-    "移除选中文件": {
+    "缺少分卷": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove selected file"
-          }
-        }
-      }
-    },
-    "稍后": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Later"
-          }
-        }
-      }
-    },
-    "简体中文": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Simplified Chinese"
-          }
-        }
-      }
-    },
-    "类型": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Type"
-          }
-        }
-      }
-    },
-    "系统": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System"
-          }
-        }
-      }
-    },
-    "系统内嵌": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System embedded"
-          }
-        }
-      }
-    },
-    "系统暂时无法创建文档预览。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A document preview is temporarily unavailable."
-          }
-        }
-      }
-    },
-    "系统版本": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System version"
-          }
-        }
-      }
-    },
-    "组件与许可证": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Components & Licenses"
-          }
-        }
-      }
-    },
-    "组件与许可证…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Components & Licenses…"
-          }
-        }
-      }
-    },
-    "继续": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continue"
-          }
-        }
-      }
-    },
-    "编辑类快捷键（⌫ 移除、↩ 重命名、⌘Z 撤销、⇧⌘Z 重做）仅对可编辑格式（如 ZIP）有效；7z、RAR、DMG、ISO 及嵌套压缩包为只读。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Editing shortcuts (⌫ remove, ↩ rename, ⌘Z undo, ⇧⌘Z redo) only work on editable formats (such as ZIP). 7z, RAR, DMG, ISO, and nested archives are read-only."
-          }
-        }
-      }
-    },
-    "缩短文件名至 255 字符以内": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shorten the file name to 255 characters or fewer"
-          }
-        }
-      }
-    },
-    "缺少分卷文件：需要 %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Missing volume: %@ required"
-          }
-        }
-      }
-    },
-    "缺少原始压缩包，无法保存修改。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The original archive is missing. Cannot save changes."
+            "value": "A Volume Is Missing"
           }
         }
       }
@@ -4792,46 +2091,24 @@
         }
       }
     },
-    "自动修正": {
+    "西文（CP437）": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto Fix"
+            "value": "Western (CP437)"
           }
         }
       }
     },
-    "覆盖": {
+    "要压缩的项目": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Overwrite"
-          }
-        }
-      }
-    },
-    "视图": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View"
-          }
-        }
-      }
-    },
-    "视频": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "video"
+            "value": "Items to Archive"
           }
         }
       }
@@ -4842,194 +2119,128 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extraction"
-          }
-        }
-      }
-    },
-    "解压内容": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Extracted Contents"
-          }
-        }
-      }
-    },
-    "解压到所在文件夹": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Extract to Containing Folder"
-          }
-        }
-      }
-    },
-    "解压缩": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
             "value": "Extract"
           }
         }
       }
     },
-    "解压缩全部": {
+    "解压到": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extract All"
+            "value": "Extract to"
           }
         }
       }
     },
-    "解压缩全部内容": {
+    "解压到…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extract all contents"
+            "value": "Extract To…"
           }
         }
       }
     },
-    "解压缩到此处": {
+    "解压到其他位置、排序、编码等": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extract Here"
+            "value": "Extract elsewhere, sort, encoding and more"
           }
         }
       }
     },
-    "解压缩失败": {
+    "解压到压缩包所在的文件夹": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extraction failed"
+            "value": "Next to the archive"
           }
         }
       }
     },
-    "解压缩完成": {
+    "解压到指定的文件夹": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extraction complete"
+            "value": "To a folder you choose"
           }
         }
       }
     },
-    "解压缩完成：%@": {
+    "解压后大小": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extracted: %@"
+            "value": "Uncompressed Size"
           }
         }
       }
     },
-    "解压缩所选内容": {
+    "解压后的内容超过 %@。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extract the selected items"
+            "value": "The contents expand to more than %@."
           }
         }
       }
     },
-    "解压缩所选项目到指定位置。": {
+    "解压完成后在 Finder 中显示": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extract the selected items to a chosen location."
+            "value": "Show in Finder after extracting"
           }
         }
       }
     },
-    "解压缩进度": {
+    "解压选中项": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extraction Progress"
+            "value": "Extract Selection"
           }
         }
       }
     },
-    "解压选中": {
+    "解压选项": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extract Selected"
+            "value": "Extraction"
           }
         }
       }
     },
-    "解压选中…": {
+    "解锁": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extract Selected…"
-          }
-        }
-      }
-    },
-    "解压选中文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Extract selected file"
-          }
-        }
-      }
-    },
-    "解压选中的文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Extract the selected file"
-          }
-        }
-      }
-    },
-    "许可证全文": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Full License Text"
+            "value": "Unlock"
           }
         }
       }
@@ -5045,305 +2256,200 @@
         }
       }
     },
-    "设为默认后，双击压缩包将自动用 MacUnzip 打开": {
+    "设为默认应用": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Once set as default, double-clicking an archive opens it in MacUnzip"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设为默认后，双击压缩包将自动用 Mac解霸 打开"
+            "value": "Make Default App"
           }
         }
       }
     },
-    "设置": {
+    "请等它写完后重试。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Settings"
+            "value": "Wait for it to finish and try again."
           }
         }
       }
     },
-    "诊断报告已保存到「%@」。": {
+    "请给压缩包起个名字。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diagnostics report saved to “%@”."
+            "value": "Give the archive a name."
           }
         }
       }
     },
-    "请先添加要压缩的文件": {
+    "请输入密码。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add files to compress first"
+            "value": "Enter a password."
           }
         }
       }
     },
-    "请先返回上级压缩包再保存": {
+    "请重新安装 MacUnzip。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Go back to the parent archive before saving"
+            "value": "Install MacUnzip again."
           }
         }
       }
     },
-    "请输入密码": {
+    "路径不安全": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter a password"
+            "value": "Unsafe path"
           }
         }
       }
     },
-    "请输入密码后重试": {
+    "路径不安全，解压时会跳过": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter the password and retry"
+            "value": "Unsafe path: skipped when extracting"
           }
         }
       }
     },
-    "请输入新的文件名。不能包含 / : \\ < > | ? * \" 等字符。": {
+    "跳到某一层文件夹": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter a new file name. It cannot contain / : \\ < > | ? * \" characters."
+            "value": "Jump to a folder"
           }
         }
       }
     },
-    "请选择保存位置": {
+    "跳过": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a save location"
+            "value": "Skip"
           }
         }
       }
     },
-    "跟随系统": {
+    "这不是压缩包": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Follow System"
+            "value": "Not an Archive"
           }
         }
       }
     },
-    "跨平台验证提示": {
+    "这个压缩包不能修改。只有 ZIP 和 7z 可以。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cross-platform Verification Hints"
+            "value": "This archive can’t be changed. Only ZIP and 7z can."
           }
         }
       }
     },
-    "路径": {
+    "这个压缩包没有密码就打不开。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Path"
+            "value": "This archive can’t be opened without its password."
           }
         }
       }
     },
-    "跳转到 %@": {
+    "这个压缩包由多个文件组成，其中一部分不在这里。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Go to %@"
+            "value": "This archive is split across several files, and some of them aren’t here."
           }
         }
       }
     },
-    "输入密码": {
+    "这个压缩包里的项目已加密。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter Password"
+            "value": "The items in this archive are encrypted."
           }
         }
       }
     },
-    "返回": {
+    "这个文件夹是空的": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Back"
+            "value": "This Folder Is Empty"
           }
         }
       }
     },
-    "返回上一个文件夹": {
+    "这个文件夹里没有图片或视频": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Go back to the previous folder"
+            "value": "No Pictures or Video in This Folder"
           }
         }
       }
     },
-    "返回上一层压缩包": {
+    "这些项目不会被解压。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Back to parent archive"
+            "value": "Those items won’t be extracted."
           }
         }
       }
     },
-    "这个压缩包使用了当前版本尚不支持的加密方式。": {
+    "选中的压缩包会各自解压到所在的文件夹。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This archive uses an encryption method that is not supported yet."
-          }
-        }
-      }
-    },
-    "这个压缩包需要密码才能打开。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive requires a password to open."
-          }
-        }
-      }
-    },
-    "这个压缩包需要正确的密码才能解压缩。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A correct password is required to extract this archive."
-          }
-        }
-      }
-    },
-    "这个文件的路径不安全，已停止预览。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file has an unsafe path, so preview generation stopped."
-          }
-        }
-      }
-    },
-    "这个文件过大，已停止生成预览。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file is too large, so preview generation stopped."
-          }
-        }
-      }
-    },
-    "这个文件需要压缩包密码才能预览。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file requires the archive password before it can be previewed."
-          }
-        }
-      }
-    },
-    "这个文件需要正确的压缩包密码才能预览。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A correct archive password is required to preview this file."
-          }
-        }
-      }
-    },
-    "这个视频无法播放。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This video cannot be played."
-          }
-        }
-      }
-    },
-    "选择": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose"
-          }
-        }
-      }
-    },
-    "选择%@的%@预览": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preview %1$@ as a %2$@"
+            "value": "Each selected archive is extracted next to where it is."
           }
         }
       }
@@ -5359,123 +2465,13 @@
         }
       }
     },
-    "选择一个 ZIP 压缩包": {
+    "选择一个项目来预览": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a ZIP archive"
-          }
-        }
-      }
-    },
-    "选择一个压缩包文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose an archive file"
-          }
-        }
-      }
-    },
-    "选择保存位置和文件名；已有文件不会被静默覆盖。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a save location and filename. Existing files will never be replaced without warning."
-          }
-        }
-      }
-    },
-    "选择压缩包的保存位置": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose where to save the archive"
-          }
-        }
-      }
-    },
-    "选择固定位置后，解压缩将直接保存到该位置下的同名文件夹，不再弹出选择窗口。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "After choosing a fixed location, extractions save directly to a same-named folder there without prompting."
-          }
-        }
-      }
-    },
-    "选择文件 %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select file %@"
-          }
-        }
-      }
-    },
-    "选择格式与文件，创建跨平台兼容的压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a format and files to create a cross-platform archive"
-          }
-        }
-      }
-    },
-    "选择用于替换%@的新文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a new file to replace %@"
-          }
-        }
-      }
-    },
-    "选择组件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select a component"
-          }
-        }
-      }
-    },
-    "选择要归档的项目": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose Items to Archive"
-          }
-        }
-      }
-    },
-    "选择解压位置": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose Extraction Location"
+            "value": "Select an Item to Preview"
           }
         }
       }
@@ -5491,7 +2487,18 @@
         }
       }
     },
-    "重命名": {
+    "部分项目未能解压": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some Items Couldn’t Be Extracted"
+          }
+        }
+      }
+    },
+    "重新命名": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -5502,7 +2509,7 @@
         }
       }
     },
-    "重命名…": {
+    "重新命名…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -5513,128 +2520,62 @@
         }
       }
     },
-    "重命名为其他名称": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rename to a different name"
-          }
-        }
-      }
-    },
-    "重命名选中文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rename selected file"
-          }
-        }
-      }
-    },
-    "重新输入": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Re-enter"
-          }
-        }
-      }
-    },
-    "重试": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retry"
-          }
-        }
-      }
-    },
     "链接": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Links"
+            "value": "Link"
           }
         }
       }
     },
-    "随应用内置": {
+    "降序": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bundled with the app"
+            "value": "Descending"
           }
         }
       }
     },
-    "隐私": {
+    "需要密码": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Privacy"
+            "value": "Password Required"
           }
         }
       }
     },
-    "隐藏侧栏": {
+    "面板": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide Sidebar"
+            "value": "Pane"
           }
         }
       }
     },
-    "隐藏信息": {
+    "韩文（EUC-KR）": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide Inspector"
+            "value": "Korean (EUC-KR)"
           }
         }
       }
     },
-    "需安装 RARLAB rar（不支持加密）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Requires RARLAB rar (no encryption)"
-          }
-        }
-      }
-    },
-    "需要先选中文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select a file first"
-          }
-        }
-      }
-    },
-    "项目数": {
+    "项目": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -5645,145 +2586,57 @@
         }
       }
     },
-    "预览区域，正在预览 %@": {
+    "项目主页与新版本": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preview area, previewing %@"
+            "value": "Home Page and New Versions"
           }
         }
       }
     },
-    "预览失败": {
+    "项目数量超过 %@ 个。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preview Failed"
+            "value": "More than %@ items."
           }
         }
       }
     },
-    "预览文件": {
+    "顺序": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preview Files"
+            "value": "Order"
           }
         }
       }
     },
-    "预览缓存上限": {
+    "预览": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preview Cache Limit"
+            "value": "Preview"
           }
         }
       }
     },
-    "验证密码并重新打开": {
+    "高": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verify password and reopen"
-          }
-        }
-      }
-    },
-    "验证密码并继续": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verify password and continue"
-          }
-        }
-      }
-    },
-    "压缩包已切换，已取消待继续的操作。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The archive changed, so the pending action was cancelled."
-          }
-        }
-      }
-    },
-    "已取消密码确认，未继续先前的操作。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Password confirmation was cancelled; the previous action was not continued."
-          }
-        }
-      }
-    },
-    "等待密码超时，拖出未完成。请解锁后重新拖出。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Timed out waiting for a password; the drag did not finish. Unlock and drag again."
-          }
-        }
-      }
-    },
-    "等待密码超时，拖出未完成。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Timed out waiting for a password; the drag did not finish."
-          }
-        }
-      }
-    },
-    "已有新的待确认操作。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A newer pending action replaced this one."
-          }
-        }
-      }
-    },
-    "无法继续先前的操作。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The previous action could not be continued."
-          }
-        }
-      }
-    },
-    "已取消待继续的拖出。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The pending drag was cancelled."
+            "value": "High"
           }
         }
       }
@@ -5799,28 +2652,6 @@
         }
       }
     },
-    "默认": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Default"
-          }
-        }
-      }
-    },
-    "默认压缩": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Default compression"
-          }
-        }
-      }
-    },
     "默认格式": {
       "extractionState": "manual",
       "localizations": {
@@ -5828,618 +2659,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Default Format"
-          }
-        }
-      }
-    },
-    "默认视图模式": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Default View Mode"
-          }
-        }
-      }
-    },
-    "默认解压位置": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Default Extraction Destination"
-          }
-        }
-      }
-    },
-    "默认解压缩软件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Default Archive Handler"
-          }
-        }
-      }
-    },
-    "默认语言": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Default Language"
-          }
-        }
-      }
-    },
-    "默认（Deflate）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Default (Deflate)"
-          }
-        }
-      }
-    },
-    "（待移除）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " (pending removal)"
-          }
-        }
-      }
-    },
-    "（未安装）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " (not installed)"
-          }
-        }
-      }
-    },
-    "请先自动修正文件名兼容性问题": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auto-fix the filename compatibility issues first"
-          }
-        }
-      }
-    },
-    "暂不支持直接移除文件夹": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Removing folders directly is not supported yet"
-          }
-        }
-      }
-    },
-    "暂不支持直接重命名文件夹": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renaming folders directly is not supported yet"
-          }
-        }
-      }
-    },
-    "已选择文件夹 %@ · %ld 项": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Selected folder %@ · %ld items"
-          }
-        }
-      }
-    },
-    "包含项目": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contains"
-          }
-        }
-      }
-    },
-    "重做修改": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Redo Changes"
-          }
-        }
-      }
-    },
-    "已重做上一步修改": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Redid last change"
-          }
-        }
-      }
-    },
-    "无法设置为默认，请在系统设置中手动选择": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't set as default. Please choose MacUnzip manually in System Settings."
-          }
-        }
-      }
-    },
-    "编码已自动修复 %ld 项": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%ld names auto-repaired"
-          }
-        }
-      }
-    },
-    "压缩包内文件名未带 UTF-8 标志，已自动从 GBK/Shift-JIS/EUC-KR 修复，Windows 来源压缩包可正常显示中文。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entry names lacked the UTF-8 flag and were auto-repaired from GBK/Shift-JIS/EUC-KR, so Chinese displays correctly for Windows-made archives."
-          }
-        }
-      }
-    },
-    "检测引擎更新（联网，仅读取版本号）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check engine updates (online, version numbers only)"
-          }
-        }
-      }
-    },
-    "检测更新": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check for updates"
-          }
-        }
-      }
-    },
-    "无法解析更新信息": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't parse update info"
-          }
-        }
-      }
-    },
-    "7zz 最新 %@，当前 %@，请前往官网更新": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "7zz latest %@ (you have %@); update via the official site"
-          }
-        }
-      }
-    },
-    "rar 最新 %@，当前 %@，请前往官网更新": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "rar latest %@ (you have %@); update via the official site"
-          }
-        }
-      }
-    },
-    "引擎均为最新": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All engines are up to date"
-          }
-        }
-      }
-    },
-    "无法获取更新信息（离线或地址不可用）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't fetch update info (offline or URL unavailable)"
-          }
-        }
-      }
-    },
-    "打开 ZIP、7z、RAR、TAR、DMG、ISO 压缩包，安全查看其中的文件。\n也可以直接将压缩包文件拖放到此窗口。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open ZIP, 7z, RAR, TAR, DMG, ISO archives to browse files safely.\nYou can also drag and drop archive files onto this window."
-          }
-        }
-      }
-    },
-    "将文件或文件夹拖到此处": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop files or folders here"
-          }
-        }
-      }
-    },
-    "支持同时拖入多个文件与不同层级的目录；压缩包也作为输入加入。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop multiple files and nested folders at once; archives are added as inputs."
-          }
-        }
-      }
-    },
-    "从访达选择…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose from Finder…"
-          }
-        }
-      }
-    },
-    "追加…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add…"
-          }
-        }
-      }
-    },
-    "移除所选": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove Selected"
-          }
-        }
-      }
-    },
-    "清空": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear"
-          }
-        }
-      }
-    },
-    "尚未添加文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No files added yet"
-          }
-        }
-      }
-    },
-    "文件名冲突": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filename Conflict"
-          }
-        }
-      }
-    },
-    "自动改名并保留两项": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rename and Keep Both"
-          }
-        }
-      }
-    },
-    "以下文件在归档根目录同名：%@。请选择自动改名保留两项、替换或取消。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These files share the same name at the archive root: %@. Choose rename and keep both, replace, or cancel."
-          }
-        }
-      }
-    },
-    "已跳过 %ld 个重复项": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skipped %ld duplicate item(s)"
-          }
-        }
-      }
-    },
-    "松开以打开或新建压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop to open or create an archive"
-          }
-        }
-      }
-    },
-    "混合拖入": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mixed Drop"
-          }
-        }
-      }
-    },
-    "打开其中的压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open Archive"
-          }
-        }
-      }
-    },
-    "全部加入当前压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add All to Current Archive"
-          }
-        }
-      }
-    },
-    "全部作为新建输入": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use All as New Archive Inputs"
-          }
-        }
-      }
-    },
-    "这次拖入同时包含 %ld 个压缩包和 %ld 个其他项目。请选择打开压缩包，或全部作为文件处理。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This drop includes %ld archive(s) and %ld other item(s). Choose to open an archive or treat everything as files."
-          }
-        }
-      }
-    },
-    "无法提取符号链接“%@”。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cannot extract symbolic link “%@”."
-          }
-        }
-      }
-    },
-    "无法提取硬链接“%@”。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cannot extract hard link “%@”."
-          }
-        }
-      }
-    },
-    "无法提取特殊文件“%@”。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cannot extract special file “%@”."
-          }
-        }
-      }
-    },
-    "这是压缩文件但不是 TAR 归档，当前版本不支持直接打开。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This is a compressed file but not a TAR archive. Opening it directly is not supported."
-          }
-        }
-      }
-    },
-    "无法打开这个 TAR 压缩包。文件可能已损坏或不是受支持的 TAR 格式。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unable to open this TAR archive. The file may be damaged or not a supported TAR format."
-          }
-        }
-      }
-    },
-    "创建 TAR 压缩包失败，请确认磁盘空间充足且目标位置可写。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Failed to create TAR archive. Check disk space and that the destination is writable."
-          }
-        }
-      }
-    },
-    "Mac解霸": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac Unzip"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac解霸"
-          }
-        }
-      }
-    },
-    "请先解决文件名冲突": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请先解决文件名冲突"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resolve filename conflicts first"
-          }
-        }
-      }
-    },
-    "将压缩包拖放到此处": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将压缩包拖放到此处"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop an archive here"
-          }
-        }
-      }
-    },
-    "拖放区域": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拖放区域"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop zone"
-          }
-        }
-      }
-    },
-    "清除最近打开": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清除最近打开"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear Recents"
           }
         }
       }

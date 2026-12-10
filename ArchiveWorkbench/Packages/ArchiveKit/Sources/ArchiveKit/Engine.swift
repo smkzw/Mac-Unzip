@@ -37,6 +37,9 @@ public enum ExtractionDestination: Sendable {
     case looseBesideArchive
     /// A new folder inside an existing one; its parent must exist.
     case folder(URL)
+    /// Into a folder that is there already: the archive's top-level items come
+    /// out as stored, by the rules above. The folder must exist.
+    case into(URL)
 }
 
 public struct ExtractOptions: Sendable {
@@ -195,6 +198,8 @@ public struct OpenArchive: Sendable {
             $0.map { open($0, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o644) } ?? -1
         }
         guard created >= 0 else { throw ArchiveError.io("create \(destination.lastPathComponent)") }
+        // A download's quarantine record follows its contents wherever they go.
+        if let quarantine = Quarantine.value(of: url) { Quarantine.tag(created, quarantine) }
         var openDescriptor: Int32? = created
         defer {
             if let fd = openDescriptor {
@@ -248,6 +253,7 @@ public struct OpenArchive: Sendable {
         progress: ProgressHandler? = nil
     ) async throws -> ExtractionOutcome {
         try await cancelledAsError {
+        let selection = options.restoreMacMetadata ? Self.withSidecars(selection, in: info.entries) : selection
         let (entries, expandedBytes) = try checkBudget(selection, options: options)
         let quarantine = Quarantine.value(of: url)
         let layout = Self.layout(destination, info: info, selection: selection, options: options)
@@ -297,6 +303,21 @@ public struct OpenArchive: Sendable {
         return (entries, bytes)
     }
 
+    /// A selection with what it is missing of itself: the sidecars Finder keeps
+    /// for its files and folders (`__MACOSX/._name`), so that what comes out
+    /// keeps its tags, icons and attributes. The whole archive has them already.
+    private static func withSidecars(_ selection: Set<Int>?, in entries: [Entry]) -> Set<Int>? {
+        guard let selection else { return nil }
+        let chosen = Set(selection.filter { entries.indices.contains($0) }.map { entries[$0].path })
+        var complete = selection
+        for (id, entry) in entries.enumerated()
+        where entry.isMacMetadataSidecar && !entry.isUnsafe && !complete.contains(id) {
+            guard let target = entry.macMetadataTarget, chosen.contains(target) || chosen.contains(target + "/") else { continue }
+            complete.insert(id)
+        }
+        return complete
+    }
+
     private static func layout(
         _ destination: ExtractionDestination, info: ArchiveInfo, selection: Set<Int>?, options: ExtractOptions
     ) -> Layout {
@@ -305,6 +326,10 @@ public struct OpenArchive: Sendable {
         case let .folder(url):
             layout.parent = url.deletingLastPathComponent()
             layout.name = url.lastPathComponent
+            return layout
+        case let .into(url):
+            layout.parent = url
+            layout.mode = .loose
             return layout
         case .looseBesideArchive:
             layout.mode = .loose
@@ -810,7 +835,7 @@ func offPool<T: Sendable>(_ body: @escaping @Sendable (TarReader.Stop) throws ->
 }
 
 /// Names shown to the user and used for new folders.
-enum Naming {
+public enum Naming {
     /// 7-Zip's type names as a badge: "Rar5" → "RAR5", "Cab" → "CAB".
     static func displayType(_ name: String) -> String {
         switch name.lowercased() {
@@ -825,7 +850,7 @@ enum Naming {
     }
 
     /// `Backup.7z.001`, `photos.tar.gz`, `Report.zip` → `Backup`, `photos`, `Report`.
-    static func stem(of fileName: String) -> String {
+    public static func stem(of fileName: String) -> String {
         var name = fileName
         if let last = name.split(separator: ".").last, last.count == 3, last.allSatisfy({ $0.isNumber }) {
             name = String(name.dropLast(4))

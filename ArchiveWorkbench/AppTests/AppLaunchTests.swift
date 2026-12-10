@@ -1,35 +1,37 @@
 import XCTest
+@testable import MacUnzip
 
-/// Scenario B: welcome → New Archive opens the create panel with primary actions visible.
-@MainActor
+/// How the app comes up.
 final class AppLaunchTests: XCTestCase {
-    func testWelcomeOpensCreatePanelWithPrimaryActions() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-ui-testing"]
-        app.launch()
+    /// The Finder extension starts the app with paths as arguments. If AppKit
+    /// took those for files to open, on a first launch no window would come up.
+    func testTheAppKeepsItsOwnArguments() {
+        // What the app itself registered. xcodebuild hands this test host the same
+        // setting as an argument, so asking for the value would prove nothing.
+        let registered = UserDefaults.standard.volatileDomain(forName: UserDefaults.registrationDomain)
+        XCTAssertEqual((registered["NSTreatUnknownArgumentsAsOpen"] as? NSNumber)?.boolValue, false)
+    }
 
-        let open = app.buttons["打开压缩包"]
-        let create = app.buttons["新建压缩包"]
-        XCTAssertTrue(open.waitForExistence(timeout: 5), "Welcome open action missing")
-        XCTAssertTrue(create.exists, "Welcome create action missing")
+    func testALaunchRequestNamesItsActionAndItsPaths() {
+        let request = LaunchRequest.parse([
+            "MacUnzip", "-AppleLanguages", "(zh-Hans)", "--finder-action", "--finder-compress-zip", "/tmp/a", "/tmp/b c",
+        ])
+        XCTAssertEqual(request, LaunchRequest(action: "compress-zip", urls: [URL(fileURLWithPath: "/tmp/a"), URL(fileURLWithPath: "/tmp/b c")]))
+    }
 
-        let subtitle = app.staticTexts["欢迎页副文案"]
-        XCTAssertTrue(subtitle.waitForExistence(timeout: 3), "Welcome subtitle missing")
-        let observed = (subtitle.value as? String) ?? subtitle.label
-        XCTAssertFalse(
-            observed.localizedCaseInsensitiveContains("Pro"),
-            "Retired Pro activated copy must not appear on welcome"
-        )
+    func testEveryActionTheFinderExtensionSendsIsKnown() {
+        for action in ["open", "extract", "compress", "compress-zip"] {
+            XCTAssertTrue(LaunchRequest.actions.contains(action), action)
+        }
+    }
 
-        create.click()
+    func testAnActionItDoesNotKnowStillOpensThePaths() {
+        let request = LaunchRequest.parse(["MacUnzip", "--finder-action", "--finder-something-else", "/tmp/a.zip"])
+        XCTAssertEqual(request, LaunchRequest(action: "open", urls: [URL(fileURLWithPath: "/tmp/a.zip")]))
+    }
 
-        let panel = app.descendants(matching: .any)["创建归档面板"]
-        XCTAssertTrue(panel.waitForExistence(timeout: 5), "Create panel did not appear from welcome")
-        XCTAssertTrue(panel.buttons["从访达选择"].waitForExistence(timeout: 3), "Add-from-Finder action missing")
-        XCTAssertTrue(panel.buttons["确认创建归档"].exists, "Primary create/save action missing")
-        XCTAssertTrue(panel.buttons["取消"].exists, "Cancel action missing")
-        XCTAssertTrue(panel.descendants(matching: .any)["格式选择"].exists, "Format picker missing")
-        XCTAssertTrue(panel.descendants(matching: .any)["创建拖放区"].exists, "Create drop zone missing")
+    func testAnOrdinaryLaunchAsksForNothing() {
+        XCTAssertNil(LaunchRequest.parse(["MacUnzip", "-AppleLanguages", "(en)", "/tmp/a.zip"]))
+        XCTAssertNil(LaunchRequest.parse(["MacUnzip", "--finder-action"]))
     }
 }

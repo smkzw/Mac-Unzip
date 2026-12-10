@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 @MainActor
 class FinderSync: FIFinderSync {
     nonisolated private static let archiveExtensions: Set<String> = [
-        "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "zst", "dmg", "iso",
+        "zip", "zipx", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "dmg", "iso", "cab", "jar", "001",
     ]
 
     /// The extension target ships no .strings resources; select copy at runtime
@@ -83,7 +83,7 @@ class FinderSync: FIFinderSync {
         let urls = (FIFinderSyncController.default().selectedItemURLs() ?? [])
             .filter { Self.archiveExtensions.contains($0.pathExtension.lowercased()) }
         guard !urls.isEmpty else { return }
-        launchMainApp(with: urls, action: "extract-here")
+        launchMainApp(with: urls, action: "extract")
     }
 
     @objc private func compressWithApp(_ sender: AnyObject?) {
@@ -126,13 +126,9 @@ class FinderSync: FIFinderSync {
             return
         }
 
-        let tempFile = FileManager.default.temporaryDirectory
-            .appendingPathComponent("aw_finder_\(action)_\(UUID().uuidString).txt")
-        try? joined.write(to: tempFile, atomically: true, encoding: .utf8)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tempFile.path)
-
+        // The paths go as arguments, one each: nothing is written to disk first.
         let config = NSWorkspace.OpenConfiguration()
-        config.arguments = ["-finder-action", action, "-finder-files", tempFile.path]
+        config.arguments = ["--finder-action", "--finder-\(action)"] + paths
         NSWorkspace.shared.openApplication(at: appURL, configuration: config)
     }
 }

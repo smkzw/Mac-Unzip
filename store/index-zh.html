@@ -37,7 +37,7 @@
       <figure class="preview">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="../ArchiveWorkbench/Assets/screenshots/app_media_dark.png">
-          <img src="../ArchiveWorkbench/Assets/screenshots/app_media_light.png" alt="Mac 解霸在压缩包浏览界面中预览图片" width="2676" height="1968">
+          <img src="../ArchiveWorkbench/Assets/screenshots/app_media_light.png" alt="Mac 解霸在压缩包浏览界面中预览图片" width="2772" height="2012">
         </picture>
         <figcaption>截图中的文件均为虚构示例。</figcaption>
       </figure>
@@ -50,11 +50,11 @@
       </section>
       <section>
         <h2>支持常见格式</h2>
-        <p>浏览和创建 ZIP、7z 和压缩 TAR 包。v1.3.0 的 Release 构建内置 <code>7zz</code> 26.03，可处理 7z、读取 RAR 和以只读方式打开 DMG、ISO，无需安装 Homebrew。创建 RAR 需使用外部 RARLAB 官方 <code>rar</code>。</p>
+        <p>浏览和创建 ZIP、7z 和 TAR 压缩包，浏览 RAR、DMG、ISO 等格式。应用内置 <code>7zz</code> 26.03，负责自带的 ZIP 读取器和系统 libarchive 读不了的格式。无需 Homebrew，也无需安装其他软件。</p>
       </section>
       <section>
         <h2>在本机处理</h2>
-        <p>解压会进行路径和资源检查。可选的引擎版本检查会联网读取版本信息。</p>
+        <p>解压会检查路径和大小，拒绝越出目标文件夹的内容。应用完全不联网。</p>
       </section>
     </div>
   </main>

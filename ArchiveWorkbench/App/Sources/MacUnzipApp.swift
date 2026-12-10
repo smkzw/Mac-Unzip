@@ -1,589 +1,316 @@
 import AppKit
+import ArchiveKit
 import SwiftUI
-import UniformTypeIdentifiers
 
-// Inline constant definitions (moved from UIConstants.swift due to module visibility)
-struct MacUnzipUIConstants {
-    static let defaultWindowWidth: CGFloat = 1180
-    static let defaultWindowHeight: CGFloat = 760
+@main
+struct MacUnzipApp: App {
+    @NSApplicationDelegateAdaptor(MacUnzipAppDelegate.self) private var appDelegate
 
-    /// Launch-time WindowGroup size from CLI flags. Prefer this over post-hoc
-    /// `setFrame` while NavigationSplitView is materializing (Auto Layout abort).
-    static var launchWindowSize: CGSize {
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("-minimum-window") {
-            return CGSize(width: 900, height: 700)
+    init() {
+        // The Finder extension starts the app with paths as arguments. Left to
+        // itself, AppKit takes arguments it does not know for files to open, and
+        // then the window never comes up: on a first launch, nothing would.
+        UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": false])
+    }
+
+    var body: some Scene {
+        Window("MacUnzip", id: "main") {
+            RootView()
+                .environment(AppModel.shared)
+                .frame(minWidth: 720, minHeight: 460)
         }
-        if args.contains("-visual-capture") {
-            return CGSize(width: 1_226, height: 872)
+        .defaultSize(width: 1120, height: 720)
+        .windowToolbarStyle(.unified)
+        .windowBackgroundDragBehavior(.enabled)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("打开压缩包…") { AppModel.shared.chooseArchives() }
+                    .keyboardShortcut("o", modifiers: .command)
+                Button("新建压缩包…") { AppModel.shared.createArchive() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+            }
+            CommandGroup(after: .saveItem) {
+                Divider()
+                Button("解压") { AppModel.shared.current?.extract() }
+                    .keyboardShortcut("e", modifiers: .command)
+                    .disabled(AppModel.shared.current?.isReady != true)
+                Button("解压到…") { AppModel.shared.current?.extractElsewhere() }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(AppModel.shared.current?.isReady != true)
+                Button("校验完整性…") { AppModel.shared.current?.verify() }
+                    .disabled(AppModel.shared.current?.isReady != true)
+                Button("添加到压缩包…") { AppModel.shared.current?.chooseFilesToAdd() }
+                    .disabled(AppModel.shared.current?.isEditable != true)
+            }
+            CommandGroup(after: .toolbar) {
+                Button("下一个标签页") { AppModel.shared.step(1) }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+                Button("上一个标签页") { AppModel.shared.step(-1) }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+            }
         }
-        return CGSize(width: defaultWindowWidth, height: defaultWindowHeight)
+        Settings {
+            SettingsView()
+                .environment(AppModel.shared)
+        }
     }
 }
 
-/// Lets the AppKit delegate open a new main window from outside SwiftUI.
-/// `openWindow` is captured by `RootWindowView` on appear and stays valid for
-/// the app's lifetime, so it can reopen a window after all are closed.
+/// Lets AppKit open the window from outside SwiftUI.
 @MainActor
-enum MainAppWindowOpener {
-    static var openWindow: OpenWindowAction?
+enum MainAppWindow {
+    static var open: OpenWindowAction?
 
-    static func openMainWindow() {
-        // 复用已有主窗口：WindowGroup 的 openWindow 每次调用会开新窗口，
-        // 双击/Finder 反复打开会堆积多个窗口，拖拽时内容窗口被淹没。
-        if let existing = NSApp.windows.first(where: { $0.delegate is UnsavedChangesWindowDelegate }) {
+    static func show() {
+        if let window = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue != "macOS-settings" }) {
+            window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
-            existing.makeKeyAndOrderFront(nil)
-            return
-        }
-        openWindow?(id: "main")
-        // 冷启动时 openWindow 尚未注入可能为 nil，窗口由 SwiftUI 创建但不会
-        // 自动前置；显式激活并置前，保证双击/Finder 打开时窗口到最前。
-        NSApp.activate(ignoringOtherApps: true)
-        if let window = NSApp.windows.first(where: { $0.delegate is UnsavedChangesWindowDelegate }) {
-            window.makeKeyAndOrderFront(nil)
-        } else if let window = NSApp.windows.first(where: { $0.isVisible }) {
-            window.makeKeyAndOrderFront(nil)
+        } else {
+            open?(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
         }
     }
 }
 
 @MainActor
 final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
-    private let serviceProvider = ArchiveServiceProvider()
+    static let finderRequest = Notification.Name("com.smkzw.MacUnzip.finderRequest")
+    private(set) static weak var shared: MacUnzipAppDelegate?
+    /// Asked for at launch, to run once the window is there to show what it asks.
+    private var pending: LaunchRequest?
+    private var contentAppeared = false
 
-    /// URL from application(_:openURLs:) that arrived before the view subscribed.
-    static var pendingLaunchURL: URL?
-
-    /// Count of archives skipped when a multi-open request opens only the first.
-    static var pendingSkippedOpenCount = 0
+    override init() {
+        super.init()
+        Self.shared = self
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.servicesProvider = serviceProvider
-        guard !ProcessInfo.processInfo.arguments.contains("-ui-testing") else { return }
-        try? FileManager.default.removeItem(at: ValidatedPreviewCacheURL.cacheRoot)
-        try? FileManager.default.removeItem(
-            at: FileManager.default.temporaryDirectory.appendingPathComponent("MacUnzipExternal", isDirectory: true)
-        )
-        cleanStaleFinderTempFiles()
-        StaleCopyTempStore.sweep()
-        handleLaunchArguments()
-        registerFinderIPC()
-    }
-
-    private func registerFinderIPC() {
+        NSApp.servicesProvider = ArchiveServiceProvider()
+        Scratch.prepare()
         DistributedNotificationCenter.default().addObserver(
-            self,
-            selector: #selector(handleFinderRequest(_:)),
-            name: NSNotification.Name("com.smkzw.MacUnzip.finderRequest"),
-            object: nil
+            self, selector: #selector(finderRequested(_:)), name: Self.finderRequest, object: nil
         )
-    }
-
-    @objc private func handleFinderRequest(_ notification: Notification) {
-        // SECURITY: DistributedNotificationCenter is unauthenticated; any process running
-        // as the current user can post this notification. We require the Finder extension
-        // process to actually be running before honoring a request — a running-process
-        // check cannot be spoofed by an unrelated app. This blocks opportunistic IPC from
-        // processes that are not the extension. It does NOT fully defend against a
-        // malicious process running as the same user (which could coexist with a running
-        // extension); the complete fix is an authenticated XPC connection, which is the
-        // documented upgrade path. Downstream, confirmation alerts still
-        // mediate any privileged action.
-        let extensionRunning = !NSRunningApplication.runningApplications(
-            withBundleIdentifier: "com.smkzw.MacUnzip.finder-extension"
-        ).isEmpty
-        guard extensionRunning else { return }
-
-        guard let userInfo = notification.userInfo,
-              let pathsString = userInfo["paths"] as? String else { return }
-        let action = userInfo["action"] as? String ?? "compress"
-        let paths = pathsString.split(separator: "\0", omittingEmptySubsequences: true).map(String.init)
-        guard !paths.isEmpty else { return }
-        let urls = paths.map { URL(fileURLWithPath: $0) }
-        guard urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else { return }
-        if action == "open" {
-            // Multi-selection open: open the first archive, matching
-            // application(_:open urls:) which also honors urls.first.
-            Self.deliverOpenURL(urls[0], skippedCount: max(0, urls.count - 1))
-        } else {
-            NotificationCenter.default.post(
-                name: .finderCompressRequest,
-                object: nil,
-                userInfo: ["urls": urls, "action": action]
-            )
-        }
-    }
-
-    private func cleanStaleFinderTempFiles() {
-        let currentFinderFile: String? = {
-            let args = ProcessInfo.processInfo.arguments
-            guard let index = args.firstIndex(of: "-finder-files"), index + 1 < args.count else { return nil }
-            return args[index + 1]
-        }()
-        let tmpDir = FileManager.default.temporaryDirectory
-        guard let files = try? FileManager.default.contentsOfDirectory(at: tmpDir, includingPropertiesForKeys: nil) else { return }
-        for file in files where file.lastPathComponent.hasPrefix("aw_finder_") && file.pathExtension == "txt" {
-            if file.path == currentFinderFile { continue }
-            try? FileManager.default.removeItem(at: file)
-        }
-    }
-
-    private func handleLaunchArguments() {
-        let args = ProcessInfo.processInfo.arguments
-        guard let filesIndex = args.firstIndex(of: "-finder-files"),
-              filesIndex + 1 < args.count else { return }
-        let tempPath = args[filesIndex + 1]
-        let action: String = {
-            guard let actionIndex = args.firstIndex(of: "-finder-action"),
-                  actionIndex + 1 < args.count else { return "open" }
-            return args[actionIndex + 1]
-        }()
-        guard let data = FileManager.default.contents(atPath: tempPath) else { return }
-        // Graceful fallback for non-UTF-8 encoded paths from Finder IPC
-        let pathsString = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) ?? ""
-        let paths = pathsString.split(separator: "\0", omittingEmptySubsequences: true).map(String.init)
-        guard !paths.isEmpty else { return }
-        let urls = paths.map { URL(fileURLWithPath: $0) }
-        guard urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else { return }
-        if action == "open" {
-            guard let first = urls.first else { return }
-            // RootWindowView parses these same -finder-* arguments and owns the
-            // open (deleting the temp file and surfacing the skipped count). Do
-            // not post .openArchiveURL here: a live window would open the archive
-            // a second time. Just record recency.
-            RecentArchivesManager.shared.noteRecentArchive(first)
-        } else {
-            NotificationCenter.default.post(
-                name: .finderCompressRequest,
-                object: nil,
-                userInfo: ["urls": urls, "action": action]
-            )
-        }
-    }
-
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let unsavedDelegates = sender.windows.compactMap { window -> UnsavedChangesWindowDelegate? in
-            guard let delegate = window.delegate as? UnsavedChangesWindowDelegate,
-                  delegate.model.hasUnsavedChanges else { return nil }
-            return delegate
-        }
-        guard !unsavedDelegates.isEmpty else {
-            return .terminateNow
-        }
-        let alert = NSAlert()
-        alert.messageText = AppLocalization().string("此归档有未保存的更改")
-        alert.informativeText = AppLocalization().string("如果不保存，所做的修改将会丢失。")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: AppLocalization().string("保存"))
-        alert.addButton(withTitle: AppLocalization().string("不保存"))
-        alert.addButton(withTitle: AppLocalization().string("取消"))
-        alert.buttons[0].keyEquivalent = "\r"
-        alert.buttons[1].keyEquivalent = "d"
-        alert.buttons[1].keyEquivalentModifierMask = .command
-        alert.buttons[2].keyEquivalent = "\u{1b}"
-        let response = alert.runModal()
-        switch response {
-        case .alertFirstButtonReturn:
-            Task { @MainActor in
-                for d in unsavedDelegates {
-                    await d.model.saveArchiveResolvingNested()
-                }
-                let allSaved = unsavedDelegates.allSatisfy { !$0.model.hasUnsavedChanges }
-                sender.reply(toApplicationShouldTerminate: allSaved)
-            }
-            return .terminateLater
-        case .alertSecondButtonReturn:
-            return .terminateNow
-        default:
-            return .terminateCancel
-        }
+        handleLaunchArguments()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        try? FileManager.default.removeItem(at: ValidatedPreviewCacheURL.cacheRoot)
-        try? FileManager.default.removeItem(
-            at: FileManager.default.temporaryDirectory.appendingPathComponent("MacUnzipExternal", isDirectory: true)
-        )
+        Scratch.purge()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        // If every URL is a supported archive → open the first (existing behavior).
-        // If any URL is a folder or non-archive file → start create-archive flow.
-        let allArchives = urls.allSatisfy { url in
-            var isDir: ObjCBool = false
-            let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
-            return exists && !isDir.boolValue && ArchiveFileTypes.isSupportedArchive(url)
-        }
-        if allArchives {
-            Self.deliverOpenURL(urls[0], skippedCount: max(0, urls.count - 1))
-        } else {
-            Self.deliverCreateRequest(urls: urls)
-        }
+        AppModel.shared.receive(urls)
+        MainAppWindow.show()
     }
 
-    /// Routes a create-archive request from the Dock / Finder to the live window.
-    static func deliverCreateRequest(urls: [URL]) {
-        MainAppWindowOpener.openMainWindow()
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(
-                name: .finderCompressRequest,
-                object: nil,
-                userInfo: ["urls": urls, "action": "compress"]
-            )
-        }
-    }
+    /// One window is the whole app: with it closed there is nothing to come back to.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    /// Dock 图标点击（app 在运行但无窗口）：重开主窗口，避免"点了没反应"。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag || !Self.hasMainWindow {
-            MainAppWindowOpener.openMainWindow()
-        }
-        return true
+        if !flag { MainAppWindow.show() }
+        return false
     }
 
-    /// 单主窗口 app 的标准行为：最后一个窗口关闭后退出进程。
-    /// 根治"app 在运行但无窗口时双击压缩包无反应"——双击将作为新进程
-    /// 启动并走 application(_:open:) 启动路径开窗加载归档。未保存更改的
-    /// 关窗确认由 UnsavedChangesWindowDelegate.windowShouldClose 先行拦截。
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // UI / visual-capture launches swap fixture content after the first
-        // window appears; briefly tearing down that window must not quit the app.
-        if ProcessInfo.processInfo.arguments.contains("-ui-testing") {
-            return false
-        }
-        return true
+    /// The Finder extension's menu commands. The notification is unauthenticated,
+    /// so the extension has to be running for it to be honoured.
+    @objc private func finderRequested(_ notification: Notification) {
+        let extensionID = "com.smkzw.MacUnzip.finder-extension"
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: extensionID).isEmpty,
+              let userInfo = notification.userInfo,
+              let paths = userInfo["paths"] as? String else { return }
+        let urls = paths.split(separator: "\0", omittingEmptySubsequences: true).map { URL(fileURLWithPath: String($0)) }
+        guard !urls.isEmpty else { return }
+        MainAppWindow.show()
+        AppModel.shared.performFinderAction(userInfo["action"] as? String ?? "open", on: urls)
     }
 
-    /// Routes an open-archive request to a live window, or stashes it and opens
-    /// a new window when none exists (e.g. app running with all windows closed).
-    static func deliverOpenURL(_ url: URL, skippedCount: Int = 0) {
-        RecentArchivesManager.shared.noteRecentArchive(url)
-        // 统一设 pending + 双通道通知：无论 hasMainWindow 与否都设
-        // pendingLaunchURL，供冷启动轮询兜底；post openArchiveURL 供已
-        // 挂载视图即时打开（消费时以 pending 去重）。
-        pendingLaunchURL = url
-        pendingSkippedOpenCount = skippedCount
-        NotificationCenter.default.post(
-            name: .openArchiveURL,
-            object: url,
-            userInfo: skippedCount > 0 ? ["skippedCount": skippedCount] : nil
-        )
-        MainAppWindowOpener.openMainWindow()
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(name: .pendingOpenRequest, object: nil)
-        }
+    /// The same commands, delivered as arguments when the app is launched for them.
+    private func handleLaunchArguments() {
+        pending = LaunchRequest.parse(ProcessInfo.processInfo.arguments)
+        runPendingLaunchRequest()
     }
 
-    private static var hasMainWindow: Bool {
-        NSApp.windows.contains { $0.delegate is UnsavedChangesWindowDelegate }
-    }
-}
-
-// MARK: - Close Confirmation
-
-/// Delegate that intercepts window close to confirm discarding unsaved changes.
-final class UnsavedChangesWindowDelegate: NSObject, NSWindowDelegate {
-    let model: AppModel
-
-    init(model: AppModel) {
-        self.model = model
+    /// Told by the window's content. Which comes first, this or the end of
+    /// launching, is not fixed: the request runs once both have.
+    func windowContentAppeared() {
+        contentAppeared = true
+        runPendingLaunchRequest()
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard model.hasUnsavedChanges else { return true }
-        let alert = NSAlert()
-        alert.messageText = AppLocalization().string("此归档有未保存的更改")
-        alert.informativeText = AppLocalization().string("如果不保存，所做的修改将会丢失。")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: AppLocalization().string("保存"))
-        alert.addButton(withTitle: AppLocalization().string("不保存"))
-        alert.addButton(withTitle: AppLocalization().string("取消"))
-        alert.buttons[0].keyEquivalent = "\r"
-        alert.buttons[1].keyEquivalent = "d"
-        alert.buttons[1].keyEquivalentModifierMask = .command
-        alert.buttons[2].keyEquivalent = "\u{1b}"
-        let response = alert.runModal()
-        switch response {
-        case .alertFirstButtonReturn:
-            Task { @MainActor in
-                await self.model.saveArchiveResolvingNested()
-                if !self.model.hasUnsavedChanges {
-                    sender.close()
-                }
+    /// Asked any sooner, a sheet that is the answer has no window to come out
+    /// of and never shows.
+    private func runPendingLaunchRequest() {
+        guard pending != nil, contentAppeared else { return }
+        Task { @MainActor in
+            for _ in 0..<100 where !NSApp.windows.contains(where: \.isVisible) {
+                try? await Task.sleep(for: .milliseconds(50))
             }
-            return false
-        case .alertSecondButtonReturn:
-            return true
-        default:
-            return false
+            // On its way in, still, when it was only just made.
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let request = pending else { return }
+            pending = nil
+            AppModel.shared.performFinderAction(request.action, on: request.urls)
         }
     }
 }
 
-/// An NSViewRepresentable that installs an UnsavedChangesWindowDelegate on the
-/// hosting window and keeps isDocumentEdited in sync with unsaved changes.
-struct WindowCloseHandler: NSViewRepresentable {
-    let model: AppModel
+/// What the Finder extension asked for when it started the app.
+struct LaunchRequest: Equatable {
+    let action: String
+    let urls: [URL]
 
-    func makeNSView(context: Context) -> NSView {
-        let view = WindowObservingView()
-        view.onWindowChange = { window in
-            guard let window else { return }
-            if context.coordinator.windowDelegate == nil {
-                let delegate = UnsavedChangesWindowDelegate(model: model)
-                context.coordinator.windowDelegate = delegate
-                window.delegate = delegate
+    /// `--finder-action --finder-<action> <path>…`. The names are the Finder
+    /// extension's, which sends the same ones as a notification once the app is up.
+    static let actions: Set<String> = ["open", "extract", "compress", "compress-zip"]
+
+    static func parse(_ arguments: [String]) -> LaunchRequest? {
+        guard let flag = arguments.firstIndex(of: "--finder-action") else { return nil }
+        var action = "open"
+        var urls: [URL] = []
+        for argument in arguments.dropFirst(flag + 1) {
+            // One it does not know, from a newer Finder extension, still is not a
+            // path: the paths are opened.
+            if argument.hasPrefix("--finder-") {
+                let named = String(argument.dropFirst(9))
+                if actions.contains(named) { action = named }
+            } else {
+                urls.append(URL(fileURLWithPath: argument))
             }
-            window.isDocumentEdited = model.hasUnsavedChanges
         }
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        guard let window = nsView.window else { return }
-        if context.coordinator.windowDelegate == nil {
-            let delegate = UnsavedChangesWindowDelegate(model: model)
-            context.coordinator.windowDelegate = delegate
-            window.delegate = delegate
-        }
-        window.isDocumentEdited = model.hasUnsavedChanges
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    final class Coordinator {
-        var windowDelegate: UnsavedChangesWindowDelegate?
+        return urls.isEmpty ? nil : LaunchRequest(action: action, urls: urls)
     }
 }
 
-private final class WindowObservingView: NSView {
-    var onWindowChange: ((NSWindow?) -> Void)?
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        onWindowChange?(window)
-    }
-}
-
-@main
-struct MacUnzipApp: App {
-    @NSApplicationDelegateAdaptor(MacUnzipAppDelegate.self) private var appDelegate
-
-    var body: some Scene {
-        WindowGroup(id: "main") { RootWindowView() }
-            .defaultSize(
-                width: MacUnzipUIConstants.launchWindowSize.width,
-                height: MacUnzipUIConstants.launchWindowSize.height
-            )
-            .windowToolbarStyle(.unified)
-            .commands {
-                OpenCreateCommands()
-                CommandGroup(after: .saveItem) {
-                    SaveCommands()
-                }
-                CommandGroup(replacing: .undoRedo) {
-                    UndoArchiveCommand()
-                    RedoArchiveCommand()
-                }
-                CommandGroup(after: .textEditing) {
-                    SearchArchiveCommand()
-                }
-                EditArchiveCommands()
-                ViewNavigationCommands()
-                HelpMenuCommands()
-            }
-        Settings { SettingsView() }
-    }
-}
-
-// MARK: - Open / Create Commands
-
-struct OpenCreateCommands: Commands {
-    @Environment(\.openWindow) private var openWindow
-    @FocusedValue(\.appModel) private var model: AppModel?
-
-    var body: some Commands {
-        CommandGroup(after: .newItem) {
-            Button("打开压缩包…") { perform(.openArchive) }
-                .keyboardShortcut("o", modifiers: .command)
-
-            Button(AppLocalization().string("新建压缩包…")) { perform(.createArchive) }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-        }
-    }
-
-    private func perform(_ command: PendingWindowCommand) {
-        if model != nil {
-            let name: Notification.Name = command == .openArchive
-                ? .openArchiveRequest
-                : .createArchiveRequest
-            NotificationCenter.default.post(name: name, object: nil)
-        } else {
-            // No window is open: remember the command and open a fresh window,
-            // which performs it on appear.
-            PendingWindowCommandBox.shared.set(command)
-            openWindow(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
-        }
-    }
-}
-
-// MARK: - Save / Save As Menu Commands
-
-struct SaveCommands: View {
-    @FocusedValue(\.appModel) private var model: AppModel?
-
-    var body: some View {
-        Button("保存") {
-            guard let model else { return }
-            Task { await model.saveArchive() }
-        }
-        .keyboardShortcut("s", modifiers: .command)
-        .disabled(model?.hasUnsavedChanges != true || model?.isNestedSession == true)
-
-        Button("另存为…") {
-            guard let model else { return }
-            presentSaveAsPanel(model: model)
-        }
-        .keyboardShortcut("s", modifiers: [.command, .shift])
-        .disabled(model?.hasDocument != true || model?.isNestedSession == true)
-    }
-
-    private func presentSaveAsPanel(model: AppModel) {
-        let panel = NSSavePanel()
-        panel.title = AppLocalization().string("另存为")
-        panel.prompt = AppLocalization().string("保存")
-        panel.nameFieldStringValue = model.documentTitle
-        panel.allowedContentTypes = ArchiveFileTypes.contentTypes
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { await model.saveArchiveAs(to: url) }
-    }
-}
-
-// MARK: - Undo Command
-
-/// Routes the Edit menu undo/redo key equivalents to the focused text editor
-/// when one is active, so ⌘Z/⌘⇧Z edit text (search field, rename alert,
-/// or password fields) instead of undoing archive changes. Returns true when
-/// the action was handled by a text editor.
+/// Finder's Services menu: "Open with MacUnzip".
 @MainActor
-enum EditMenuTextRouter {
-    static func forwardIfEditingText(_ selector: Selector) -> Bool {
-        guard let responder = NSApp.keyWindow?.firstResponder,
-              responder is NSTextView,
-              responder.responds(to: selector) else { return false }
-        return responder.tryToPerform(selector, with: nil)
+final class ArchiveServiceProvider: NSObject {
+    @objc func openArchiveFromService(
+        _ pasteboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>
+    ) {
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              !urls.isEmpty else {
+            error.pointee = L("无法读取所选文件。") as NSString
+            return
+        }
+        MainAppWindow.show()
+        AppModel.shared.receive(urls)
     }
 }
 
-struct UndoArchiveCommand: View {
-    @FocusedValue(\.appModel) private var model: AppModel?
+// MARK: - Window
+
+/// The one window: tabs on top, the welcome screen or an archive below.
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("撤销修改") {
-            if EditMenuTextRouter.forwardIfEditingText(NSSelectorFromString("undo:")) { return }
-            guard let model, model.hasUnsavedChanges, !model.isNestedSession else { return }
-            Task { await model.undoLastChange() }
+        @Bindable var model = model
+        VStack(spacing: 0) {
+            if !model.sessions.isEmpty {
+                TabBar()
+                Divider()
+            }
+            if let session = model.current {
+                DocumentView(session: session)
+                    .id(session.id)
+            } else {
+                WelcomeView()
+            }
         }
-        .keyboardShortcut("z", modifiers: .command)
+        .sheet(item: $model.prompt) { _ in PromptView(prompt: $model.prompt) }
+        .overlay(alignment: .bottom) {
+            if let toast = model.toast {
+                ToastView(toast: toast) { model.toast = nil }
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: model.toast == nil)
+        .onAppear {
+            MainAppWindow.open = openWindow
+            MacUnzipAppDelegate.shared?.windowContentAppeared()
+        }
     }
 }
 
-struct RedoArchiveCommand: View {
-    @FocusedValue(\.appModel) private var model: AppModel?
+struct TabBar: View {
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        Button("重做修改") {
-            if EditMenuTextRouter.forwardIfEditingText(NSSelectorFromString("redo:")) { return }
-            guard let model, model.canRedo else { return }
-            Task { await model.redoLastChange() }
+        HStack(spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(model.sessions) { session in
+                        TabChip(session: session, selected: session === model.current)
+                    }
+                }
+            }
+            .scrollDisabled(model.sessions.count < 6)
+            Button { model.showWelcome() } label: { Image(systemName: "house") }
+                .buttonStyle(.borderless)
+                .help(L("欢迎屏幕"))
+                .disabled(model.current == nil)
         }
-        .keyboardShortcut("z", modifiers: [.command, .shift])
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(BarStyle.background)
     }
 }
 
-struct SearchArchiveCommand: View {
-    @FocusedValue(\.appModel) private var model: AppModel?
+struct TabChip: View {
+    @Environment(AppModel.self) private var model
+    @Bindable var session: DocumentSession
+    let selected: Bool
+    @State private var hovering = false
+
+    private var symbol: String {
+        if session.activity != nil { return "arrow.triangle.2.circlepath" }
+        if session.info?.needsPassword == true, session.password == nil, session.phase == .ready { return "lock.fill" }
+        return "doc.zipper"
+    }
 
     var body: some View {
-        Button("搜索压缩包内容") {
-            NotificationCenter.default.post(name: .focusArchiveSearch, object: nil)
+        HStack(spacing: 6) {
+            Button { model.current = session } label: {
+                HStack(spacing: 6) {
+                    if session.activity != nil {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: symbol).foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    }
+                    Text(session.name)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .fontWeight(selected ? .medium : .regular)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .help(session.url.path)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .contextMenu {
+                Button(L("在 Finder 中显示")) { model.reveal(session.url) }
+                Button(L("关闭标签页")) { model.close(session) }
+                Button(L("关闭其他标签页")) {
+                    for other in model.sessions where other !== session { model.close(other) }
+                }
+            }
+            Button { model.close(session) } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+            }
+            .buttonStyle(.borderless)
+            .opacity(hovering || selected ? 1 : 0)
+            .help(L("关闭标签页"))
+            .accessibilityLabel(L("关闭标签页"))
         }
-        .keyboardShortcut("f", modifiers: .command)
-        .disabled(model?.hasDocument != true)
-    }
-}
-
-// MARK: - Edit Archive Commands
-
-struct EditArchiveCommands: Commands {
-    @FocusedValue(\.appModel) private var model: AppModel?
-
-    var body: some Commands {
-        CommandGroup(after: .pasteboard) {
-            Divider()
-
-            Button(AppLocalization().string("移除选中")) {
-                NotificationCenter.default.post(name: .removeSelectedRequest, object: nil)
-            }
-            .disabled(model?.canRemoveSelectedEntry != true)
-
-            Button(AppLocalization().string("重命名…")) {
-                NotificationCenter.default.post(name: .renameSelectedRequest, object: nil)
-            }
-            .disabled(model?.canRenameSelectedEntry != true)
-
-            Divider()
-
-            Button(AppLocalization().string("解压选中…")) {
-                NotificationCenter.default.post(name: .extractSelectedRequest, object: nil)
-            }
-            .keyboardShortcut("e", modifiers: .command)
-            .disabled(model?.canExtractSelected != true)
-        }
-    }
-}
-
-
-// MARK: - View Navigation Commands
-
-/// Keyboard navigation for the document shell: Cmd+1/2 switch list/media,
-/// Cmd+I toggles the inspector, and Cmd+0 toggles the sidebar.
-struct ViewNavigationCommands: Commands {
-    @FocusedValue(\.appModel) private var model: AppModel?
-
-    var body: some Commands {
-        CommandGroup(after: .sidebar) {
-            Divider()
-
-            Button(AppLocalization().string("列表视图")) {
-                model?.viewMode = .list
-            }
-            .keyboardShortcut("1", modifiers: .command)
-            .disabled(model?.hasDocument != true)
-
-            Button(AppLocalization().string("媒体预览")) {
-                model?.viewMode = .media
-            }
-            .keyboardShortcut("2", modifiers: .command)
-            .disabled(model?.hasDocument != true)
-
-            Divider()
-
-            Button(AppLocalization().string("信息")) {
-                model?.inspectorVisible.toggle()
-            }
-            .keyboardShortcut("i", modifiers: .command)
-            .disabled(model?.hasDocument != true)
-
-            Button(AppLocalization().string(model?.sidebarVisible == true ? "隐藏侧栏" : "显示侧栏")) {
-                model?.sidebarVisible.toggle()
-            }
-            .keyboardShortcut("0", modifiers: .command)
-            .disabled(model?.hasDocument != true)
-        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(
+            selected ? AnyShapeStyle(Color.primary.opacity(0.10)) : (hovering ? AnyShapeStyle(Color.primary.opacity(0.05)) : AnyShapeStyle(.clear)),
+            in: .capsule
+        )
+        .onHover { hovering = $0 }
     }
 }

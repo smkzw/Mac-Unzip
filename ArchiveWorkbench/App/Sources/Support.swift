@@ -1,0 +1,222 @@
+import AppKit
+import ArchiveKit
+import UniformTypeIdentifiers
+
+/// Worded text: `L("已解压 %lld 个项目", count)`. The Chinese is the key;
+/// the string catalog holds the other languages.
+func L(_ format: String, _ arguments: CVarArg...) -> String {
+    let template = Bundle.main.localizedString(forKey: format, value: nil, table: nil)
+    let text = String(format: template, locale: Locale.current, arguments: arguments)
+    // Chinese, the key, has no plural to get wrong; the translations do. A count
+    // of one loses the "s" the translation gave it ("1 items" reads wrong).
+    guard template != format, text.contains("1 ") else { return text }
+    return Wording.oneOfSomething.stringByReplacingMatches(
+        in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "1 $1"
+    )
+}
+
+private enum Wording {
+    static let oneOfSomething = try! NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}.])1 (\\p{L}+)s(?![\\p{L}])")
+}
+
+enum Format {
+    // Formatters are thread-safe at run time; the type system does not know.
+    nonisolated(unsafe) private static let byteCounter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false
+        return formatter
+    }()
+
+    private static let dates: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = false
+        return formatter
+    }()
+
+    static func size(_ bytes: UInt64) -> String {
+        byteCounter.string(fromByteCount: Int64(clamping: bytes))
+    }
+
+    static func date(_ seconds: Int64?) -> String {
+        seconds.map { dates.string(from: Date(timeIntervalSince1970: TimeInterval($0))) } ?? "—"
+    }
+
+    /// A ratio of two sizes as text: "63%".
+    static func ratio(_ part: UInt64, _ whole: UInt64) -> String? {
+        guard whole > 0 else { return nil }
+        return "\(Int((Double(part) / Double(whole) * 100).rounded()))%"
+    }
+}
+
+extension String {
+    /// A key that sorts the way people read names: case aside, numbers by
+    /// value (`file2` before `file10`). Byte order does the rest, which keeps
+    /// a folder of 100,000 names a few milliseconds of work.
+    var nameSortKey: [UInt8] {
+        var key: [UInt8] = []
+        key.reserveCapacity(utf8.count + 8)
+        var digits: [UInt8] = []
+        func flush() {
+            guard !digits.isEmpty else { return }
+            // The length goes first: a longer run of digits is a larger number.
+            key.append(UInt8(clamping: digits.count))
+            key.append(contentsOf: digits)
+            digits.removeAll(keepingCapacity: true)
+        }
+        for byte in lowercased().precomposedStringWithCanonicalMapping.utf8 {
+            if byte >= 48, byte <= 57 {
+                digits.append(byte)
+            } else {
+                flush()
+                key.append(byte)
+            }
+        }
+        flush()
+        return key
+    }
+
+    /// The part after the last dot, lowercased; empty for none.
+    var pathExtensionLowercased: String {
+        let lowercased = lowercased()
+        guard let dot = lastIndex(of: "."), dot != startIndex, dot != index(before: endIndex) else { return "" }
+        return String(lowercased[lowercased.index(after: dot)...])
+    }
+}
+
+/// The tint of a bar across the window (the tabs, the path). A plain color:
+/// a material does not stay behind what it is the background of once an
+/// AppKit view is in the same hierarchy.
+enum BarStyle {
+    static let background = Color.primary.opacity(0.045)
+}
+
+/// File icons as the Finder draws them, one per kind of file.
+enum Icons {
+    nonisolated(unsafe) private static var storage: [String: NSImage] = [:]
+    private static let lock = NSLock()
+
+    /// `key` is an extension, or "folder" / "alias" / "unsafe".
+    static func icon(_ key: String) -> NSImage {
+        lock.lock()
+        if let cached = storage[key] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        let icon: NSImage
+        switch key {
+        case "folder": icon = NSWorkspace.shared.icon(for: .folder)
+        case "alias": icon = NSImage(systemSymbolName: "link", accessibilityDescription: nil) ?? NSWorkspace.shared.icon(for: .aliasFile)
+        case "unsafe": icon = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil) ?? NSWorkspace.shared.icon(for: .data)
+        default:
+            if let type = UTType(filenameExtension: key) {
+                icon = NSWorkspace.shared.icon(for: type)
+            } else {
+                icon = NSWorkspace.shared.icon(for: .data)
+            }
+        }
+        icon.size = NSSize(width: 20, height: 20)
+        lock.lock()
+        storage[key] = icon
+        lock.unlock()
+        return icon
+    }
+}
+
+/// Every format the engine opens, by file extension.
+enum ArchiveFileTypes {
+    static let extensions: Set<String> = [
+        "zip", "zipx", "7z", "rar", "tar", "gz", "gzip", "tgz", "bz2", "bzip2", "tbz", "tbz2", "xz", "txz",
+        "zst", "zstd", "tzst", "dmg", "iso", "cab", "ar", "cpio", "lha", "lzh", "wim", "xar", "pkg", "jar", "001",
+    ]
+
+    static let contentTypes: [UTType] = {
+        var types: [UTType] = [.zip, .gzip]
+        for ext in ["tar", "7z", "rar", "zipx", "zst", "tgz", "bz2", "tbz2", "xz", "txz", "dmg", "iso", "cab", "xar", "jar", "001"] {
+            if let type = UTType(filenameExtension: ext), !types.contains(type) { types.append(type) }
+        }
+        return types
+    }()
+
+    static func isArchive(_ url: URL) -> Bool {
+        extensions.contains(url.pathExtension.lowercased())
+    }
+
+    static func isArchive(path: String) -> Bool {
+        extensions.contains(path.pathExtensionLowercased)
+    }
+}
+
+/// What the preview pane and the gallery can show a picture of.
+enum Media {
+    static let images: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "tif", "tiff", "bmp", "svg", "avif", "jxl", "psd", "ico", "icns"]
+    static let videos: Set<String> = ["mp4", "mov", "m4v", "avi", "mkv", "webm"]
+
+    static func isImage(_ path: String) -> Bool { images.contains(path.pathExtensionLowercased) }
+    static func isVideo(_ path: String) -> Bool { videos.contains(path.pathExtensionLowercased) }
+    static func isMedia(_ path: String) -> Bool { isImage(path) || isVideo(path) }
+}
+
+/// Files unpacked for a moment: a preview, something opened from the archive,
+/// an archive inside an archive. They live in one folder per launch that is
+/// gone when the app quits, and whatever an earlier launch left is swept first.
+enum Scratch {
+    static let root: URL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("MacUnzip-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+
+    static func prepare() {
+        let parent = root.deletingLastPathComponent()
+        if let stale = try? FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil) {
+            for url in stale where url.lastPathComponent.hasPrefix("MacUnzip-") {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    }
+
+    static func purge() {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// A place to unpack `name` into, under `group`, creating the folders on the way.
+    static func file(_ name: String, under group: String) -> URL {
+        let folder = root.appendingPathComponent(group, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(name)
+    }
+}
+
+import SwiftUI
+
+/// A label with something on its right: `LabeledContent` that takes plain text.
+struct TitledRow<Content: View>: View {
+    private let title: String
+    private let content: () -> Content
+
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        LabeledContent {
+            content()
+        } label: {
+            Text(title)
+        }
+    }
+}
+
+/// Room between a dialog's buttons. Not a `Spacer`: in a sheet the system
+/// runs the buttons together and drops spacers between them.
+struct Gap: View {
+    var body: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}

@@ -194,22 +194,34 @@ final class ZipTests: EngineTestCase {
         XCTAssertEqual(copyfile(document.path, file(".__doc.txt").path, nil, copyfile_flags_t(COPYFILE_PACK | COPYFILE_XATTR)), 0)
         let sidecar = try Data(contentsOf: file(".__doc.txt"))
 
-        let outcome = try await extract(try await open(Fixture.zip([
-            .text("doc.txt", "body"), Fixture.ZipMember(name: Array("__MACOSX/._doc.txt".utf8), data: sidecar),
+        let members = [
+            Fixture.ZipMember.text("doc.txt", "body"), Fixture.ZipMember(name: Array("__MACOSX/._doc.txt".utf8), data: sidecar),
             // Metadata of a hidden file the archive does not carry is junk and goes.
             Fixture.ZipMember(name: Array("__MACOSX/._.DS_Store".utf8), data: Data(repeating: 1, count: 4)),
-        ]), "mac.zip"))
+        ]
+        let outcome = try await extract(try await open(Fixture.zip(members), "mac.zip"))
         XCTAssertEqual(Fixture.contents(outcome.destination), ["doc.txt"])
         XCTAssertEqual(Fixture.attribute("com.apple.test.tag", at: outcome.destination.appendingPathComponent("doc.txt")), tag)
         XCTAssertGreaterThanOrEqual(outcome.report.unpackedMetadata, 1)
+
+        // Taken out on its own, the file keeps what Finder kept for it.
+        let opened = try await open(Fixture.zip(members), "one.zip")
+        let entry = try XCTUnwrap(opened.info.entries.first { $0.path == "doc.txt" })
+        let picked = try await extract(opened, to: "picked", selection: [entry.id])
+        XCTAssertEqual(Fixture.contents(picked.destination), ["doc.txt"])
+        XCTAssertEqual(Fixture.attribute("com.apple.test.tag", at: picked.destination.appendingPathComponent("doc.txt")), tag)
     }
 
     func testQuarantineIsInheritedFromTheArchive() async throws {
         let archive = try Fixture.write(Fixture.zip([.text("a.txt", "x")]), named: "q.zip", in: root)
         let record = Data("0083;70000000;Safari;abcdef01".utf8)
         try Fixture.setAttribute("com.apple.quarantine", to: record, at: archive)
-        let quarantined = try await extract(try await engine.open(archive), to: "out1")
+        let opened = try await engine.open(archive)
+        let quarantined = try await extract(opened, to: "out1")
         XCTAssertEqual(Fixture.attribute("com.apple.quarantine", at: quarantined.destination.appendingPathComponent("a.txt")), record)
+        // Dragged out one by one is still out of the download.
+        try await opened.write(opened.info.entries[0], to: file("dragged.txt"))
+        XCTAssertEqual(Fixture.attribute("com.apple.quarantine", at: file("dragged.txt")), record)
 
         let clean = try Fixture.write(Fixture.zip([.text("a.txt", "x")]), named: "clean.zip", in: root)
         let outcome = try await extract(try await engine.open(clean), to: "out2")

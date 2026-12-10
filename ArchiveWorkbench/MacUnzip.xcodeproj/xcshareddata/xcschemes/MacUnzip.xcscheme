@@ -44,31 +44,9 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "47BE58CF6DF05CDB7F2A4A3A"
-               BuildableName = "HelperSpikeTests.xctest"
-               BlueprintName = "HelperSpikeTests"
-               ReferencedContainer = "container:MacUnzip.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "6C746E38FC9D47FCC3B4D4C5"
-               BuildableName = "MacUnzipUnitTests.xctest"
-               BlueprintName = "MacUnzipUnitTests"
-               ReferencedContainer = "container:MacUnzip.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "4C020E74AA88E6647513135D"
-               BuildableName = "MacUnzipAppTests.xctest"
-               BlueprintName = "MacUnzipAppTests"
+               BlueprintIdentifier = "31D399B43A59F70FBC0B77AB"
+               BuildableName = "MacUnzipTests.xctest"
+               BlueprintName = "MacUnzipTests"
                ReferencedContainer = "container:MacUnzip.xcodeproj">
             </BuildableReference>
          </TestableReference>

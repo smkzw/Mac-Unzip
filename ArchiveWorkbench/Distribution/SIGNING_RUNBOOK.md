@@ -15,7 +15,7 @@
 - [ ] `xcrun notarytool` configured with App Store Connect API key or Apple ID
 - [ ] MacUnzip builds successfully in Release configuration
 - [ ] All tests pass
-- [ ] Bundled 7zz, embedded dylibs, and release license notices have been verified
+- [ ] Bundled 7zz and release license notices have been verified
 
 ---
 
@@ -62,11 +62,6 @@ Hardened runtime is already enabled in `Config/Base.xcconfig`:
 ENABLE_HARDENED_RUNTIME = YES
 ```
 
-And in `project.yml`:
-```yaml
-OTHER_CODE_SIGN_FLAGS: --options=runtime
-```
-
 Verify after build:
 ```bash
 codesign -dvvv build/MacUnzip.xcarchive/Products/Applications/MacUnzip.app 2>&1 | grep -i "runtime"
@@ -77,7 +72,7 @@ codesign -dvvv build/MacUnzip.xcarchive/Products/Applications/MacUnzip.app 2>&1 
 
 ## Step 4: Entitlements
 
-Use the main app's checked-in [entitlements](../App/MacUnzip.entitlements), referenced by its target in [project.yml](../project.yml). Inspect the signed app's entitlements and confirm they match the intended release configuration.
+MacUnzip declares no entitlements: it runs with the hardened runtime as it is. Inspect the signed app and confirm that it carries none.
 
 ```bash
 APP_PATH="build/MacUnzip.xcarchive/Products/Applications/MacUnzip.app"
@@ -88,13 +83,12 @@ codesign -d --entitlements - "$APP_PATH"
 
 ## Step 5: Sign Nested Code
 
-If re-signing an archive, sign each embedded dylib, executable, and plug-in before signing the main app. Preserve any entitlement requirements of each target. Confirm that both the Quick Look and Finder extensions are signed, and check the bundled `7zz` and embedded dylibs.
+If re-signing an archive, sign each plug-in and the bundled executable before signing the main app: the Quick Look extension, the Finder extension, and `Contents/Resources/Binaries/7zz`. The app starts `7zz` as its own process, so an unsigned copy fails notarization. Confirm that all three are signed.
 
-Sign the main app last with its checked-in entitlements and a secure timestamp.
+Sign the main app last, with a secure timestamp.
 
 ```bash
 codesign --force --timestamp --options runtime \
-  --entitlements App/MacUnzip.entitlements \
   --sign "Developer ID Application: Your Name (TEAM_ID)" \
   "$APP_PATH"
 ```
@@ -201,7 +195,7 @@ hdiutil detach "$VOLUME"
 | "The signature does not include a secure timestamp" | Use `--timestamp` for Developer ID signing |
 | "The binary is not signed" | Check CODE_SIGN_IDENTITY in build settings |
 | Notarization fails: "The signature of the binary is invalid" | Re-sign with hardened runtime |
-| Notarization fails: unsigned nested code | Sign all .appex/.framework before main app |
+| Notarization fails: unsigned nested code | Sign both .appex plug-ins and the bundled 7zz before the main app |
 | "The staple and validate action failed" | Wait a few minutes after notarization completes |
 
 ---
