@@ -3,15 +3,17 @@
 # ArchiveWorkbench - Release Packaging Script
 # =============================================================================
 #
-# Builds, verifies, and packages MacUnzip for distribution.
-# Notarization is still manual — see Distribution/SIGNING_RUNBOOK.md.
+# Builds, verifies, and packages MacUnzip for distribution. The disk image
+# opens on a window that says how to install and set the app up.
 #
 # Usage:
-#   ./Scripts/package_release.sh [--skip-sign] [--version X.Y.Z]
+#   ./Scripts/package_release.sh [--skip-sign] [--notarize] [--version X.Y.Z]
 #
 # Env:
 #   MACUNZIP_SIGNING_IDENTITY  Developer ID Application: Name (TEAMID)
 #   MACUNZIP_TEAM_ID           Apple Developer Team ID
+#   MACUNZIP_NOTARY_PROFILE    keychain profile made with
+#                              `xcrun notarytool store-credentials <name>`
 #
 # Default MARKETING_VERSION is read from project.yml.
 # =============================================================================
@@ -40,6 +42,11 @@ SIGNING_IDENTITY="${MACUNZIP_SIGNING_IDENTITY:-}"
 TEAM_ID="${MACUNZIP_TEAM_ID:-}"
 
 SKIP_SIGN=false
+NOTARIZE=false
+# Keychain profile the DMG is notarized from; see --notarize below.
+NOTARY_PROFILE="${MACUNZIP_NOTARY_PROFILE:-}"
+# Printed in the guide inside the disk image.
+HOME_PAGE="https://github.com/smkzw/Mac-Unzip"
 
 # -----------------------------------------------------------------------------
 # Argument parsing
@@ -49,6 +56,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --skip-sign)
       SKIP_SIGN=true
+      shift
+      ;;
+    --notarize)
+      NOTARIZE=true
       shift
       ;;
     --version)
@@ -69,6 +80,26 @@ if [[ "${SKIP_SIGN}" != "true" && ( -z "${SIGNING_IDENTITY}" || -z "${TEAM_ID}" 
   exit 1
 fi
 
+# Notarizing is what makes macOS open the app without a word. It needs a
+# signed build and a profile that already works, both checked before the long
+# build: asking for the submission history uses the profile and uploads nothing.
+if [[ "${NOTARIZE}" == "true" ]]; then
+  [[ "${SKIP_SIGN}" != "true" ]] || {
+    echo "ERROR: --notarize needs a signed build: drop --skip-sign and set MACUNZIP_SIGNING_IDENTITY and MACUNZIP_TEAM_ID."
+    exit 1
+  }
+  [[ -n "${NOTARY_PROFILE}" ]] || {
+    echo "ERROR: set MACUNZIP_NOTARY_PROFILE to a keychain profile made with:"
+    echo "  xcrun notarytool store-credentials <name>"
+    exit 1
+  }
+  xcrun notarytool history --keychain-profile "${NOTARY_PROFILE}" --output-format json >/dev/null 2>&1 || {
+    echo "ERROR: notarytool cannot use the keychain profile \"${NOTARY_PROFILE}\"."
+    exit 1
+  }
+  echo "  Notarizing with keychain profile \"${NOTARY_PROFILE}\""
+fi
+
 # Computed after arg parsing so --version overrides are reflected in the DMG name.
 OUTPUT_DMG="${BUILD_DIR}/${APP_NAME}-${VERSION}.dmg"
 
@@ -83,8 +114,9 @@ echo "  Version: ${VERSION}"
 
 # Clear what an earlier run of this script left behind. Nothing else under
 # build/ is touched: earlier DMGs, or whatever else is kept there, stay.
-echo "  Clearing the previous archive, staging folder and this version's files..."
-rm -rf "${ARCHIVE_PATH}" "${BUILD_DIR}/dmg-staging" "${BUILD_DIR}/ArchiveDD"
+# The dmg-venv is kept as well: it is only downloaded and installed again.
+echo "  Clearing the previous archive and this version's files..."
+rm -rf "${ARCHIVE_PATH}" "${BUILD_DIR}/ArchiveDD" "${BUILD_DIR}/dmg-assets"
 rm -f "${OUTPUT_DMG}" "${OUTPUT_DMG}.sha256"
 mkdir -p "${BUILD_DIR}"
 
@@ -192,12 +224,8 @@ else
   # Verify signature validity
   codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
   echo "  Signature: VALID"
-
-  # Verify Gatekeeper assessment (fail closed for Developer ID releases)
-  if ! spctl --assess --type execute --verbose "${APP_PATH}"; then
-    echo "ERROR: Gatekeeper rejected the signed app."
-    exit 1
-  fi
+  # Whether Gatekeeper accepts the app is decided after notarization, below:
+  # a Developer ID build that has not been notarized is rejected until then.
 fi
 
 # The app must stand on the system libraries alone: libarchive and zlib come
@@ -291,47 +319,113 @@ echo "  Extensions: OK (sandboxed)"
 echo ""
 echo "=== Step 4: Creating DMG ==="
 
-DMG_STAGING="${BUILD_DIR}/dmg-staging"
+DMG_ASSETS="${BUILD_DIR}/dmg-assets"
+rm -rf "${DMG_ASSETS}"
+mkdir -p "${DMG_ASSETS}/legal"
 
-# Create staging directory (clean if exists)
-if [[ -d "${DMG_STAGING}" ]]; then
-  find "${DMG_STAGING}" -mindepth 1 -delete
+# What the window shows: the guide's picture and its text, and the volume icon.
+# A notarized build opens without a word from the system, so its guide leaves
+# out the way past Gatekeeper.
+GUIDE_FLAGS=(--version "${VERSION}" --url "${HOME_PAGE}")
+if [[ "${NOTARIZE}" == "true" ]]; then GUIDE_FLAGS+=(--notarized); fi
+swift "${PROJECT_DIR}/Scripts/dmg_guide.swift" "${DMG_ASSETS}" "${GUIDE_FLAGS[@]}"
+# iconutil reads a folder named *.iconset; the app's is an asset catalog.
+ICONSET="${DMG_ASSETS}/VolumeIcon.iconset"
+mkdir -p "${ICONSET}"
+cp "${PROJECT_DIR}/App/Resources/Assets.xcassets/AppIcon.appiconset/"icon_*.png "${ICONSET}/"
+iconutil -c icns "${ICONSET}" -o "${DMG_ASSETS}/VolumeIcon.icns"
+rm -rf "${ICONSET}"
+cp "${PROJECT_DIR}/Distribution/LICENSE.md" "${PROJECT_DIR}/Distribution/THIRD_PARTY_NOTICES.md" "${DMG_ASSETS}/legal/"
+
+# The window's layout is written by dmgbuild, kept in a virtual environment
+# under build/ with the versions and hashes in Scripts/requirements-dmg.txt.
+DMGBUILD="${BUILD_DIR}/dmg-venv/bin/dmgbuild"
+if [[ ! -x "${DMGBUILD}" ]]; then
+  echo "  Installing dmgbuild into ${BUILD_DIR}/dmg-venv..."
+  python3 -m venv "${BUILD_DIR}/dmg-venv"
+  "${BUILD_DIR}/dmg-venv/bin/pip" install --quiet --disable-pip-version-check \
+    --require-hashes -r "${PROJECT_DIR}/Scripts/requirements-dmg.txt"
 fi
-mkdir -p "${DMG_STAGING}"
-cp -R "${APP_PATH}" "${DMG_STAGING}/"
 
-# Add supporting files to DMG
-if [[ -f "${PROJECT_DIR}/Distribution/THIRD_PARTY_NOTICES.md" ]]; then
-  cp "${PROJECT_DIR}/Distribution/THIRD_PARTY_NOTICES.md" "${DMG_STAGING}/"
+"${DMGBUILD}" \
+  -s "${PROJECT_DIR}/Scripts/dmg_settings.py" \
+  -D "app=${APP_PATH}" \
+  -D "assets=${DMG_ASSETS}" \
+  "${APP_NAME} ${VERSION}" "${OUTPUT_DMG}"
+rm -rf "${DMG_ASSETS}"
+
+# The image has to open on the window that was designed, with everything in place.
+MOUNTED="$(hdiutil attach -readonly -nobrowse -noverify -noautoopen "${OUTPUT_DMG}" 2>/dev/null | awk -F'\t' '/Volumes/{print $NF}' | tail -1)"
+if [[ -z "${MOUNTED}" ]]; then
+  echo "ERROR: the DMG does not mount."
+  exit 1
 fi
-if [[ -f "${PROJECT_DIR}/Distribution/LICENSE.md" ]]; then
-  cp "${PROJECT_DIR}/Distribution/LICENSE.md" "${DMG_STAGING}/"
+DMG_MISSING=""
+DMG_ITEMS=("${APP_NAME}.app" ".DS_Store" ".background.tiff" "Applications" "安装与配置指引.pdf" "许可与声明 · Legal")
+# Only a build macOS stops needs the way in to "Open Anyway".
+if [[ "${NOTARIZE}" != "true" ]]; then DMG_ITEMS+=("放行入口.inetloc"); fi
+for item in "${DMG_ITEMS[@]}"; do
+  [[ -e "${MOUNTED}/${item}" ]] || DMG_MISSING="${DMG_MISSING} ${item}"
+done
+if [[ -n "${DMG_MISSING}" ]]; then
+  echo "ERROR: the DMG is missing:${DMG_MISSING}"
+  hdiutil detach "${MOUNTED}" -quiet || true
+  exit 1
 fi
-
-# Create symlink to /Applications for drag-install UX
-ln -s /Applications "${DMG_STAGING}/Applications"
-
-# Create DMG
-hdiutil create \
-  -volname "${APP_NAME} ${VERSION}" \
-  -srcfolder "${DMG_STAGING}" \
-  -ov \
-  -format UDZO \
-  "${OUTPUT_DMG}"
-
-# Cleanup staging
-find "${DMG_STAGING}" -mindepth 1 -delete
-rmdir "${DMG_STAGING}"
-
+if ! codesign --verify --deep --strict "${MOUNTED}/${APP_NAME}.app"; then
+  echo "ERROR: the app's signature does not survive inside the DMG."
+  hdiutil detach "${MOUNTED}" -quiet || true
+  exit 1
+fi
+hdiutil detach "${MOUNTED}" -quiet
 echo "  DMG created: ${OUTPUT_DMG}"
 echo "  Size: $(du -h "${OUTPUT_DMG}" | cut -f1)"
+echo "  Window: the install and set-up guide itself, in Chinese and English; volume icon"
 
 # -----------------------------------------------------------------------------
-# Step 5: Generate Checksums
+# Step 5: Notarization
 # -----------------------------------------------------------------------------
 
 echo ""
-echo "=== Step 5: Generating checksums ==="
+echo "=== Step 5: Notarization ==="
+if [[ "${NOTARIZE}" == "true" ]]; then
+  echo "  Submitting the DMG to Apple and waiting for the verdict..."
+  # Captured first: the verdict is read more than once.
+  SUBMISSION="$(xcrun notarytool submit "${OUTPUT_DMG}" \
+    --keychain-profile "${NOTARY_PROFILE}" --wait --output-format json 2>&1)" || {
+    echo "ERROR: the submission did not finish cleanly:"
+    echo "${SUBMISSION}"
+    exit 1
+  }
+  if ! grep -q '"status": "Accepted"' <<< "${SUBMISSION}"; then
+    echo "ERROR: Apple did not accept the upload:"
+    echo "${SUBMISSION}"
+    exit 1
+  fi
+  # The ticket is stapled to the DMG, so the app opens without a word even
+  # before the online check has heard of it. Stapling changes the file: the
+  # checksum below is taken afterwards.
+  xcrun stapler staple "${OUTPUT_DMG}" || { echo "ERROR: could not staple the ticket to the DMG."; exit 1; }
+  xcrun stapler validate "${OUTPUT_DMG}" || { echo "ERROR: the staple does not validate."; exit 1; }
+  spctl --assess --type open --context context:primary-signature --verbose "${OUTPUT_DMG}" || {
+    echo "ERROR: Gatekeeper does not accept the notarized DMG."
+    exit 1
+  }
+  echo "  Notarized, stapled and accepted by Gatekeeper: OK"
+elif [[ "${SKIP_SIGN}" == "true" ]]; then
+  echo "  Not done: an ad-hoc signed build cannot be notarized."
+  echo "  macOS stops the app the first time; the guide in the DMG and the release notes say how to open it."
+else
+  echo "  Not done. Signed but not notarized, macOS still stops the app on first launch."
+  echo "  Add --notarize and set MACUNZIP_NOTARY_PROFILE; see Distribution/SIGNING_RUNBOOK.md."
+fi
+
+# -----------------------------------------------------------------------------
+# Step 6: Generate Checksums
+# -----------------------------------------------------------------------------
+
+echo ""
+echo "=== Step 6: Generating checksums ==="
 
 # Public checksum file must use a relative basename only (never a machine absolute path).
 (
@@ -352,22 +446,6 @@ case "${SHA_NAME_FIELD}" in
 esac
 
 # -----------------------------------------------------------------------------
-# Step 6: Notarization (a separate, manual step)
-# -----------------------------------------------------------------------------
-
-echo ""
-echo "=== Step 6: Notarization ==="
-if [[ "${SKIP_SIGN}" == "true" ]]; then
-  echo "  Not done: an ad-hoc signed build cannot be notarized."
-  echo "  macOS will refuse to open it the first time; the release notes say how to allow it."
-else
-  echo "  Not done here. Submit the DMG, then staple it:"
-  echo "    xcrun notarytool submit \"${OUTPUT_DMG}\" --keychain-profile <profile> --wait"
-  echo "    xcrun stapler staple \"${OUTPUT_DMG}\""
-  echo "  See Distribution/SIGNING_RUNBOOK.md."
-fi
-
-# -----------------------------------------------------------------------------
 # Summary
 # -----------------------------------------------------------------------------
 
@@ -379,9 +457,16 @@ echo "  DMG:     ${OUTPUT_DMG}"
 echo "  SHA-256: ${OUTPUT_DMG}.sha256"
 echo "  Version: ${VERSION}"
 echo "  Arch:    ${ARCHS}"
+if [[ "${NOTARIZE}" == "true" ]]; then
+  echo "  Signed, notarized and stapled"
+elif [[ "${SKIP_SIGN}" == "true" ]]; then
+  echo "  Signed ad hoc, not notarized: macOS stops the app on first launch"
+else
+  echo "  Signed, not notarized: macOS stops the app on first launch"
+fi
 echo ""
 echo "  Next steps:"
-echo "    1. Review and notarize (see SIGNING_RUNBOOK.md)"
-echo "    2. Upload to distribution channel"
-echo "    3. Update SBOM checksums in Distribution/SBOM.spdx.json"
+echo "    1. Open the DMG and read the window once"
+echo "    2. ./Scripts/publish_release.sh --version ${VERSION}   (dry run; --yes publishes)"
+echo "    3. Update SBOM checksums in Distribution/SBOM.spdx.json if the helper changed"
 echo ""

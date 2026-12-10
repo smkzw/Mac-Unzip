@@ -71,6 +71,30 @@ swift Scripts/render_quicklook.swift build/DebugDD/Build/Products/Debug/MacUnzip
 swift Scripts/render_quicklook.swift build/DebugDD/Build/Products/Debug/MacUnzip.app sample.zip page.png -- -AppleLanguages "(zh-Hans)"
 ```
 
+### The look
+
+The app is one of a family (MedDRA Browser, WHO Drug) that share one look: a
+paper background, white surfaces on it, one warm gray for text, and a single
+amber accent. The values are the family's design tokens, kept in the reference
+app's stylesheet. [make_theme.py](../Scripts/make_theme.py) reads its two
+`:root` blocks and writes them into the asset catalog as colour sets with a
+light and a dark look; after the tokens move, run it again and commit what it
+wrote:
+
+```sh
+python3 Scripts/make_theme.py /path/to/frontend/src/styles.css
+```
+
+The interface names colours by meaning through `Theme`
+([Theme.swift](../App/Sources/Theme.swift)) and writes no value of its own.
+The buttons of a dialog are `PrimaryButtonStyle` and `SecondaryButtonStyle`,
+and a window is given its paper with `paperWindow()`. The tests hold the
+colours to the family's values ([ThemeTests.swift](../AppTests/ThemeTests.swift)).
+
+The icon is drawn by [generate_app_icons.py](../Scripts/generate_app_icons.py)
+on the accent's gradient, its body on 824 of 1024 from the centre as the
+system's own icons have theirs.
+
 ### Screenshots
 
 The home page's screenshots are captured from a Debug build of the app with
@@ -112,13 +136,33 @@ verified `7zz` and its notices. With `--skip-sign` the app is signed ad hoc.
 
 The checks it makes: the app is arm64, its signature verifies, it links only
 system libraries (`/usr/lib/libarchive.2.dylib` among them) and carries no
-dylib of its own, both app extensions are in the bundle, and the bundled `7zz`
-has the pinned digest and runs.
+dylib of its own, both app extensions are in the sandbox, the bundled `7zz`
+has the pinned digest and runs, and the DMG holds the window, the guide, the
+way in and the app.
+
+The DMG opens on a window that is the guide itself, in Chinese and English,
+in four steps: drag the app into Applications; at the first launch, when macOS
+stops it, click Done; double-click 放行入口, which opens System Settings at
+Privacy & Security, and click Open Anyway; then turn on the extensions.
+[dmg_guide.swift](../Scripts/dmg_guide.swift) holds the wording. It draws the
+picture behind the icons, writes the guide (安装与配置指引.pdf) and the way
+in (放行入口.inetloc), and takes its colours from the app's colour sets, so
+the window and the app are drawn alike. [dmg_settings.py](../Scripts/dmg_settings.py)
+places the icons.
+The layout is written by `dmgbuild`, which the script keeps in
+`build/dmg-venv` at the versions and hashes in
+[requirements-dmg.txt](../Scripts/requirements-dmg.txt); nothing is installed
+outside `build/`. After changing the wording, mount the DMG and look at its
+window in Finder.
 
 For a Developer ID release, set `MACUNZIP_SIGNING_IDENTITY` and
 `MACUNZIP_TEAM_ID` and follow the [signing and notarization
-runbook](SIGNING_RUNBOOK.md). Check the staged app on a clean macOS installation
-before publishing, including the Finder and Quick Look extensions.
+runbook](SIGNING_RUNBOOK.md). With `MACUNZIP_NOTARY_PROFILE` set to a keychain
+profile `notarytool` already knows, `--notarize` has the DMG notarized and
+stapled, and leaves the way past Gatekeeper out of the guide. That option has
+not been run yet: the machine that packages has no Developer ID certificate.
+Check the staged app on a clean macOS installation before publishing,
+including the Finder and Quick Look extensions.
 
 ## Publishing
 
@@ -132,8 +176,10 @@ it would do until it is given `--yes`.
 ./Scripts/publish_release.sh --version 2.0 --yes     # pushes and creates the release
 ```
 
-The DMG staging folder holds the app, the [application license](LICENSE.md),
-the [third-party notices](THIRD_PARTY_NOTICES.md) and a link to Applications.
+The DMG holds the app, the guide, 放行入口 (left out of a notarized build,
+which has nothing to let through), a folder with the [application
+license](LICENSE.md) and the [third-party notices](THIRD_PARTY_NOTICES.md),
+and a link to Applications.
 The repository [SPDX inventory](SBOM.spdx.json) lists what goes into a release.
 
 ## GitHub Actions

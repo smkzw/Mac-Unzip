@@ -19,6 +19,31 @@
 
 ---
 
+## The short way
+
+With the certificate in the keychain and a profile that `notarytool` knows,
+one command does Steps 2 to 10 of this document, in the order they need:
+
+```bash
+export MACUNZIP_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAM_ID)"
+export MACUNZIP_TEAM_ID="TEAM_ID"
+export MACUNZIP_NOTARY_PROFILE="AC_NOTARY_PROFILE"
+./Scripts/package_release.sh --notarize
+```
+
+It builds the signed archive, makes the DMG, has the DMG notarized, staples
+the ticket to it, checks that Gatekeeper accepts it, and only then takes the
+checksum, since stapling changes the file. The guide in the DMG leaves out the
+two steps about Gatekeeper and ships no 放行入口, because there is nothing
+to let through.
+
+**This command has not been run yet.** As of 2026-12-10 no machine that
+packages has a Developer ID certificate; only its refusals (unsigned build,
+missing or unusable profile) have been exercised. The first real run needs
+someone watching it, and the steps below are what to compare against.
+
+---
+
 ## Step 1: Verify Certificate
 
 ```bash

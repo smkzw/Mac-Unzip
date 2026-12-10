@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/macOS-26%2B-2563EB" alt="macOS 26 或以上">
+  <img src="https://img.shields.io/badge/macOS-26%2B-B4530A" alt="macOS 26 或以上">
   <img src="https://img.shields.io/badge/Apple%20silicon-arm64-334155" alt="Apple 芯片 arm64">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18794E" alt="MIT 许可证"></a>
 </p>
@@ -74,8 +74,8 @@ v2.0 重写了引擎。ZIP 只读中央目录就能列出，解压时并行进�
 需要搭载 **Apple 芯片（arm64）**、运行 **macOS 26 或以上版本**的 Mac。
 
 1. 前往 [GitHub Releases](https://github.com/smkzw/Mac-Unzip/releases)，下载 `MacUnzip-2.0.dmg`。旁边的 `.sha256` 文件是它的校验值。
-2. 打开 DMG，将 **Mac 解霸**拖入 **应用程序**。
-3. 此版本采用 ad-hoc 签名，未经过 Apple 公证。如果 macOS 拦截，请先确认下载来源是本仓库，再前往「系统设置 → 隐私与安全性」，选择「仍要打开」。
+2. 打开 DMG：窗口里就是分四步的安装与配置指引，中英文对照。将 **Mac 解霸**拖入 **应用程序**。
+3. 此版本采用 ad-hoc 签名，未经过 Apple 公证。macOS 拦截时点「完成」，确认下载来源是本仓库，再双击安装窗口里的「放行入口」，在「系统设置 → 隐私与安全性」选择「仍要打开」。只需一次。
 
 要让 Finder 的右键菜单里出现 Mac 解霸的命令，请在「系统设置 → 通用 → 登录项与扩展」里启用它的 Finder 扩展。
 

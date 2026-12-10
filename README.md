@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/macOS-26%2B-2563EB" alt="macOS 26 or later">
+  <img src="https://img.shields.io/badge/macOS-26%2B-B4530A" alt="macOS 26 or later">
   <img src="https://img.shields.io/badge/Apple%20silicon-arm64-334155" alt="Apple silicon arm64">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18794E" alt="MIT License"></a>
 </p>
@@ -74,8 +74,8 @@ Each row was tried on a sample archive. CAB, LHA, XAR, cpio, AR, and RAR 4 are r
 MacUnzip requires **macOS 26 or later on Apple silicon (arm64)**.
 
 1. Open [GitHub Releases](https://github.com/smkzw/Mac-Unzip/releases) and download `MacUnzip-2.0.dmg`. The `.sha256` file beside it holds its checksum.
-2. Open the DMG and drag **MacUnzip** to **Applications**.
-3. The app is signed ad hoc and not notarized. If macOS refuses to open it, make sure the download came from this repository, then choose **Open Anyway** under **System Settings → Privacy & Security**.
+2. Open the DMG: its window is the install and set-up guide itself, in four steps, in English and Chinese. Drag **MacUnzip** to **Applications**.
+3. The app is signed ad hoc and not notarized. If macOS refuses to open it, click **Done**; once you have made sure the download came from this repository, double-click **放行入口** (Open Anyway) in the installer window and choose **Open Anyway** under **System Settings → Privacy & Security**. Once only.
 
 To get MacUnzip's commands into the Finder's context menu, turn on its Finder extension under **System Settings → General → Login Items & Extensions**.
 
