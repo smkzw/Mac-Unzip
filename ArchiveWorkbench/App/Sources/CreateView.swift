@@ -83,7 +83,7 @@ struct CreateView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(L("要压缩的项目"))
-                    .font(Theme.title)
+                    .font(Theme.cardTitle)
                 Spacer()
                 if model.inputSize > 0 {
                     Text(L("共 %@", Format.size(model.inputSize)))
@@ -157,7 +157,7 @@ struct CreateView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(L("压缩包"))
-                    .font(Theme.title)
+                    .font(Theme.cardTitle)
                 FamilyField {
                     TextField(L("名称"), text: $model.name)
                 }

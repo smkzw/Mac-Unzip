@@ -39,7 +39,7 @@ struct WelcomeView: View {
                 .resizable()
                 .frame(width: 56, height: 56)
             Text(L("打开、浏览、解压、创建"))
-                .font(Theme.display)
+                .font(Theme.hero)
             Text(L("ZIP、7Z、RAR、TAR、GZ、BZ2、XZ、ZST、DMG、ISO 等数十种格式"))
                 .font(Theme.body)
                 .foregroundStyle(Theme.ink3)
@@ -215,7 +215,6 @@ struct FailureView: View {
                             .font(Theme.title)
                         Text(failure.message)
                             .foregroundStyle(Theme.ink2)
-                            .lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

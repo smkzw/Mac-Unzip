@@ -29,7 +29,12 @@ enum Capture {
         ?? URL(fileURLWithPath: "build/dd/Build/Products/Debug/MacUnzip.app")
     static let english = arguments.contains("en")
 
-    static let root = FileManager.default.temporaryDirectory.appendingPathComponent("示例", isDirectory: true)
+    /// Where the demo is made. Not the account's own temporary folder: the
+    /// create sheet shows the path of what it holds, and in a screenshot that
+    /// name is a row of letters that says nothing. `/private/tmp` belongs to
+    /// everyone, so what stands there is touched only when the snapshot of the
+    /// preferences says an earlier run of this script put it there.
+    static let root = URL(fileURLWithPath: "/private/tmp/MacUnzip 示例", isDirectory: true)
     static let preferences = "com.smkzw.MacUnzip"
     static let snapshot = root.appendingPathComponent("Preferences.plist")
     /// Set once the preferences are in the snapshot: only then may they be replaced.
@@ -458,7 +463,15 @@ enum Capture {
     static func run() {
         guard FileManager.default.fileExists(atPath: app.path) else { fail("\(app.path) is not built") }
         if !sh("/usr/bin/pgrep", ["-x", "MacUnzip"], tolerant: true).isEmpty { fail("MacUnzip is running; quit it first") }
-        try! FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        if FileManager.default.fileExists(atPath: root.path) {
+            guard FileManager.default.fileExists(atPath: snapshot.path) else {
+                fail("\(root.path) is there already and was not made by this script")
+            }
+            // A run that was cut short leaves what it had made; the preferences are in the snapshot, made again below.
+            try? FileManager.default.removeItem(at: work)
+        } else {
+            try! FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
         try! FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         savePreferences()
         makeDemo()

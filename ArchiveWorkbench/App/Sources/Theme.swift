@@ -79,8 +79,10 @@ enum Theme {
 
     // MARK: Type
 
-    /// The title of a card, of a dialog, of a section.
+    /// The title of a dialog.
     static let title = Font.system(size: 15, weight: .semibold)
+    /// The title of a card, of a section of a form.
+    static let cardTitle = Font.system(size: 14, weight: .semibold)
     /// What there is to read.
     static let body = Font.system(size: 13)
     /// A note beside it, in the third ink.
@@ -88,8 +90,11 @@ enum Theme {
     /// The heading of a screen with nothing to show, in the serif: each app
     /// of the family writes its headings in it.
     static let display = Font.system(size: 24, weight: .semibold, design: .serif)
-    /// The same where the room is a panel's.
-    static let displaySmall = Font.system(size: 18, weight: .semibold, design: .serif)
+    /// The greeting a screen opens with, in the serif, and the name of the
+    /// screen of the settings.
+    static let hero = Font.system(size: 22, weight: .semibold, design: .serif)
+    /// The name of the one thing a panel is about, in the serif.
+    static let detailTitle = Font.system(size: 21, weight: .semibold, design: .serif)
 
     // MARK: Measures
 
@@ -101,6 +106,12 @@ enum Theme {
     /// The bar across the top of the window, and a button.
     static let barHeight: CGFloat = 52
     static let buttonHeight: CGFloat = 30
+    /// What a line of text leaves under it, so that a paragraph has the
+    /// family's line height. The stylesheet gives the body of a window 1.45
+    /// and a dialog 1.6; the system font's own line is lower, and that of the
+    /// Chinese glyphs beside it is not what a line is made of.
+    static let bodyLineSpacing: CGFloat = 3.5
+    static let dialogLineSpacing: CGFloat = 5.5
 
     /// The same colors for AppKit, which draws the list and the windows.
     static func ns(_ name: String) -> NSColor {
@@ -109,9 +120,16 @@ enum Theme {
 }
 
 /// The main action of a dialog: filled with the accent's gradient and titled
-/// in the ink, the way the family's other apps draw theirs.
+/// in the ink, the way the family's other apps draw theirs. A hairline of
+/// light along the top edge and nowhere else, the accent's own shade under
+/// it; under the pointer the fill is a little lighter and the shade deeper.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    /// The shade under the button is the stylesheet's own number, the light
+    /// accent at its opacity: the same in the dark look.
+    private static let shade = Color(red: 180 / 255, green: 83 / 255, blue: 10 / 255)
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -122,19 +140,31 @@ struct PrimaryButtonStyle: ButtonStyle {
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 12)
             .frame(minHeight: Theme.buttonHeight)
-            .background(Theme.accentFill, in: .rect(cornerRadius: Theme.controlRadius))
-            // The light line along the top edge that makes the fill look raised.
-            .overlay(alignment: .top) {
-                RoundedRectangle(cornerRadius: Theme.controlRadius)
-                    .strokeBorder(Theme.surface.opacity(0.35), lineWidth: 1)
-                    .padding(.bottom, 1)
-                    .blendMode(.plusLighter)
-            }
-            .shadow(color: Theme.accent.opacity(0.30), radius: 1, y: 1)
+            .background { Fill(lighter: hovering) }
+            .shadow(color: Self.shade.opacity(hovering ? 0.5 : 0.30), radius: hovering ? 5 : 1, y: hovering ? 3 : 1)
             .opacity(isEnabled ? 1 : 0.5)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .offset(y: configuration.isPressed ? 1 : 0)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .onHover { hovering = $0 && isEnabled }
+    }
+
+    /// The fill, with the hairline of light along its top edge: a strip cut
+    /// to the shape, so that the sides and the bottom keep the fill alone.
+    private struct Fill: View {
+        let lighter: Bool
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: Theme.controlRadius)
+            shape
+                .fill(Theme.accentFill)
+                .brightness(lighter ? 0.05 : 0)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(.white.opacity(lighter ? 0.4 : 0.35)).frame(height: 1)
+                }
+                .clipShape(shape)
+        }
     }
 }
 
@@ -603,7 +633,8 @@ extension View {
     /// is laid under the content as well: a sheet's background is the system's
     /// to set, and it does not keep what the window was given.
     func paperWindow(washed: Bool = false) -> some View {
-        background { if washed { Wash() } }
+        lineSpacing(Theme.bodyLineSpacing)
+            .background { if washed { Wash() } }
             .background(Theme.paper)
             .background(WindowTint(color: "paper"))
     }
@@ -611,7 +642,8 @@ extension View {
     /// A dialog's ground: the surface, as the family's dialogs are. A sheet
     /// is the dialog here, so the sheet is the surface.
     func dialogSheet() -> some View {
-        background(Theme.surface)
+        lineSpacing(Theme.dialogLineSpacing)
+            .background(Theme.surface)
             .background(WindowTint(color: "surface"))
     }
 

@@ -105,14 +105,21 @@ stylesheet, and they are the ones in that file:
   The list runs to the bottom of the window as well.
 - One way of saying "selected" for each kind of thing. A segment of a control
   (`Segmented`) is the surface on a track of the second paper; a row carries
-  the accent; a chip or a button that stays on takes the accent on its soft
-  ground.
+  the accent; a chip, or an icon button that stays on (`IconButtonStyle(on:)`),
+  takes the accent on its soft ground. The button that shows the panel at the
+  side is one of those, not a third segment of the view's control.
 - Buttons 30 high with corners of 8 (`PrimaryButtonStyle`,
-  `SecondaryButtonStyle`, `IconButtonStyle`); a field, a drop-down and a tick
-  box of the family's (`FamilyField`, `DropDown`, `CheckboxStyle`) rather than
-  the system's, which are drawn in the system's greys.
-- The heading of a screen or of a panel is in the serif (`Theme.display`), as
-  each app of the family writes its headings.
+  `SecondaryButtonStyle`, `IconButtonStyle`). The main one has a hairline of
+  light along its top edge and nowhere else, and the accent's shade under it; a
+  field, a drop-down and a tick box of the family's (`FamilyField`, `DropDown`,
+  `CheckboxStyle`) rather than the system's, which are drawn in the system's
+  greys.
+- A screen's headings are in the serif, at the stylesheet's three sizes: the
+  greeting a screen opens with and the name of the settings screen
+  (`Theme.hero`, 22), the name of the one thing a panel is about
+  (`Theme.detailTitle`, 21), a screen with nothing to show (`Theme.display`,
+  24). A card's heading is 14 (`Theme.cardTitle`), a dialog's 15
+  (`Theme.title`).
 
 Where a summary of the design and the stylesheet disagree, the stylesheet is
 followed. The tests hold the colours to the family's values

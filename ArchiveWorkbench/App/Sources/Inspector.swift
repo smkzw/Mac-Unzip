@@ -57,7 +57,7 @@ struct PreviewPane: View {
                             preview(file)
                             if let pixels {
                                 Text(node.name)
-                                    .font(Theme.displaySmall)
+                                    .font(Theme.detailTitle)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                     .textSelection(.enabled)
@@ -169,7 +169,7 @@ struct InfoPane: View {
                         .frame(width: 40, height: 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(node.name)
-                            .font(Theme.displaySmall)
+                            .font(Theme.detailTitle)
                             .lineLimit(2)
                             .textSelection(.enabled)
                         Text(L("所选项目"))
@@ -216,7 +216,7 @@ struct InfoPane: View {
                     .foregroundStyle(Theme.ink3)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(info.fileName)
-                        .font(Theme.displaySmall)
+                        .font(Theme.detailTitle)
                         .lineLimit(2)
                         .textSelection(.enabled)
                     HStack(spacing: 6) {

@@ -14,7 +14,7 @@ struct SettingsView: View {
                         .resizable()
                         .frame(width: 20, height: 20)
                     Text(L("设置"))
-                        .font(Theme.display)
+                        .font(Theme.hero)
                 }
                 .padding(.bottom, 2)
                 HStack(alignment: .top, spacing: 14) {
@@ -60,7 +60,7 @@ private struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(heading)
-                    .font(Theme.title)
+                    .font(Theme.cardTitle)
                 Spacer()
                 trailing
             }
