@@ -83,7 +83,7 @@ else
   echo "  ⚠ origin/main 非 HEAD 祖先（diverged）→ 跳过 main 同步，需手动处理"
 fi
 run gh release create "v${VERSION}" --repo "${REPO}" --target "${TARGET}" \
-    --title "MacUnzip v${VERSION}" --notes-file "${NOTES}" "${DMG}" "${SHA}"
+    --title "Mac 解霸 v${VERSION}" --notes-file "${NOTES}" "${DMG}" "${SHA}"
 
 if $YES; then
   echo "================ 发布后验证 ================"
