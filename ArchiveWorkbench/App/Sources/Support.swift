@@ -190,11 +190,13 @@ enum Scratch {
 import SwiftUI
 
 /// Room between a dialog's buttons. Not a `Spacer`: in a sheet the system
-/// runs the buttons together and drops spacers between them.
+/// runs the buttons together and drops spacers between them. It takes the
+/// width there is and no height of its own, so that a dialog given more
+/// room than it needs is not pulled apart between its buttons.
 struct Gap: View {
     var body: some View {
         Color.clear
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

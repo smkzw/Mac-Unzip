@@ -372,7 +372,7 @@ struct QueueView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Image(systemName: symbol(job.state))
-                    .foregroundStyle(job.state == .done(job.url) ? Theme.ok : Theme.ink3)
+                    .foregroundStyle(isDone(job.state) ? Theme.ok : Theme.ink3)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(job.url.lastPathComponent)
@@ -423,6 +423,12 @@ struct QueueView: View {
             }
         }
         .padding(.vertical, 6)
+    }
+
+    /// A job that is through has its mark in the color of what went right.
+    private func isDone(_ state: ExtractionQueue.State) -> Bool {
+        if case .done = state { return true }
+        return false
     }
 
     private func symbol(_ state: ExtractionQueue.State) -> String {

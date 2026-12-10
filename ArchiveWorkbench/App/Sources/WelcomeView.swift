@@ -264,8 +264,13 @@ struct ConfirmDeleteView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label(L("从压缩包移除 %lld 个项目？", names.count), systemImage: "trash")
                     .font(Theme.title)
+                // The first few by name and the rest as a count: a dialog holds no more than that,
+                // and two of what is chosen may be one name in two folders.
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(names, id: \.self) { Text($0).lineLimit(1) }
+                    ForEach(Array(names.prefix(6).enumerated()), id: \.offset) { _, name in
+                        Text(name).lineLimit(1)
+                    }
+                    if names.count > 6 { Text(L("以及另外 %lld 个", names.count - 6)).foregroundStyle(Theme.ink3) }
                 }
                 .foregroundStyle(Theme.ink2)
                 Text(L("压缩包会先被改写一份副本，核对无误后才替换原文件。"))
