@@ -230,7 +230,9 @@ def make(app: Path, target: Path, version: str, notarized: bool) -> None:
         run("hdiutil", "create", "-quiet", "-volname", volume, "-srcfolder", staging, "-format", "UDZO", unpacked)
     finally:
         shutil.rmtree(staging)
-    # Converted, not created: LZFSE is a quarter smaller than zlib.
+    # Converted, not created: LZFSE is a quarter smaller than zlib. hdiutil convert crashes on macOS 27
+    # when the file is there already, so it is never written over one.
+    target.unlink(missing_ok=True)
     run("hdiutil", "convert", "-quiet", unpacked, "-format", "ULFO", "-o", target)
     unpacked.unlink()
     run("hdiutil", "verify", "-quiet", target)
