@@ -32,7 +32,7 @@ class FinderSync: FIFinderSync {
         case .contextualMenuForItems, .contextualMenuForContainer:
             if hasArchives {
                 let extractItem = NSMenuItem(
-                    title: Self.L("用 MacUnzip 打开", "Open with MacUnzip"),
+                    title: Self.L("用 Mac 解霸 打开", "Open with MacUnzip"),
                     action: #selector(extractWithApp(_:)),
                     keyEquivalent: ""
                 )
@@ -52,7 +52,7 @@ class FinderSync: FIFinderSync {
 
             if hasAnyItems {
                 let compressItem = NSMenuItem(
-                    title: Self.L("用 MacUnzip 压缩", "Compress with MacUnzip"),
+                    title: Self.L("用 Mac 解霸 压缩", "Compress with MacUnzip"),
                     action: #selector(compressWithApp(_:)),
                     keyEquivalent: ""
                 )

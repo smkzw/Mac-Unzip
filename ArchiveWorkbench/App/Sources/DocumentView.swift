@@ -248,10 +248,10 @@ private struct ViewModeButton: View {
             VStack(spacing: 4) {
                 Image(systemName: mode == .list ? "list.bullet" : "square.grid.2x2")
                     .font(.system(size: 13, weight: chosen ? .semibold : .regular))
-                    .foregroundStyle(chosen ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(chosen ? Theme.accent : Theme.ink3)
                     .frame(width: 28, height: 20)
                 Circle()
-                    .fill(chosen ? Color.accentColor : Color.clear)
+                    .fill(chosen ? Theme.accent : Color.clear)
                     .frame(width: 4, height: 4)
             }
         }
@@ -302,7 +302,7 @@ struct PathBar: View {
             Divider().frame(height: 14).padding(.horizontal, 4)
             if session.isSearching {
                 Label(L("搜索结果"), systemImage: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
             } else {
                 Menu {
                     ForEach(Array(crumbs.enumerated()), id: \.offset) { _, crumb in
@@ -323,7 +323,7 @@ struct PathBar: View {
                 ForEach(crumbs.dropFirst(), id: \.id) { crumb in
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.ink4)
                     Text(crumb.name)
                         .lineLimit(1)
                         .textSelection(.enabled)
@@ -332,7 +332,7 @@ struct PathBar: View {
             Spacer(minLength: 8)
             Text(summary)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink3)
                 .monospacedDigit()
                 .textSelection(.enabled)
         }
@@ -369,14 +369,14 @@ struct StateView: View {
         VStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 44, weight: .light))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Theme.ink4)
                 .padding(.bottom, 4)
             Text(title)
                 .font(.title3.weight(.medium))
             if let subtitle {
                 Text(subtitle)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 360)
             }
@@ -399,18 +399,18 @@ struct LockView: View {
     var body: some View {
         ZStack {
             // A color rather than a material: it has to hide the list, which is an AppKit view.
-            Rectangle().fill(Color(nsColor: .windowBackgroundColor).opacity(0.88)).ignoresSafeArea()
+            Rectangle().fill(Theme.paper.opacity(0.94)).ignoresSafeArea()
             VStack(spacing: 12) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 34, weight: .regular))
                     .foregroundStyle(.tint)
                     .frame(width: 76, height: 76)
-                    .background(.fill.tertiary, in: .circle)
+                    .background(Theme.surface2, in: .circle)
                 Text(L("需要密码"))
                     .font(.title2.weight(.bold))
                 Text(subtitle)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
                     .multilineTextAlignment(.center)
                 SecureField(L("密码"), text: $password)
                     .textFieldStyle(.roundedBorder)
@@ -423,14 +423,14 @@ struct LockView: View {
                         .keyboardShortcut(.cancelAction)
                     Button(L("解锁")) { session.unlock(with: password) }
                         .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(PrimaryButtonStyle())
                         .disabled(password.isEmpty)
                 }
             }
             .padding(30)
-            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.primary.opacity(0.08)))
-            .shadow(color: .black.opacity(0.3), radius: 24, y: 8)
+            .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius + 4))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius + 4).strokeBorder(Theme.line))
+            .shadow(color: Theme.shadow.opacity(0.34), radius: 24, y: 8)
             .frame(maxWidth: 440)
         }
         .onAppear { focused = true }
@@ -462,7 +462,7 @@ struct ActivityView: View {
                 .font(.callout)
             Button(action: cancel) {
                 Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
             }
             .buttonStyle(.borderless)
             .help(L("取消"))
@@ -499,14 +499,3 @@ struct ToastView: View {
     }
 }
 
-extension View {
-    /// The look of something floating over the content for a moment: a
-    /// capsule of the panel color with a soft shadow. A plain color, as
-    /// materials and glass do not stay behind what they are the background of
-    /// beside an AppKit view.
-    func floatingCapsule() -> some View {
-        background(Color(nsColor: .controlBackgroundColor), in: .capsule)
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
-            .shadow(color: .black.opacity(0.28), radius: 14, y: 5)
-    }
-}

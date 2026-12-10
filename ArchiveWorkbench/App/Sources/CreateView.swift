@@ -32,15 +32,15 @@ struct CreateView: View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 58))
-                .foregroundStyle(.green)
+                .foregroundStyle(Theme.ok)
             Text(L("已创建"))
                 .font(.title3.weight(.semibold))
             Text(result.archives.count == 1 ? result.archives[0].lastPathComponent : L("%lld 个分卷", result.archives.count))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink3)
                 .textSelection(.enabled)
             Text(Format.size(result.bytes))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink3)
             HStack {
                 Button(L("完成"), action: close)
                     .keyboardShortcut(.cancelAction)
@@ -48,7 +48,7 @@ struct CreateView: View {
                     app.reveal(result.archives[0])
                     close()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
             }
             .padding(.top, 8)
@@ -80,15 +80,16 @@ struct CreateView: View {
                 Spacer()
                 if model.inputSize > 0 {
                     Text(L("共 %@", Format.size(model.inputSize)))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.ink3)
                         .monospacedDigit()
                 }
             }
             if model.inputs.isEmpty {
                 Text(L("把文件或文件夹拖到这里，或点按“添加…”"))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(targeted ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04), in: .rect(cornerRadius: 10))
+                    .background(targeted ? Theme.accentSoft : Theme.surface3, in: .rect(cornerRadius: Theme.cardRadius))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(targeted ? Theme.accentLine : Theme.lineStrong, style: StrokeStyle(lineWidth: targeted ? 2 : 1, dash: [6])))
             } else {
                 List {
                     ForEach(model.inputs, id: \.absoluteString) { url in
@@ -100,13 +101,13 @@ struct CreateView: View {
                                     .lineLimit(1)
                                 Text(url.deletingLastPathComponent().path)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Theme.ink3)
                                     .lineLimit(1)
                                     .truncationMode(.head)
                             }
                             Spacer()
                             Button { model.remove(url) } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.ink4)
                             }
                             .buttonStyle(.borderless)
                         }
@@ -114,6 +115,7 @@ struct CreateView: View {
                     }
                 }
                 .listStyle(.inset)
+                .scrollContentBackground(.hidden)
                 .scrollDisabled(model.inputs.count < 8)
             }
             Button(L("添加…")) { chooseInputs() }
@@ -151,7 +153,7 @@ struct CreateView: View {
                 }
                 Text(note)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
                 Picker(L("压缩"), selection: level) {
                     ForEach(Self.levels, id: \.value) { Text($0.name).tag($0.value) }
@@ -208,14 +210,14 @@ struct CreateView: View {
         HStack {
             if let failure = model.failure {
                 Label(failure.title, systemImage: "exclamationmark.circle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
                     .help(failure.message)
             } else if let problem = model.problem {
                 Text(problem)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
             } else {
                 Text(L("将创建：%@", model.fileName))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
                     .lineLimit(1)
             }
             Spacer()
@@ -228,7 +230,7 @@ struct CreateView: View {
                 Button(L("取消")) { close() }
                     .keyboardShortcut(.cancelAction)
                 Button(L("创建")) { model.start() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(!model.canCreate)
             }
@@ -288,11 +290,12 @@ struct QueueView: View {
                 }
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
             Divider()
             HStack {
                 Text(L("每个压缩包解压到它所在的文件夹"))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
                 Spacer()
                 if !queue.canClose {
                     Button(L("停止")) {
@@ -300,7 +303,7 @@ struct QueueView: View {
                     }
                 }
                 Button(L("完成")) { close() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     .disabled(!queue.canClose)
             }
             .padding(14)
@@ -315,14 +318,14 @@ struct QueueView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Image(systemName: symbol(job.state))
-                    .foregroundStyle(job.state == .done(job.url) ? Color.green : Color.secondary)
+                    .foregroundStyle(job.state == .done(job.url) ? Theme.ok : Theme.ink3)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(job.url.lastPathComponent)
                         .lineLimit(1)
                     Text(job.url.deletingLastPathComponent().path)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.ink3)
                         .lineLimit(1)
                         .truncationMode(.head)
                 }
@@ -335,7 +338,7 @@ struct QueueView: View {
                     Button(L("显示")) { app.reveal(destination) }
                 case let .failed(reason):
                     Text(reason)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.ink3)
                         .lineLimit(1)
                 case .waiting:
                     EmptyView()
@@ -347,7 +350,7 @@ struct QueueView: View {
                 HStack(spacing: 8) {
                     if attempts > 0 {
                         Text(L("密码不正确"))
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Theme.risk)
                     }
                     SecureField(L("密码"), text: Binding(get: { passwords[index] ?? "" }, set: { passwords[index] = $0 }))
                         .textFieldStyle(.roundedBorder)

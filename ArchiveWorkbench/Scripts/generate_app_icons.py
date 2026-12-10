@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate MacUnzip AppIcon PNGs from the minimal vector source.
+"""Generate MacUnzip AppIcon PNGs from the minimal vector source, on the
+accent fill of the family of apps this is one of.
 
 No network, no external runtime dependency beyond Pillow (already available)
 and the committed SVG geometry encoded below / written beside the iconset.
@@ -31,8 +32,10 @@ SIZES = [
     ("icon_512x512@2x.png", 1024),
 ]
 
-# Quiet system-blue fill (not neon). Flat geometry, no text.
-BG = (37, 99, 235, 255)  # #2563EB
+# The plate under the glyph is the family's accent fill, the same top-to-bottom
+# gradient the primary buttons of each app of the family have. Flat geometry, no text.
+FILL_TOP = (0xFF, 0xB0, 0x1F, 255)  # #FFB01F
+FILL_BOTTOM = (0xF7, 0x8C, 0x00, 255)  # #F78C00
 FG = (255, 255, 255, 255)
 FG_MUTED = (255, 255, 255, 230)
 
@@ -47,16 +50,37 @@ def squircle_mask(size: int) -> Image.Image:
     return mask
 
 
-def render_icon(size: int) -> Image.Image:
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
+def plate(size: int) -> Image.Image:
+    """The accent's gradient, with a light along the top edge as the family's buttons have."""
+    fill = Image.new("RGBA", (size, size))
+    draw = ImageDraw.Draw(fill)
+    for y in range(size):
+        part = y / max(1, size - 1)
+        draw.line([(0, y), (size, y)], fill=tuple(round(a + (b - a) * part) for a, b in zip(FILL_TOP, FILL_BOTTOM)))
+    # White, strongest at the top edge and gone by a fifth of the way down.
+    glow = Image.new("L", (1, size))
+    for y in range(size):
+        left = max(0.0, 1 - y / (size * 0.2))
+        glow.putpixel((0, y), round(56 * left * left))
+    return Image.composite(Image.new("RGBA", (size, size), (255, 255, 255, 255)), fill, glow.resize((size, size)))
 
-    # Background plate
-    draw.rounded_rectangle(
-        (0, 0, size - 1, size - 1),
-        radius=max(3, int(size * (0.22 if size >= 64 else 0.28))),
-        fill=BG,
-    )
+
+def render_icon(size: int) -> Image.Image:
+    # The system's app icons fill 824 of 1024 from the centre of the canvas;
+    # an icon that fills its canvas looks a quarter larger beside them.
+    side = round(size * 824 / 1024)
+    # Small ones are drawn large and reduced, so that the lines stay even.
+    drawn = draw_body(side * 4 if side < 256 else side)
+    if side < 256:
+        drawn = drawn.resize((side, side), Image.LANCZOS)
+    icon = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    icon.paste(drawn, ((size - side) // 2, (size - side) // 2))
+    return icon
+
+
+def draw_body(size: int) -> Image.Image:
+    img = plate(size)
+    draw = ImageDraw.Draw(img)
 
     # Container (rounded rect) — archive body
     inset = size * 0.22
@@ -102,14 +126,16 @@ def render_icon(size: int) -> Image.Image:
 
 SVG = """<?xml version="1.0" encoding="UTF-8"?>
 <svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
-  <!-- Minimal archive container. No text, no glow, flat geometry. -->
+  <!-- Minimal archive container on the family's accent fill. No text, flat geometry. -->
   <defs>
-    <clipPath id="squircle">
-      <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224"/>
-    </clipPath>
+    <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFB01F"/>
+      <stop offset="1" stop-color="#F78C00"/>
+    </linearGradient>
   </defs>
-  <g clip-path="url(#squircle)">
-    <rect width="1024" height="1024" fill="#2563EB"/>
+  <!-- The body fills 824 of the canvas from the centre, as the system's icons do. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="url(#fill)"/>
+  <g transform="translate(100 100) scale(0.8047)">
     <rect x="225" y="205" width="574" height="635" rx="82" fill="none" stroke="#FFFFFF" stroke-width="36"/>
     <line x1="225" y1="328" x2="799" y2="328" stroke="#FFFFFF" stroke-width="28" stroke-linecap="round" opacity="0.92"/>
     <rect x="492" y="368" width="40" height="390" rx="20" fill="#FFFFFF"/>

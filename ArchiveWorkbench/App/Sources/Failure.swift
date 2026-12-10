@@ -68,7 +68,7 @@ struct Failure: Identifiable, Sendable, Equatable {
             case .unsupportedEncryption:
                 return Failure(title: L("无法读取这个压缩包"), message: L("它使用的加密方式尚不支持。"))
             case let .engineUnavailable(detail):
-                return Failure(title: L("7-Zip 引擎不可用"), message: L("请重新安装 MacUnzip。"), details: [detail])
+                return Failure(title: L("7-Zip 引擎不可用"), message: L("请重新安装 Mac 解霸。"), details: [detail])
             case let .io(detail):
                 return Failure(title: L("磁盘操作失败"), message: L("磁盘可能已满、只读，或目标位置没有写入权限。"), details: [detail])
             case .sourceChanged:

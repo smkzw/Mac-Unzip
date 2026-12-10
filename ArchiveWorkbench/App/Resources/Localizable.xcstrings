@@ -144,6 +144,17 @@
         }
       }
     },
+    "Mac 解霸": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacUnzip"
+          }
+        }
+      }
+    },
     "Windows、macOS 和 Linux 都能直接打开。": {
       "extractionState": "manual",
       "localizations": {
@@ -199,7 +210,7 @@
         }
       }
     },
-    "“全部”让 MacUnzip 接管上面列出的所有格式。": {
+    "“全部”让 Mac 解霸 接管上面列出的所有格式。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -771,7 +782,7 @@
         }
       }
     },
-    "双击压缩包时用 MacUnzip 打开": {
+    "双击压缩包时用 Mac 解霸 打开": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2300,7 +2311,7 @@
         }
       }
     },
-    "请重新安装 MacUnzip。": {
+    "请重新安装 Mac 解霸。": {
       "extractionState": "manual",
       "localizations": {
         "en": {

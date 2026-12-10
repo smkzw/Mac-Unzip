@@ -17,6 +17,7 @@
 		4DEE8A703DE1F512DA9B4FAA /* EntryListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1279BFF65BD3345A09C5F471 /* EntryListView.swift */; };
 		5E1141CD6CFAD0FEBA0D9AF9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1AA5D94FAECADD16ED5225EB /* Assets.xcassets */; };
 		67726637E074FBF136BDE4F3 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C32D75983BEE127ED5558CA2 /* InfoPlist.strings */; };
+		691FA1F7F5FDB750429EE41C /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F530129E5C3E181012AEE11 /* Theme.swift */; };
 		6DBFB95013798CB6DF0FDCF7 /* EntryTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44586FB7B625F4DFD4C5DB20 /* EntryTree.swift */; };
 		6DE3B6B961ECE2905243ACE9 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57B798ADF7CE6D88160ACCB4 /* SettingsView.swift */; };
 		7301EE68742871EC6A36331C /* Failure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81FF7C4B7DA4192CD6F1128B /* Failure.swift */; };
@@ -25,6 +26,7 @@
 		8E1AC97933E2AC078ECF4123 /* MacUnzipApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 779D4CA42417BAC6A0F0B392 /* MacUnzipApp.swift */; };
 		A462C8A7D37C4FBF9639A27A /* Binaries in Resources */ = {isa = PBXBuildFile; fileRef = AE989E5963F7BDCCD0842985 /* Binaries */; };
 		A74C10B9C2F45AA9AD814725 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F50539FE394AB6F920FFA7C /* AppModel.swift */; };
+		AE8BDF6293D9949C715D98D4 /* ThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5132796873681F4299669D15 /* ThemeTests.swift */; };
 		B716E2B7E80F134A8B45401C /* Inspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0049CE1A4DB29FB90480554 /* Inspector.swift */; };
 		BB50A41FB2C5F0E14A988B0C /* ArchiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = 31C2763AC7CCE56B0C05A90B /* ArchiveKit */; };
 		CC80765EE8AF7D46480A9EFF /* AppLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29045CC87841928A10C7A392 /* AppLaunchTests.swift */; };
@@ -83,11 +85,13 @@
 		1279BFF65BD3345A09C5F471 /* EntryListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryListView.swift; sourceTree = "<group>"; };
 		13F62DA48AED772F2B45AD1E /* DocumentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentView.swift; sourceTree = "<group>"; };
 		1AA5D94FAECADD16ED5225EB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		1F530129E5C3E181012AEE11 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		29045CC87841928A10C7A392 /* AppLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunchTests.swift; sourceTree = "<group>"; };
 		37CB0ED8EA0D04367FA2A906 /* DocumentSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentSession.swift; sourceTree = "<group>"; };
 		3F50539FE394AB6F920FFA7C /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		44586FB7B625F4DFD4C5DB20 /* EntryTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryTree.swift; sourceTree = "<group>"; };
 		4F2C225BE653C502B5397F50 /* QLExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = QLExtension.entitlements; sourceTree = "<group>"; };
+		5132796873681F4299669D15 /* ThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeTests.swift; sourceTree = "<group>"; };
 		57B798ADF7CE6D88160ACCB4 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		6943E9B50360A5408E512AE2 /* CreateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateView.swift; sourceTree = "<group>"; };
 		6BF35DBF7BE2B70B2488C947 /* Support.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Support.swift; sourceTree = "<group>"; };
@@ -142,6 +146,7 @@
 				C5C08C80938F829BBF75FD91 /* DocumentSessionTests.swift */,
 				0AADCF5CD9E219D1137079AB /* EntryTreeTests.swift */,
 				DD3A6682FFFA2A8D07FFA1F2 /* FileTypeTests.swift */,
+				5132796873681F4299669D15 /* ThemeTests.swift */,
 			);
 			path = AppTests;
 			sourceTree = "<group>";
@@ -236,6 +241,7 @@
 				779D4CA42417BAC6A0F0B392 /* MacUnzipApp.swift */,
 				57B798ADF7CE6D88160ACCB4 /* SettingsView.swift */,
 				6BF35DBF7BE2B70B2488C947 /* Support.swift */,
+				1F530129E5C3E181012AEE11 /* Theme.swift */,
 				0FCCED959ABB67A5EDF239E8 /* WelcomeView.swift */,
 			);
 			name = Sources;
@@ -399,6 +405,7 @@
 				8E1AC97933E2AC078ECF4123 /* MacUnzipApp.swift in Sources */,
 				6DE3B6B961ECE2905243ACE9 /* SettingsView.swift in Sources */,
 				F840DB4AFB6141348EF53B53 /* Support.swift in Sources */,
+				691FA1F7F5FDB750429EE41C /* Theme.swift in Sources */,
 				EE916DA491BDA8D54186AED3 /* WelcomeView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -411,6 +418,7 @@
 				FC69957FC77E89893EFB88B8 /* DocumentSessionTests.swift in Sources */,
 				E497978362E0D35B27D3F9D0 /* EntryTreeTests.swift in Sources */,
 				D15508126C7D8F7D4DC52CB8 /* FileTypeTests.swift in Sources */,
+				AE8BDF6293D9949C715D98D4 /* ThemeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -528,6 +536,8 @@
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS = NO;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 200;
@@ -578,6 +588,8 @@
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS = NO;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 200;

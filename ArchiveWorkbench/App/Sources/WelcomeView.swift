@@ -20,7 +20,7 @@ struct WelcomeView: View {
         .padding(.horizontal, 32)
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("MacUnzip")
+        .navigationTitle(L("Mac 解霸"))
         .dropDestination(for: URL.self) { items, _ in
             model.receive(items)
             return !items.isEmpty
@@ -37,14 +37,15 @@ struct WelcomeView: View {
 
     private var masthead: some View {
         VStack(spacing: 8) {
-            Image(nsImage: NSApp.applicationIconImage)
+            Image(nsImage: Icons.appIcon)
                 .resizable()
                 .frame(width: 112, height: 112)
+            // In the serif, as the heading of each app of the family is.
             Text(L("打开、浏览、解压、创建"))
-                .font(.title2.weight(.semibold))
+                .font(.system(.title2, design: .serif).weight(.medium))
             Text(L("ZIP、7Z、RAR、TAR、GZ、BZ2、XZ、ZST、DMG、ISO 等数十种格式"))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink3)
         }
     }
 
@@ -52,27 +53,30 @@ struct WelcomeView: View {
         VStack(spacing: 12) {
             Image(systemName: "arrow.down.doc")
                 .font(.system(size: 34, weight: .light))
-                .foregroundStyle(targeted ? Color.accentColor : Color.secondary)
+                .foregroundStyle(targeted ? Theme.accent : Theme.ink4)
             Text(L("将压缩包拖到这里"))
                 .font(.title3.weight(.medium))
             Text(L("拖入文件或文件夹，则用它们创建压缩包"))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink3)
             HStack(spacing: 12) {
                 Button(L("打开压缩包…")) { model.chooseArchives() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                 Button(L("新建压缩包…")) { model.createArchive() }
+                    .buttonStyle(SecondaryButtonStyle())
                 Button(L("批量解压…")) { model.chooseToExtract() }
+                    .buttonStyle(SecondaryButtonStyle())
             }
             .padding(.top, 6)
         }
         .padding(.horizontal, 48)
         .padding(.vertical, 36)
         .frame(maxWidth: 620)
-        .background(targeted ? AnyShapeStyle(Color.accentColor.opacity(0.10)) : AnyShapeStyle(Color.primary.opacity(0.035)), in: .rect(cornerRadius: 24))
+        // A surface, edged with a dashed line for what may be dropped on it.
+        .background(targeted ? AnyShapeStyle(Theme.accentSoft) : AnyShapeStyle(Theme.surface), in: .rect(cornerRadius: Theme.cardRadius + 4))
         .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .strokeBorder(targeted ? Color.accentColor : Color.primary.opacity(0.08), style: StrokeStyle(lineWidth: targeted ? 3 : 1, dash: [8]))
+            RoundedRectangle(cornerRadius: Theme.cardRadius + 4)
+                .strokeBorder(targeted ? Theme.accentLine : Theme.lineStrong, style: StrokeStyle(lineWidth: targeted ? 3 : 1, dash: [8]))
         )
         .dropDestination(for: URL.self) { items, _ in
             model.receive(items)
@@ -116,14 +120,16 @@ struct RecentTile: View {
                     .truncationMode(.middle)
                 Text(url.deletingLastPathComponent().lastPathComponent)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
         .padding(8)
-        .background(Color.primary.opacity(hovering ? 0.08 : 0.04), in: .rect(cornerRadius: 10))
-        .contentShape(.rect(cornerRadius: 10))
+        .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius))
+        // Under the pointer its edge is the stronger one, as a card's is.
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(hovering ? Theme.lineStrong : Theme.line))
+        .contentShape(.rect(cornerRadius: Theme.cardRadius))
         .onTapGesture(perform: open)
         .onHover { hovering = $0 }
         .help(url.path)
@@ -143,28 +149,34 @@ struct PromptView: View {
     @Binding var prompt: Prompt?
 
     var body: some View {
-        switch prompt {
-        case let .failure(failure, recovery):
-            FailureView(failure: failure, recovery: recovery) { prompt = nil }
-        case let .delete(names, confirm):
-            ConfirmDeleteView(names: names) {
-                confirm()
-                prompt = nil
-            } cancel: { prompt = nil }
-        case let .rename(name, apply):
-            RenameView(name: name) { renamed in
-                apply(renamed)
-                prompt = nil
-            } cancel: { prompt = nil }
-        case let .create(model):
-            CreateView(model: model) { prompt = nil }
-        case let .queue(queue):
-            QueueView(queue: queue) { prompt = nil }
-        case let .severalArchives(urls):
-            SeveralArchivesView(urls: urls) { prompt = nil }
-        case nil:
-            EmptyView()
+        Group {
+            switch prompt {
+            case let .failure(failure, recovery):
+                FailureView(failure: failure, recovery: recovery) { prompt = nil }
+            case let .delete(names, confirm):
+                ConfirmDeleteView(names: names) {
+                    confirm()
+                    prompt = nil
+                } cancel: { prompt = nil }
+            case let .rename(name, apply):
+                RenameView(name: name) { renamed in
+                    apply(renamed)
+                    prompt = nil
+                } cancel: { prompt = nil }
+            case let .create(model):
+                CreateView(model: model) { prompt = nil }
+            case let .queue(queue):
+                QueueView(queue: queue) { prompt = nil }
+            case let .severalArchives(urls):
+                SeveralArchivesView(urls: urls) { prompt = nil }
+            case nil:
+                EmptyView()
+            }
         }
+        // The sheet's own background, so that it is the paper like the window,
+        // and its buttons the family's; the main actions say so themselves.
+        .buttonStyle(SecondaryButtonStyle())
+        .paperWindow()
     }
 }
 
@@ -175,7 +187,7 @@ struct FailureView: View {
     let close: () -> Void
 
     private var symbol: (String, Color) {
-        failure.severity == .warning ? ("exclamationmark.triangle.fill", .orange) : ("xmark.octagon.fill", .red)
+        failure.severity == .warning ? ("exclamationmark.triangle.fill", Theme.warn) : ("xmark.octagon.fill", Theme.risk)
     }
 
     var body: some View {
@@ -188,7 +200,7 @@ struct FailureView: View {
                     Text(failure.title)
                         .font(.title3.weight(.semibold))
                     Text(failure.message)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.ink3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -205,7 +217,7 @@ struct FailureView: View {
                     .padding(8)
                 }
                 .frame(maxHeight: 150)
-                .background(.fill.quaternary, in: .rect(cornerRadius: 8))
+                .background(Theme.surface3, in: .rect(cornerRadius: 8))
             }
             HStack {
                 Button(L("好"), action: close)
@@ -213,7 +225,7 @@ struct FailureView: View {
                 if failure.recovery == .overrideLimits, let recovery {
                     Gap()
                     Button(L("仍然解压")) { recovery(.overrideLimits); close() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(PrimaryButtonStyle())
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -236,16 +248,16 @@ struct ConfirmDeleteView: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(names, id: \.self) { Text($0).lineLimit(1) }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.ink3)
             Text(L("压缩包会先被改写一份副本，核对无误后才替换原文件。"))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink3)
             HStack {
                 Button(L("取消"), action: cancel)
                     .keyboardShortcut(.cancelAction)
                 Gap()
                 Button(L("移除"), action: confirm)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -276,7 +288,7 @@ struct RenameView: View {
                     .keyboardShortcut(.cancelAction)
                 Gap()
                 Button(L("好")) { apply(name) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -350,9 +362,9 @@ struct SeveralArchivesView: View {
                 .font(.title3.weight(.semibold))
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(urls.prefix(6), id: \.absoluteString) { Text($0.lastPathComponent).lineLimit(1) }
-                if urls.count > 6 { Text(L("以及另外 %lld 个", urls.count - 6)).foregroundStyle(.secondary) }
+                if urls.count > 6 { Text(L("以及另外 %lld 个", urls.count - 6)).foregroundStyle(Theme.ink3) }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.ink3)
             HStack {
                 Button(L("取消")) { close() }
                     .keyboardShortcut(.cancelAction)
@@ -365,7 +377,7 @@ struct SeveralArchivesView: View {
                     close()
                     urls.forEach { model.open($0) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
             }
         }

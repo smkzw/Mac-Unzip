@@ -218,6 +218,9 @@ struct RootView: View {
                 WelcomeView()
             }
         }
+        // Everything that does not say which ink it is in takes the main one.
+        .foregroundStyle(Theme.ink)
+        .paperWindow(washed: true)
         .sheet(item: $model.prompt) { _ in PromptView(prompt: $model.prompt) }
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
@@ -277,7 +280,7 @@ struct TabChip: View {
                     if session.activity != nil {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: symbol).foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                        Image(systemName: symbol).foregroundStyle(selected ? Theme.accent : Theme.ink3)
                     }
                     Text(session.name)
                         .lineLimit(1)
@@ -287,7 +290,7 @@ struct TabChip: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .foregroundStyle(selected ? Theme.ink : Theme.ink3)
             .help(session.url.path)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .contextMenu {
@@ -307,10 +310,12 @@ struct TabChip: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
+        // The tab that is shown is a white chip on the bar, as a segment is.
         .background(
-            selected ? AnyShapeStyle(Color.primary.opacity(0.10)) : (hovering ? AnyShapeStyle(Color.primary.opacity(0.05)) : AnyShapeStyle(.clear)),
+            selected ? AnyShapeStyle(Theme.surface) : (hovering ? AnyShapeStyle(Theme.surface3) : AnyShapeStyle(.clear)),
             in: .capsule
         )
+        .overlay(Capsule().strokeBorder(selected ? Theme.line : Color.clear))
         .onHover { hovering = $0 }
     }
 }

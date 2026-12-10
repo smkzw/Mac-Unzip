@@ -43,6 +43,7 @@ private struct EntryTableRepresentable: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
+        scroll.drawsBackground = false
         let table = EntryTable()
         table.coordinator = context.coordinator
         table.dataSource = context.coordinator
@@ -76,7 +77,7 @@ private struct EntryTableRepresentable: NSViewRepresentable {
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         table.autosaveName = "mu.entry-list"
         table.autosaveTableColumns = true
-        table.rowHeight = 26
+        table.rowHeight = 28
         table.intercellSpacing = NSSize(width: 8, height: 0)
         table.style = .inset
         table.selectionHighlightStyle = .regular
@@ -177,6 +178,7 @@ private struct EntryTableRepresentable: NSViewRepresentable {
             super.init(frame: frame)
             icon.imageScaling = .scaleProportionallyDown
             label.lineBreakMode = .byTruncatingMiddle
+        label.textColor = Theme.ns("ink")
             icon.translatesAutoresizingMaskIntoConstraints = false
             label.translatesAutoresizingMaskIntoConstraints = false
             addSubview(icon)
@@ -268,7 +270,7 @@ private struct EntryTableRepresentable: NSViewRepresentable {
             if let reused = table.makeView(withIdentifier: identifier, owner: nil) as? NSTextField { return reused }
             let field = NSTextField(labelWithString: "")
             field.identifier = identifier
-            field.textColor = .secondaryLabelColor
+            field.textColor = Theme.ns("ink3")
             field.lineBreakMode = .byTruncatingTail
             return field
         }

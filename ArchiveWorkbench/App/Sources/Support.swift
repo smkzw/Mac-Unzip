@@ -90,13 +90,18 @@ extension String {
 /// a material does not stay behind what it is the background of once an
 /// AppKit view is in the same hierarchy.
 enum BarStyle {
-    static let background = Color.primary.opacity(0.045)
+    static let background = Theme.paper2
 }
 
 /// File icons as the Finder draws them, one per kind of file.
 enum Icons {
     nonisolated(unsafe) private static var storage: [String: NSImage] = [:]
     private static let lock = NSLock()
+
+    /// The app's own icon, read from the bundle. The system answers with the
+    /// icon it saw first for an app's path, which after an update is the old one.
+    @MainActor static let appIcon: NSImage =
+        Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap { NSImage(contentsOf: $0) } ?? NSApp.applicationIconImage
 
     /// `key` is an extension, or "folder" / "alias" / "unsafe".
     static func icon(_ key: String) -> NSImage {

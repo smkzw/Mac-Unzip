@@ -118,13 +118,13 @@ struct PreviewPage: Sendable {
                 : L(" · \(files.count) 个项目", " · \(counted(files.count, "item"))")
             if info.needsPassword { headline += L(" · 已加密", " · encrypted") }
             return PreviewPage(
-                fileName: fileName, headline: headline, lines: lines, footnote: footnote + L("用 Mac解霸 打开可以查看、预览和解压全部内容。", "Open with MacUnzip to browse, preview and extract everything."),
+                fileName: fileName, headline: headline, lines: lines, footnote: footnote + L("用 Mac 解霸 打开可以查看、预览和解压全部内容。", "Open with MacUnzip to browse, preview and extract everything."),
                 hidden: max(0, content.count - shown)
             )
         } catch {
             return PreviewPage(
                 fileName: fileName, headline: L("压缩包", "Archive") + " · " + size(bytes), lines: [],
-                footnote: L("这个格式或这个压缩包需要 Mac解霸 应用来查看。", "This archive needs the MacUnzip app to be viewed."), hidden: 0
+                footnote: L("这个格式或这个压缩包需要 Mac 解霸 应用来查看。", "This archive needs the MacUnzip app to be viewed."), hidden: 0
             )
         }
     }

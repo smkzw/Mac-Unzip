@@ -62,7 +62,7 @@ struct PreviewPane: View {
                                     .textSelection(.enabled)
                                 Text(L("%lld × %lld 像素", Int(pixels.width), Int(pixels.height)))
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Theme.ink3)
                                     .monospacedDigit()
                             }
                         } else {
@@ -82,7 +82,7 @@ struct PreviewPane: View {
                         }
                         Spacer()
                         Text(Format.size(node.size))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.ink3)
                             .monospacedDigit()
                     }
                     .padding(10)
@@ -179,7 +179,7 @@ struct InfoPane: View {
         if ids.isEmpty {
             Text(L("没有选择项目"))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink3)
         } else if ids.count == 1, let node = session.tree?.node(ids.first!) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
@@ -192,7 +192,7 @@ struct InfoPane: View {
                             .textSelection(.enabled)
                         Text(L("所选项目"))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.ink3)
                     }
                 }
                 Detail(label: L("位置"), value: node.path)
@@ -240,12 +240,12 @@ struct InfoPane: View {
                         Text(info.formatName)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(.fill.quaternary, in: .capsule)
+                            .background(Theme.surface3, in: .capsule)
                             .font(.caption.weight(.semibold))
-                        if info.needsPassword { Image(systemName: "lock.fill").foregroundStyle(.secondary) }
-                        if info.isSolid { Text(L("固实")).font(.caption).foregroundStyle(.secondary) }
-                        if info.volumeCount > 1 { Text(L("%lld 个分卷", info.volumeCount)).font(.caption).foregroundStyle(.secondary) }
-                        if session.isNested { Text(L("嵌套")).font(.caption).foregroundStyle(.secondary) }
+                        if info.needsPassword { Image(systemName: "lock.fill").foregroundStyle(Theme.ink3) }
+                        if info.isSolid { Text(L("固实")).font(.caption).foregroundStyle(Theme.ink3) }
+                        if info.volumeCount > 1 { Text(L("%lld 个分卷", info.volumeCount)).font(.caption).foregroundStyle(Theme.ink3) }
+                        if session.isNested { Text(L("嵌套")).font(.caption).foregroundStyle(Theme.ink3) }
                     }
                 }
             }
@@ -259,7 +259,7 @@ struct InfoPane: View {
             if info.symlinkCount > 0 { Detail(label: L("符号链接"), value: String(info.symlinkCount)) }
             if let warning = info.warning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink3)
                     .font(.callout)
             }
             Detail(label: L("位置"), value: info.url.path)
@@ -280,7 +280,7 @@ struct Badge: View {
             .font(.caption)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(.fill.quaternary, in: .capsule)
+            .background(Theme.surface3, in: .capsule)
     }
 }
 
@@ -292,7 +292,7 @@ private struct Detail: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink3)
             Text(value)
                 .font(.callout)
                 .textSelection(.enabled)
@@ -314,7 +314,7 @@ struct GalleryView: View {
             }
             .padding(16)
         }
-        .background(Color(nsColor: .underPageBackgroundColor).opacity(0.35))
+        .background(Theme.paper2.opacity(0.6))
     }
 }
 
@@ -336,7 +336,7 @@ struct GalleryCell: View {
                 } else if locked {
                     Image(systemName: "lock.fill")
                         .font(.title)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.ink3)
                 } else if row.isDirectory {
                     VStack(spacing: 4) {
                         Image(systemName: "folder.fill")
@@ -344,7 +344,7 @@ struct GalleryCell: View {
                             .foregroundStyle(.tint)
                         Text(row.size)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.ink3)
                             .monospacedDigit()
                     }
                 } else {
@@ -354,19 +354,19 @@ struct GalleryCell: View {
             }
             .frame(height: 128)
             .frame(maxWidth: .infinity)
-            .background(.fill.quaternary, in: .rect(cornerRadius: 10))
+            .background(Theme.surface3, in: .rect(cornerRadius: 10))
             .clipShape(.rect(cornerRadius: 10))
             Text(row.name)
                 .font(.caption)
-                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .foregroundStyle(selected ? Theme.ink : Theme.ink3)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity)
         }
         .padding(8)
-        .background(selected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.035), in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Color.accentColor : Color.clear, lineWidth: 2))
-        .contentShape(.rect(cornerRadius: 12))
+        .background(selected ? Theme.accentSoft : Theme.surface, in: .rect(cornerRadius: Theme.cardRadius + 2))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius + 2).strokeBorder(selected ? Theme.accentLine : Theme.line, lineWidth: selected ? 2 : 1))
+        .contentShape(.rect(cornerRadius: Theme.cardRadius + 2))
         .onTapGesture(count: 2) {
             if row.isDirectory {
                 session.enter(row.id)

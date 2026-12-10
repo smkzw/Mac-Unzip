@@ -315,7 +315,7 @@ enum Capture {
         tell("""
         repeat with i from 1 to count of UI elements of toolbar 1 of window 1
             try
-                if (description of UI element i of toolbar 1 of window 1) is "预览" then
+                if (description of UI element i of toolbar 1 of window 1) is "\(english ? "Preview" : "预览")" then
                     perform action "AXPress" of UI element i of toolbar 1 of window 1
                     exit repeat
                 end if

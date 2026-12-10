@@ -12,6 +12,7 @@ struct SettingsView: View {
                 .tabItem { Label(L("高级"), systemImage: "wrench.and.screwdriver") }
         }
         .frame(width: 540, height: 400)
+        .paperWindow()
     }
 }
 
@@ -72,7 +73,7 @@ private struct GeneralSettings: View {
                             Text(url.path)
                                 .lineLimit(1)
                                 .truncationMode(.head)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.ink3)
                                 .frame(maxWidth: 230)
                             Button(L("选择…")) { chooseFolder() }
                         }
@@ -107,7 +108,7 @@ private struct GeneralSettings: View {
                 ForEach(ArchiveFileTypes.contentTypes, id: \.identifier) { type in
                     LabeledContent {
                         if handled[type] == true {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok)
                         } else {
                             Button(L("设为默认")) { setDefault([type]) }
                                 .controlSize(.small)
@@ -117,9 +118,9 @@ private struct GeneralSettings: View {
                     }
                 }
             } header: {
-                Text(L("双击压缩包时用 MacUnzip 打开"))
+                Text(L("双击压缩包时用 Mac 解霸 打开"))
             } footer: {
-                Text(L("“全部”让 MacUnzip 接管上面列出的所有格式。"))
+                Text(L("“全部”让 Mac 解霸 接管上面列出的所有格式。"))
             }
         }
         .formStyle(.grouped)
@@ -166,7 +167,7 @@ private struct AdvancedSettings: View {
             Section {
                 LabeledContent {
                     HStack {
-                        Text(cacheSize).foregroundStyle(.secondary).monospacedDigit()
+                        Text(cacheSize).foregroundStyle(Theme.ink3).monospacedDigit()
                         Button(L("清除…")) { clearCache() }
                     }
                 } label: {

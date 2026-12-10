@@ -107,7 +107,7 @@ final class FileTypeTests: XCTestCase {
     /// Dock on a Chinese Mac, with a Chinese line in the Finder menu on an
     /// English one.
     func testTheAppsNameAndItsFinderServiceAreTranslated() {
-        let expected = [("en", "MacUnzip", "Open with MacUnzip"), ("zh-Hans", "Mac解霸", "用 Mac解霸 打开")]
+        let expected = [("en", "MacUnzip", "Open with MacUnzip"), ("zh-Hans", "Mac 解霸", "用 Mac 解霸 打开")]
         for (language, name, service) in expected {
             guard let path = Bundle.main.path(forResource: "InfoPlist", ofType: "strings", inDirectory: nil, forLocalization: language),
                   let strings = NSDictionary(contentsOfFile: path) as? [String: String] else {

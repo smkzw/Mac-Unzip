@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# publish_release.sh — 发布 MacUnzip / Mac解霸 到 GitHub Pro 仓库
+# publish_release.sh — 发布 Mac 解霸（MacUnzip）到 GitHub Pro 仓库
 # 默认 DRY-RUN：只做校验并打印将执行的命令，不碰网络写操作。
 # 加 --yes 才真正执行 git push + gh release create（外部不可逆动作，需操作者确认）。
 # 与 Scripts/package_release.sh（构建 DMG）配套，构成 构建→发布 闭环。
