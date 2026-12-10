@@ -222,7 +222,8 @@ final class DocumentSession {
         archivePasswordVersion = passwordVersion
         operation = nil
         phase = .ready
-        rebuild()
+        // Waited for: what comes after, the notice that a change is through and the end of the progress, says so once the list shows it.
+        await relist()
     }
 
     // MARK: The list
@@ -235,21 +236,35 @@ final class DocumentSession {
             matches = nil
             return
         }
-        let folder = folder
-        let rule = sort
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let gallery = viewMode == .gallery
+        let listing = Listing(tree: tree, folder: folder, rule: sort, query: searchText.trimmingCharacters(in: .whitespacesAndNewlines), gallery: viewMode == .gallery)
         Task { [weak self] in
-            let (rows, matches) = await Task.detached(priority: .userInitiated) {
-                let ids = query.isEmpty ? tree.children(of: folder) : tree.search(query)
-                return (tree.rows(tree.sorted(gallery ? ids.filter(tree.isGalleryItem) : ids, by: rule)), query.isEmpty ? nil : ids.count)
-            }.value
+            let made = await listing.made()
             guard let self, self.generation == current else { return }
-            self.rows = rows
-            self.rowsVersion += 1
-            self.matches = matches
-            if !self.selection.isEmpty { self.selection = self.selection.filter { id in rows.contains { $0.id == id } } }
+            self.show(made.rows, made.matches)
         }
+    }
+
+    /// `rebuild()`, and waited for.
+    private func relist() async {
+        generation += 1
+        let current = generation
+        guard let tree else {
+            rows = []
+            matches = nil
+            return
+        }
+        let listing = Listing(tree: tree, folder: folder, rule: sort, query: searchText.trimmingCharacters(in: .whitespacesAndNewlines), gallery: viewMode == .gallery)
+        let made = await listing.made()
+        // A newer list was asked for while this one was made: that one is shown.
+        guard generation == current else { return }
+        show(made.rows, made.matches)
+    }
+
+    private func show(_ rows: [Row], _ matches: Int?) {
+        self.rows = rows
+        rowsVersion += 1
+        self.matches = matches
+        if !selection.isEmpty { selection = selection.filter { id in rows.contains { $0.id == id } } }
     }
 
     var isSearching: Bool { matches != nil }
@@ -609,5 +624,22 @@ final class DocumentSession {
         } catch {
             handle(error)
         }
+    }
+}
+
+/// What the list is asked for, once: the folder in the rule's order, or the
+/// matches of a search.
+private struct Listing {
+    let tree: EntryTree
+    let folder: Int?
+    let rule: SortRule
+    let query: String
+    let gallery: Bool
+
+    func made() async -> (rows: [Row], matches: Int?) {
+        await Task.detached(priority: .userInitiated) {
+            let ids = query.isEmpty ? tree.children(of: folder) : tree.search(query)
+            return (rows: tree.rows(tree.sorted(gallery ? ids.filter(tree.isGalleryItem) : ids, by: rule)), matches: query.isEmpty ? nil : ids.count)
+        }.value
     }
 }
