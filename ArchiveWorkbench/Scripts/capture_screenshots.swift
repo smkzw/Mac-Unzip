@@ -1,15 +1,18 @@
 #!/usr/bin/env swift
-// Captures the screenshots the home page shows: the welcome screen, browsing
-// in light and in dark appearance, and the create sheet. Everything in them is
-// fictional and made here. The app opens in the background (it never takes the
-// focus from what you are doing) with its recent archives left out, and only
-// its own windows are captured, by window id — never whatever else is on screen.
-// It starts as on a first launch — its preferences are saved, cleared, and put
-// back afterwards.
+// Captures the screenshots the home page shows: the welcome screen, the
+// settings, browsing in light and in dark appearance, and the create dialog.
+// Everything in them is fictional and made here. The app opens in the
+// background (it never takes the focus from what you are doing) with its
+// recent archives left out, and only its own windows are captured, by window
+// id — never whatever else is on screen. It starts as on a first launch — its
+// preferences are saved, cleared, and put back afterwards.
+//
+// The app is driven through what assistive technology sees of it: a button is
+// found by the sentence it says when asked, or by the symbol it shows.
 //
 // usage: swift Scripts/capture_screenshots.swift [MacUnzip.app] [light|dark|en]
-//        light (default) is the Chinese welcome, create and browsing screens,
-//        dark the dark browsing screen, en the English ones.
+//        light (default) is the Chinese welcome, settings, create and browsing
+//        screens, dark the dark browsing screen, en the English ones.
 // The terminal running it needs Accessibility and Screen Recording permission.
 
 import AppKit
@@ -183,12 +186,99 @@ enum Capture {
         }
     }
 
-    /// A window of the app, and nothing else: the sheet when there is one.
-    static func shoot(_ name: String, sheet: Bool = false) {
+    /// A window of the app, and nothing else.
+    static func shoot(_ name: String, smallest: Bool = false) {
         let sorted = windows().sorted { $0.area < $1.area }
-        guard let target = sheet ? sorted.first : sorted.last else { fail("no window to capture for \(name)") }
+        guard let target = smallest ? sorted.first : sorted.last else { fail("no window to capture for \(name)") }
         sh("/usr/sbin/screencapture", ["-x", "-l", String(target.id), output.appendingPathComponent(name).path])
         print("captured \(name)")
+    }
+
+    /// The dialog that hangs from the window, and nothing of the window around
+    /// it. The capture of a sheet is the capture of its window, so it is cut
+    /// to where the sheet is on it.
+    static func shootSheet(_ name: String) {
+        let sorted = windows().sorted { $0.area < $1.area }
+        guard let target = sorted.last else { fail("no window to capture for \(name)") }
+        let frame = tell("set p to position of sheet 1 of window 1\nset s to size of sheet 1 of window 1\nreturn (item 1 of p as text) & \",\" & (item 2 of p as text) & \",\" & (item 1 of s as text) & \",\" & (item 2 of s as text)")
+        let origin = tell("set p to position of window 1\nreturn (item 1 of p as text) & \",\" & (item 2 of p as text)")
+        let parts = frame.split(separator: ",").compactMap { Double($0) }
+        let corner = origin.split(separator: ",").compactMap { Double($0) }
+        let window = tell("set s to size of window 1\nreturn (item 1 of s as text) & \",\" & (item 2 of s as text)").split(separator: ",").compactMap { Double($0) }
+        guard parts.count == 4, corner.count == 2, window.count == 2 else { fail("no sheet to capture for \(name): \(frame) at \(origin), window \(window)") }
+        let temporary = root.appendingPathComponent("sheet-window.png")
+        sh("/usr/sbin/screencapture", ["-x", "-l", String(target.id), temporary.path])
+        cut(
+            temporary, of: CGSize(width: window[0], height: window[1]),
+            to: NSRect(x: parts[0] - corner[0], y: parts[1] - corner[1], width: parts[2], height: parts[3]),
+            as: output.appendingPathComponent(name)
+        )
+        print("captured \(name)")
+    }
+
+    /// The part of a window's capture at `frame`, in points from the window's
+    /// corner. `of` is the window's size in points, from which the capture's
+    /// scale follows.
+    static func cut(_ image: URL, of window: CGSize, to frame: NSRect, as to: URL) {
+        guard let source = CGImageSourceCreateWithURL(image as CFURL, nil),
+              let whole = CGImageSourceCreateImageAtIndex(source, 0, nil) else { fail("\(image.lastPathComponent) could not be read") }
+        // Around the window the capture has the room of its shade, which is nothing: black.
+        let pixels = (whole.width, whole.height)
+        guard let data = whole.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { fail("\(image.lastPathComponent) could not be read") }
+        let bpp = whole.bitsPerPixel / 8, bpr = whole.bytesPerRow
+        func isNothing(_ x: Int, _ y: Int) -> Bool {
+            let at = y * bpr + x * bpp
+            return (0..<3).allSatisfy { bytes[at + $0] == 0 }
+        }
+        var left = 0
+        while left < pixels.0, isNothing(left, pixels.1 / 2) { left += 1 }
+        var top = 0
+        while top < pixels.1, isNothing(pixels.0 / 2, top) { top += 1 }
+        let scale = Double(pixels.0 - 2 * left) / window.width
+        let cut = CGRect(
+            x: (Double(left) + frame.minX * scale).rounded(.down), y: (Double(top) + frame.minY * scale).rounded(.down),
+            width: (frame.width * scale).rounded(.down), height: (frame.height * scale).rounded(.down)
+        )
+        guard let part = whole.cropping(to: cut) else { fail("\(image.lastPathComponent) could not be cut") }
+        let destination = CGImageDestinationCreateWithURL(to as CFURL, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, part, nil)
+        CGImageDestinationFinalize(destination)
+    }
+
+    // MARK: Assistive technology
+
+    /// Presses the buttons of the window's content that say `mark` when asked, or show it as their symbol.
+    static func press(_ mark: String) {
+        tell("""
+        set els to entire contents of group 1 of window 1
+        repeat with e in els
+            try
+                if (role of e) is "AXButton" then
+                    try
+                        if (value of attribute "AXHelp" of e) as text is "\(mark)" then perform action "AXPress" of e
+                    end try
+                    try
+                        if (value of attribute "AXIdentifier" of e) as text is "\(mark)" then perform action "AXPress" of e
+                    end try
+                end if
+            end try
+        end repeat
+        """)
+    }
+
+    /// Whether a button of the window's content says `mark` when asked.
+    static func hasButton(_ mark: String) -> Bool {
+        !tell("""
+        set els to entire contents of group 1 of window 1
+        repeat with e in els
+            try
+                if (role of e) is "AXButton" then
+                    if (value of attribute "AXHelp" of e) as text is "\(mark)" then return "yes"
+                end if
+            end try
+        end repeat
+        return ""
+        """).isEmpty
     }
 
     // MARK: Pictures
@@ -258,7 +348,7 @@ enum Capture {
             try! FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try! text.write(to: url, atomically: true, encoding: .utf8)
         }
-        landscape("晨雾.png", sky: (0x34406E, 0xF3B26B), glow: 0xFFE3B0, ridges: [0xC9A7C8, 0x8F79AE, 0x5A538C, 0x2B2F55], water: (0xF0B07A, 0x3C4272), seed: 1)
+        landscape("晨雾.png", sky: (0x6E9AAF, 0xE4EEF0), glow: 0xFFFFFF, ridges: [0xBFD5D8, 0x8FB3B8, 0x5E8892, 0x375E6C], water: (0xA9CBD1, 0x2F5A6B), seed: 1)
         landscape("海湾.png", sky: (0x5FBEEB, 0xEAF7FF), glow: 0xFFFFFF, ridges: [0xB9D8CF, 0x86B2A2, 0x4F8A7C, 0x2C5D57], water: (0x7FD0E8, 0x1B6E96), seed: 4)
         landscape("山径.png", sky: (0x4B2A73, 0xFF8A5C), glow: 0xFFD08A, ridges: [0xE09A8A, 0xA9667A, 0x6C3F66, 0x35244B], water: (0xFFA470, 0x4A2C5E), seed: 7)
         landscape("湖心.png", sky: (0x1F6F8B, 0xBFE8D8), glow: 0xF3FFF4, ridges: [0xA8D8C8, 0x6FB3A4, 0x3D857F, 0x1F5A5B], water: (0x9FE0D0, 0x14505A), seed: 2)
@@ -280,11 +370,11 @@ enum Capture {
         write("## 第三周评审\n\n- 配色通过。\n- 山径的远山再淡一些。\n- 预算见数据表。\n", ["文稿", "会议记录.md"])
         write("日期,事项,金额\n03-02,印刷打样,1200\n03-09,字体授权,2400\n03-16,样品制作,860\n", ["数据", "预算.csv"])
         write("月份,下载量\n三月,1240\n四月,1875\n五月,2031\n", ["数据", "统计.csv"])
-        write("主色 #34406E\n点缀 #F3B26B\n底色 #FAF7F2\n", ["设计", "配色.txt"])
+        write("版式 12 栏，栏距 24 pt\n标题 32 pt，正文 14 pt\n图片圆角 12 pt，卡片圆角 16 pt\n", ["设计", "版式.txt"])
         write("""
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
-          <circle cx="100" cy="100" r="84" fill="#34406E"/>
-          <path d="M48 128 L86 76 L112 110 L134 84 L156 128 Z" fill="#F3B26B"/>
+          <circle cx="100" cy="100" r="84" fill="seagreen"/>
+          <path d="M48 128 L86 76 L112 110 L134 84 L156 128 Z" fill="wheat"/>
         </svg>
         """, ["设计", "标志.svg"])
         write("版本 1.0\n- 首次发布。\n", ["发布说明.txt"])
@@ -300,34 +390,44 @@ enum Capture {
         quit()
     }
 
-    static func browsing(dark: Bool) {
-        launch(["-browse.viewMode", "list", "--finder-action", "--finder-open", archive.path], dark: dark)
-        sizeWindow()
-        _ = waitFor("the list of entries", timeout: 30) {
-            tell("""
-            set t to table 1 of scroll area 1 of group 1 of splitter group 1 of group 1 of window 1
-            if (count of rows of t) is 0 then return ""
-            return "rows"
-            """)
-        }
-        pause(0.8)
-        // The pane is opened with the window's own button, as it is by hand.
+    /// The settings window, opened by the window's own command where assistive
+    /// technology finds it. The app is not brought forward by it.
+    static func settings() {
+        launch([])
         tell("""
-        repeat with i from 1 to count of UI elements of toolbar 1 of window 1
+        set theItems to every menu item of menu 1 of menu bar item 2 of menu bar 1
+        repeat with anItem in theItems
             try
-                if (description of UI element i of toolbar 1 of window 1) is "\(english ? "Preview" : "预览")" then
-                    perform action "AXPress" of UI element i of toolbar 1 of window 1
+                if (title of anItem) starts with "\(english ? "Settings" : "设置")" then
+                    perform action "AXPress" of anItem
                     exit repeat
                 end if
             end try
         end repeat
         """)
-        _ = waitFor("the preview pane") {
-            tell("if (count of UI elements of splitter group 1 of group 1 of window 1) < 3 then return \"\"\nreturn \"pane\"")
+        _ = waitFor("the settings window") { tell("if (count of windows) < 2 then return \"\"\nreturn \"settings\"") }
+        pause(2)
+        shoot(english ? "app_settings_en.png" : "app_settings.png", smallest: true)
+        quit()
+    }
+
+    static func browsing(dark: Bool) {
+        launch(["-browse.viewMode", "list", "--finder-action", "--finder-open", archive.path], dark: dark)
+        sizeWindow()
+        _ = waitFor("the list of entries", timeout: 30) {
+            tell("""
+            set t to table 1 of scroll area 2 of group 1 of window 1
+            if (count of rows of t) is 0 then return ""
+            return "rows"
+            """)
         }
         pause(0.8)
+        // The pane is opened with the window's own button, as it is by hand: the one that shows the pane's symbol.
+        press("sidebar.right")
+        _ = waitFor("the preview pane") { hasButton(english ? "Info" : "信息") ? "pane" : "" }
+        pause(0.8)
         let chosen = tell("""
-        set t to table 1 of scroll area 1 of group 1 of splitter group 1 of group 1 of window 1
+        set t to table 1 of scroll area 2 of group 1 of window 1
         repeat with i from 1 to count of rows of t
             set r to row i of t
             try
@@ -351,7 +451,7 @@ enum Capture {
         sizeWindow()
         _ = waitFor("the create sheet") { tell("if not (exists sheet 1 of window 1) then return \"\"\nreturn \"sheet\"") }
         pause(1.5)
-        shoot(english ? "creation_en.png" : "creation.png", sheet: true)
+        shootSheet(english ? "creation_en.png" : "creation.png")
         quit()
     }
 
@@ -365,6 +465,7 @@ enum Capture {
         let mode = arguments.first { ["light", "dark", "en"].contains($0) } ?? "light"
         if mode != "dark" {
             welcome()
+            settings()
             creating()
         }
         browsing(dark: mode == "dark")

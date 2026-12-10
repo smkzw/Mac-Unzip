@@ -17,10 +17,9 @@ struct MacUnzipApp: App {
         Window("MacUnzip", id: "main") {
             RootView()
                 .environment(AppModel.shared)
-                .frame(minWidth: 720, minHeight: 460)
+                .frame(minWidth: 840, minHeight: 480)
         }
         .defaultSize(width: 1120, height: 720)
-        .windowToolbarStyle(.unified)
         .windowBackgroundDragBehavior(.enabled)
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -199,28 +198,58 @@ final class ArchiveServiceProvider: NSObject {
 
 // MARK: - Window
 
-/// The one window: tabs on top, the welcome screen or an archive below.
+/// The one window: the family's bar on top, with the brand, the tabs and what
+/// the window does; the welcome screen or an archive on the paper below it.
+/// There is no toolbar of the system's: everything the window does stands in
+/// the bar, as it does in the family's other apps.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    /// The window's width, and what the brand and the actions take of the bar:
+    /// what is left is the tabs'.
+    @State private var windowWidth: CGFloat = 0
+    @State private var brandWidth: CGFloat = 0
+    @State private var pillWidth: CGFloat = 0
+    @State private var actionsWidth: CGFloat = 0
 
     var body: some View {
         @Bindable var model = model
+        let current = model.current
         VStack(spacing: 0) {
-            if !model.sessions.isEmpty {
-                TabBar()
-                Divider()
+            Bar {
+                Brand()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { brandWidth = $0 }
+                // What is open, as the family's bar names what it shows beside the brand.
+                if let current, let format = current.info?.formatName {
+                    Pill(text: format, accent: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
+                }
+                if !model.sessions.isEmpty {
+                    Tabs(limit: tabsLimit)
+                }
+                Spacer(minLength: 0)
+                Group {
+                    if let current {
+                        DocumentActions(session: current)
+                    } else {
+                        WelcomeActions()
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionsWidth = $0 }
             }
-            if let session = model.current {
-                DocumentView(session: session)
-                    .id(session.id)
+            if let current {
+                DocumentView(session: current)
+                    .id(current.id)
             } else {
                 WelcomeView()
             }
         }
-        // Everything that does not say which ink it is in takes the main one.
+        // Everything that does not say which ink it is in takes the main one,
+        // and a button with no style of its own is the family's other button.
         .foregroundStyle(Theme.ink)
+        .buttonStyle(SecondaryButtonStyle())
         .paperWindow(washed: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .sheet(item: $model.prompt) { _ in PromptView(prompt: $model.prompt) }
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
@@ -235,29 +264,46 @@ struct RootView: View {
             MacUnzipAppDelegate.shared?.windowContentAppeared()
         }
     }
+
+    /// What the bar has for the tabs: the window less its edges, the brand, the
+    /// pill and its gap when there is one, the actions, and the gaps between
+    /// them, and never more than a track of 560.
+    private var tabsLimit: CGFloat {
+        max(0, min(560, windowWidth - 26 - brandWidth - actionsWidth - 48 - 38 - (pillWidth > 0 ? pillWidth + 16 : 0)))
+    }
 }
 
-struct TabBar: View {
+/// The open archives, each in a segment of a track, the one shown lifted out of
+/// it. The track is as wide as its tabs, or as wide as `limit` when they do not
+/// all fit, and then it scrolls.
+struct Tabs: View {
+    let limit: CGFloat
     @Environment(AppModel.self) private var model
+    /// The width the tabs need, as wide as they are.
+    @State private var needed: CGFloat = 0
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     ForEach(model.sessions) { session in
                         TabChip(session: session, selected: session === model.current)
                     }
                 }
+                .padding(3)
+                .background(Theme.paper2, in: .rect(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+                .clipShape(.rect(cornerRadius: 10))
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { needed = $0 }
             }
-            .scrollDisabled(model.sessions.count < 6)
+            .scrollDisabled(needed <= limit)
+            .frame(width: min(limit, needed))
+
             Button { model.showWelcome() } label: { Image(systemName: "house") }
-                .buttonStyle(.borderless)
+                .buttonStyle(IconButtonStyle())
                 .help(L("欢迎屏幕"))
                 .disabled(model.current == nil)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(BarStyle.background)
     }
 }
 
@@ -274,23 +320,24 @@ struct TabChip: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             Button { model.current = session } label: {
                 HStack(spacing: 6) {
                     if session.activity != nil {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: symbol).foregroundStyle(selected ? Theme.accent : Theme.ink3)
+                        Image(systemName: symbol)
+                            .foregroundStyle(selected ? Theme.accent : Theme.ink3)
                     }
                     Text(session.name)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .fontWeight(selected ? .medium : .regular)
+                        .frame(maxWidth: 220)
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(selected ? Theme.ink : Theme.ink3)
+            .foregroundStyle(selected ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
             .help(session.url.path)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .contextMenu {
@@ -300,22 +347,27 @@ struct TabChip: View {
                     for other in model.sessions where other !== session { model.close(other) }
                 }
             }
+            // Found when it is wanted: the pointer is over the tab, or the tab is the one shown.
             Button { model.close(session) } label: {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .frame(width: 16, height: 16)
+                    .contentShape(.rect)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.ink3)
             .opacity(hovering || selected ? 1 : 0)
+            .allowsHitTesting(hovering || selected)
             .help(L("关闭标签页"))
             .accessibilityLabel(L("关闭标签页"))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        // The tab that is shown is a white chip on the bar, as a segment is.
-        .background(
-            selected ? AnyShapeStyle(Theme.surface) : (hovering ? AnyShapeStyle(Theme.surface3) : AnyShapeStyle(.clear)),
-            in: .capsule
-        )
-        .overlay(Capsule().strokeBorder(selected ? Theme.line : Color.clear))
+        .font(Theme.body.weight(.medium))
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+        // The tab that is shown is a segment lifted out of the track, as the chosen one of a control is.
+        .background(selected ? Theme.surface : .clear, in: .rect(cornerRadius: 7))
+        .shadow(color: selected ? Theme.shadow.opacity(0.12) : .clear, radius: 1, y: 1)
         .onHover { hovering = $0 }
     }
 }

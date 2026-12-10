@@ -18,6 +18,145 @@ struct EntryListView: View {
             version: session.rowsVersion, folder: session.folder, sort: session.sort,
             selection: session.selection, isSearching: session.isSearching
         ))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The list's card: the table clipped to the corners of a card and edged with
+/// a line, on the paper, as the family's lists are. AppKit's own, because the
+/// table is AppKit and draws over anything SwiftUI would lay on top of it.
+final class ListCard: NSView {
+    let scroll = NSScrollView()
+    weak var table: NSTableView?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = Theme.cardRadius
+        layer?.masksToBounds = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 1),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -1),
+            scroll.topAnchor.constraint(equalTo: topAnchor, constant: 1),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.ns("line").setStroke()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.cardRadius, yRadius: Theme.cardRadius).stroke()
+    }
+
+    // The colors are named, so they follow the appearance as the table is drawn again.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+        table?.reloadData()
+    }
+}
+
+/// A row the way the family draws the rows of its lists: on the ground of the
+/// list, with a line under each but the last. Under the pointer, and where it
+/// is chosen, the surface; the chosen ones marked by the accent for a bookmark
+/// at their left.
+final class EntryRowView: NSTableRowView {
+    var hovering = false
+    private var tracking: NSTrackingArea?
+
+    override var isEmphasized: Bool {
+        get { true }
+        set {}
+    }
+
+    /// The table does not always ask a row to draw itself again when what is chosen changes: the row does.
+    override var isSelected: Bool {
+        didSet { if oldValue != isSelected { needsDisplay = true } }
+    }
+
+    private var table: NSTableView? { enclosingScrollView?.documentView as? NSTableView }
+
+    private var chosen: Bool { table.map { $0.isRowSelected($0.row(for: self)) } ?? isSelected }
+
+    /// Nothing stands under the last row of a list to be told from it.
+    private var last: Bool { table.map { $0.numberOfRows == $0.row(for: self) + 1 } ?? false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if hovering || chosen {
+            Theme.ns("surface").setFill()
+            bounds.fill()
+        }
+        if chosen {
+            Theme.ns("accent").setFill()
+            NSRect(x: 0, y: 0, width: 3, height: bounds.height).fill()
+        }
+        guard !last else { return }
+        Theme.ns("line").setFill()
+        // Under the row, whichever way round the row's coordinates are.
+        NSRect(x: 0, y: isFlipped ? bounds.maxY - 1 : bounds.minY, width: bounds.width, height: 1).fill()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard tracking == nil else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+        needsDisplay = true
+    }
+}
+
+/// The heading of a column, as the family writes the headings over its lists:
+/// small and in the third ink, on the paper, with a line under the row of
+/// them and the mark of the column the list is sorted by.
+final class ListHeaderCell: NSTableHeaderCell {
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        // The paper the card stands on, so the headings read as written over the list, not on it.
+        Theme.ns("paper").setFill()
+        cellFrame.fill()
+        // The heading's view has its origin at the top: the line under the headings is at its far edge.
+        Theme.ns("line").setFill()
+        NSRect(x: cellFrame.minX, y: cellFrame.maxY - 1, width: cellFrame.width, height: 1).fill()
+
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: Theme.ns("ink3"),
+        ]
+        let title = stringValue
+        let size = (title as NSString).size(withAttributes: attributes)
+        let table = (controlView as? NSTableHeaderView)?.tableView
+        let inset = (table?.intercellSpacing.width ?? 0) / 2
+        let origin = NSPoint(x: cellFrame.minX + inset, y: cellFrame.midY - size.height / 2)
+        (title as NSString).draw(at: origin, withAttributes: attributes)
+
+        guard let table, let descriptor = table.sortDescriptors.first,
+              table.tableColumns.contains(where: { $0.headerCell === self && $0.identifier.rawValue == descriptor.key }) else { return }
+        // A chevron: up for the smaller first, down for the larger.
+        let x = origin.x + size.width + 7
+        // Measured from the top, as the view is.
+        let turn: CGFloat = descriptor.ascending ? 1 : -1
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: x, y: cellFrame.midY + 2 * turn))
+        path.line(to: NSPoint(x: x + 3.5, y: cellFrame.midY - 1.5 * turn))
+        path.line(to: NSPoint(x: x + 7, y: cellFrame.midY + 2 * turn))
+        path.lineWidth = 1.5
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        Theme.ns("accent").setStroke()
+        path.stroke()
     }
 }
 
@@ -38,28 +177,32 @@ private struct EntryTableRepresentable: NSViewRepresentable {
         Coordinator(session: session)
     }
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+    func makeNSView(context: Context) -> ListCard {
+        let card = ListCard()
+        let scroll = card.scroll
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
-        scroll.drawsBackground = false
+        // The card of the list: the second surface under the rows, the paper under their headings.
+        scroll.drawsBackground = true
+        scroll.backgroundColor = Theme.ns("surface2")
         let table = EntryTable()
         table.coordinator = context.coordinator
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
         context.coordinator.table = table
+        card.table = table
         Self.configure(table)
         scroll.documentView = table
         table.autoresizingMask = [.width]
-        return scroll
+        return card
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
+    func updateNSView(_ card: ListCard, context: Context) {
         context.coordinator.apply(state)
     }
 
-    /// Columns, sorting by header click, the Finder's selection look.
+    /// Columns, sorting by header click, the family's rows and headings.
     private static func configure(_ table: EntryTable) {
         let columns: [(String, String, CGFloat, CGFloat)] = [
             (SortRule.Key.name.column, L("名称"), 420, 160),
@@ -68,19 +211,23 @@ private struct EntryTableRepresentable: NSViewRepresentable {
         ]
         for (identifier, title, width, minimum) in columns {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier))
-            column.title = title
+            let heading = ListHeaderCell(textCell: title)
+            heading.alignment = .left
+            column.headerCell = heading
             column.width = width
             column.minWidth = minimum
-            column.headerCell.alignment = .left
             table.addTableColumn(column)
         }
+        table.headerView?.frame.size.height = 30
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         table.autosaveName = "mu.entry-list"
         table.autosaveTableColumns = true
-        table.rowHeight = 28
-        table.intercellSpacing = NSSize(width: 8, height: 0)
-        table.style = .inset
-        table.selectionHighlightStyle = .regular
+        table.rowHeight = 30
+        // Half of the space between two columns is the room a cell keeps from its edge: the row's own 12.
+        table.intercellSpacing = NSSize(width: 24, height: 0)
+        table.style = .fullWidth
+        // The rows draw what is chosen themselves: the accent at their left.
+        table.selectionHighlightStyle = .none
         table.allowsMultipleSelection = true
         table.allowsEmptySelection = true
         table.allowsTypeSelect = true
@@ -178,14 +325,14 @@ private struct EntryTableRepresentable: NSViewRepresentable {
             super.init(frame: frame)
             icon.imageScaling = .scaleProportionallyDown
             label.lineBreakMode = .byTruncatingMiddle
-        label.textColor = Theme.ns("ink")
+            label.textColor = Theme.ns("ink")
             icon.translatesAutoresizingMaskIntoConstraints = false
             label.translatesAutoresizingMaskIntoConstraints = false
             addSubview(icon)
             addSubview(label)
             textField = label
             NSLayoutConstraint.activate([
-                icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+                icon.leadingAnchor.constraint(equalTo: leadingAnchor),
                 icon.centerYAnchor.constraint(equalTo: centerYAnchor),
                 icon.widthAnchor.constraint(equalToConstant: 20),
                 icon.heightAnchor.constraint(equalToConstant: 20),
@@ -200,7 +347,8 @@ private struct EntryTableRepresentable: NSViewRepresentable {
         func show(_ row: Row) {
             icon.image = Icons.icon(row.icon)
             label.objectValue = row.name
-            label.font = row.isDirectory ? .systemFont(ofSize: 13, weight: .semibold) : .systemFont(ofSize: 13)
+            // A row's name is of the family's weight; a folder's is a step heavier.
+            label.font = .systemFont(ofSize: 13, weight: row.isDirectory ? .semibold : .medium)
             toolTip = row.isUnsafe ? L("路径不安全，解压时会跳过") : (row.isSymlink ? L("链接") : row.path)
         }
     }
@@ -234,17 +382,29 @@ private struct EntryTableRepresentable: NSViewRepresentable {
             defer { table.applying = false }
 
             let descriptors = [NSSortDescriptor(key: state.sort.key.column, ascending: state.sort.ascending)]
-            if previous?.sort != state.sort, table.sortDescriptors != descriptors { table.sortDescriptors = descriptors }
+            if previous?.sort != state.sort, table.sortDescriptors != descriptors {
+                table.sortDescriptors = descriptors
+                table.headerView?.needsDisplay = true
+            }
             if previous?.version != state.version {
                 table.reloadData()
                 if previous?.folder != state.folder { table.scrollRowToVisible(0) }
             }
             if previous?.selection != state.selection {
                 table.selectRowIndexes(IndexSet(rows.indices.filter { state.selection.contains(rows[$0].id) }), byExtendingSelection: false)
+                // The rows on screen are not always asked to draw themselves again by the table: they are here.
+                table.enumerateAvailableRowViews { view, _ in view.needsDisplay = true }
             }
         }
 
         func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { EntryRowView() }
+
+        func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
+            // A row view that stood under the pointer may be given to another row: it starts unlit.
+            (rowView as? EntryRowView)?.hovering = false
+        }
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard rows.indices.contains(row), let tableColumn else { return nil }
             let item = rows[row]
@@ -270,6 +430,8 @@ private struct EntryTableRepresentable: NSViewRepresentable {
             if let reused = table.makeView(withIdentifier: identifier, owner: nil) as? NSTextField { return reused }
             let field = NSTextField(labelWithString: "")
             field.identifier = identifier
+            // A size and a date are notes beside the name: smaller, in the third ink, their figures of one width.
+            field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
             field.textColor = Theme.ns("ink3")
             field.lineBreakMode = .byTruncatingTail
             return field

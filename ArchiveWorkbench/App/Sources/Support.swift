@@ -86,13 +86,6 @@ extension String {
     }
 }
 
-/// The tint of a bar across the window (the tabs, the path). A plain color:
-/// a material does not stay behind what it is the background of once an
-/// AppKit view is in the same hierarchy.
-enum BarStyle {
-    static let background = Theme.paper2
-}
-
 /// File icons as the Finder draws them, one per kind of file.
 enum Icons {
     nonisolated(unsafe) private static var storage: [String: NSImage] = [:]
@@ -195,25 +188,6 @@ enum Scratch {
 }
 
 import SwiftUI
-
-/// A label with something on its right: `LabeledContent` that takes plain text.
-struct TitledRow<Content: View>: View {
-    private let title: String
-    private let content: () -> Content
-
-    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title
-        self.content = content
-    }
-
-    var body: some View {
-        LabeledContent {
-            content()
-        } label: {
-            Text(title)
-        }
-    }
-}
 
 /// Room between a dialog's buttons. Not a `Spacer`: in a sheet the system
 /// runs the buttons together and drops spacers between them.

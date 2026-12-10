@@ -3,22 +3,25 @@ import ArchiveKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The window with nothing open: where archives come from.
+/// The window with nothing open: where archives come from. The family's empty
+/// state: the app and its one line in the serif, what was open lately as chips,
+/// and the card to drop on.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @State private var recents: [URL] = RecentArchives.list()
     @State private var targeted = false
 
     var body: some View {
-        VStack(spacing: 28) {
-            Spacer(minLength: 12)
+        VStack(spacing: 0) {
+            Spacer(minLength: 20)
             masthead
-            dropZone
-            if !recents.isEmpty { recentsSection }
-            Spacer(minLength: 8)
+            if !recents.isEmpty { recentsSection.padding(.top, 22) }
+            // One group in the middle of the window: the heading and under it the card.
+            dropZone.padding(.top, recents.isEmpty ? 36 : 40)
+            Spacer(minLength: 20)
         }
-        .padding(.horizontal, 32)
-        .padding(.bottom, 20)
+        .padding(.horizontal, 40)
+        .padding(.bottom, 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(L("Mac 解霸"))
         .dropDestination(for: URL.self) { items, _ in
@@ -26,112 +29,112 @@ struct WelcomeView: View {
             return !items.isEmpty
         }
         .onChange(of: model.sessions.count) { _, _ in recents = RecentArchives.list() }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { model.chooseArchives() } label: { Label(L("打开"), systemImage: "folder") }
-                    .help(L("打开压缩包…"))
-                Button { model.createArchive() } label: { Label(L("新建压缩包"), systemImage: "plus.rectangle.on.folder") }
-            }
-        }
     }
 
+    /// The app and what it does: as large as the family's empty states have
+    /// their picture, and the serif for the line under it.
     private var masthead: some View {
         VStack(spacing: 8) {
             Image(nsImage: Icons.appIcon)
                 .resizable()
-                .frame(width: 112, height: 112)
-            // In the serif, as the heading of each app of the family is.
+                .frame(width: 56, height: 56)
             Text(L("打开、浏览、解压、创建"))
-                .font(.system(.title2, design: .serif).weight(.medium))
+                .font(Theme.display)
             Text(L("ZIP、7Z、RAR、TAR、GZ、BZ2、XZ、ZST、DMG、ISO 等数十种格式"))
-                .font(.callout)
+                .font(Theme.body)
                 .foregroundStyle(Theme.ink3)
         }
+        .padding(.bottom, 6)
     }
 
+    /// The family's place to drop on: a card of the ground of a list, edged
+    /// with a dashed line, which takes the accent while something is held
+    /// over it.
     private var dropZone: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 8) {
             Image(systemName: "arrow.down.doc")
-                .font(.system(size: 34, weight: .light))
+                .font(.system(size: 30, weight: .light))
                 .foregroundStyle(targeted ? Theme.accent : Theme.ink4)
             Text(L("将压缩包拖到这里"))
-                .font(.title3.weight(.medium))
+                .font(.system(size: 20, weight: .semibold, design: .serif))
             Text(L("拖入文件或文件夹，则用它们创建压缩包"))
-                .font(.callout)
+                .font(Theme.body)
                 .foregroundStyle(Theme.ink3)
-            HStack(spacing: 12) {
+            // The one filled button of the screen is here, where the eye lands.
+            HStack(spacing: 8) {
                 Button(L("打开压缩包…")) { model.chooseArchives() }
                     .buttonStyle(PrimaryButtonStyle())
                 Button(L("新建压缩包…")) { model.createArchive() }
-                    .buttonStyle(SecondaryButtonStyle())
-                Button(L("批量解压…")) { model.chooseToExtract() }
-                    .buttonStyle(SecondaryButtonStyle())
             }
-            .padding(.top, 6)
+            .padding(.top, 10)
         }
-        .padding(.horizontal, 48)
+        .padding(.horizontal, 20)
         .padding(.vertical, 36)
-        .frame(maxWidth: 620)
-        // A surface, edged with a dashed line for what may be dropped on it.
-        .background(targeted ? AnyShapeStyle(Theme.accentSoft) : AnyShapeStyle(Theme.surface), in: .rect(cornerRadius: Theme.cardRadius + 4))
+        .frame(maxWidth: 560)
+        .background(targeted ? Theme.accentSoft : Theme.surface2, in: .rect(cornerRadius: 12))
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.cardRadius + 4)
-                .strokeBorder(targeted ? Theme.accentLine : Theme.lineStrong, style: StrokeStyle(lineWidth: targeted ? 3 : 1, dash: [8]))
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(targeted ? Theme.accent : Theme.lineStrong, style: StrokeStyle(lineWidth: targeted ? 2 : 1.5, dash: [7]))
         )
         .dropDestination(for: URL.self) { items, _ in
             model.receive(items)
             return !items.isEmpty
         } isTargeted: { targeted = $0 }
+        .frame(maxWidth: .infinity)
     }
 
     private var recentsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(L("最近打开"))
-                .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 10)], alignment: .leading, spacing: 10) {
-                ForEach(recents, id: \.absoluteString) { url in
-                    RecentTile(url: url, open: { model.open(url) }, remove: { url in
-                        RecentArchives.remove(url)
-                        recents = RecentArchives.list()
-                    })
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 8) {
+                Text(L("最近打开"))
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.ink3)
+                // A line of chips takes as many as fit, each line centred.
+                Flow(spacing: 8, centred: true) {
+                    ForEach(recents, id: \.absoluteString) { url in
+                        RecentChip(url: url, open: { model.open(url) }, remove: { url in
+                            RecentArchives.remove(url)
+                            recents = RecentArchives.list()
+                        })
+                    }
                 }
+                .frame(maxWidth: 720)
             }
-            .padding(.horizontal, 1)
         }
-        .frame(maxWidth: 900)
+        .frame(maxHeight: 150)
     }
 }
 
-struct RecentTile: View {
+/// What the window does with no archive open, at the right of the bar. The
+/// action to open one is the drop card's: there is one filled button on a screen.
+struct WelcomeActions: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button(L("批量解压…")) { model.chooseToExtract() }
+            .help(L("一次解压多个压缩包"))
+    }
+}
+
+/// An archive opened lately: a chip to open it by, with the commands a tab has.
+private struct RecentChip: View {
     let url: URL
     let open: () -> Void
     let remove: (URL) -> Void
-    @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 9) {
-            Image(nsImage: Icons.icon(url.pathExtension.lowercased()))
-                .resizable()
-                .frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 1) {
+        Button(action: open) {
+            HStack(spacing: 5) {
+                Image(nsImage: Icons.icon(url.pathExtension.lowercased()))
+                    .resizable()
+                    .frame(width: 16, height: 16)
                 Text(url.lastPathComponent)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(url.deletingLastPathComponent().lastPathComponent)
-                    .font(.caption)
-                    .foregroundStyle(Theme.ink3)
-                    .lineLimit(1)
             }
-            Spacer(minLength: 0)
+            .contentShape(.capsule)
         }
-        .padding(8)
-        .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius))
-        // Under the pointer its edge is the stronger one, as a card's is.
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(hovering ? Theme.lineStrong : Theme.line))
-        .contentShape(.rect(cornerRadius: Theme.cardRadius))
-        .onTapGesture(perform: open)
-        .onHover { hovering = $0 }
+        .buttonStyle(ChipButtonStyle())
         .help(url.path)
         .contextMenu {
             Button(L("打开")) { open() }
@@ -144,7 +147,9 @@ struct RecentTile: View {
 
 // MARK: - Sheets
 
-/// Whatever the window is asking or telling.
+/// Whatever the window is asking or telling. A dialog is the sheet itself: the
+/// surface, as the family's dialogs are, with its buttons along its bottom. A
+/// form is a screen of the family's: the paper, its parts in cards.
 struct PromptView: View {
     @Binding var prompt: Prompt?
 
@@ -152,31 +157,39 @@ struct PromptView: View {
         Group {
             switch prompt {
             case let .failure(failure, recovery):
-                FailureView(failure: failure, recovery: recovery) { prompt = nil }
+                dialog { FailureView(failure: failure, recovery: recovery) { prompt = nil } }
             case let .delete(names, confirm):
-                ConfirmDeleteView(names: names) {
-                    confirm()
-                    prompt = nil
-                } cancel: { prompt = nil }
+                dialog {
+                    ConfirmDeleteView(names: names) {
+                        confirm()
+                        prompt = nil
+                    } cancel: { prompt = nil }
+                }
             case let .rename(name, apply):
-                RenameView(name: name) { renamed in
-                    apply(renamed)
-                    prompt = nil
-                } cancel: { prompt = nil }
+                dialog {
+                    RenameView(name: name) { renamed in
+                        apply(renamed)
+                        prompt = nil
+                    } cancel: { prompt = nil }
+                }
             case let .create(model):
                 CreateView(model: model) { prompt = nil }
+                    .paperWindow()
             case let .queue(queue):
                 QueueView(queue: queue) { prompt = nil }
+                    .paperWindow()
             case let .severalArchives(urls):
-                SeveralArchivesView(urls: urls) { prompt = nil }
+                dialog { SeveralArchivesView(urls: urls) { prompt = nil } }
             case nil:
                 EmptyView()
             }
         }
-        // The sheet's own background, so that it is the paper like the window,
-        // and its buttons the family's; the main actions say so themselves.
+        // The main actions say so themselves; the others are the family's other button.
         .buttonStyle(SecondaryButtonStyle())
-        .paperWindow()
+    }
+
+    private func dialog<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content().dialogSheet()
     }
 }
 
@@ -191,34 +204,39 @@ struct FailureView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: symbol.0)
-                    .font(.system(size: 30))
-                    .foregroundStyle(symbol.1)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(failure.title)
-                        .font(.title3.weight(.semibold))
-                    Text(failure.message)
-                        .foregroundStyle(Theme.ink3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if !failure.details.isEmpty {
-                ScrollView {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: symbol.0)
+                        .font(.system(size: 22))
+                        .foregroundStyle(symbol.1)
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(failure.details.enumerated()), id: \.offset) { _, line in
-                            Text(line)
-                                .font(.callout.monospaced())
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                        Text(failure.title)
+                            .font(Theme.title)
+                        Text(failure.message)
+                            .foregroundStyle(Theme.ink2)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(8)
                 }
-                .frame(maxHeight: 150)
-                .background(Theme.surface3, in: .rect(cornerRadius: 8))
+                if !failure.details.isEmpty {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(Array(failure.details.enumerated()), id: \.offset) { _, line in
+                                Text(line)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .padding(10)
+                    }
+                    .frame(maxHeight: 150)
+                    .background(Theme.surface2, in: .rect(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+                }
             }
+            .padding(18)
             HStack {
                 Button(L("好"), action: close)
                     .keyboardShortcut(.cancelAction)
@@ -230,8 +248,8 @@ struct FailureView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
+            .dialogFoot()
         }
-        .padding(22)
         .frame(width: 460)
     }
 }
@@ -242,16 +260,18 @@ struct ConfirmDeleteView: View {
     let cancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(L("从压缩包移除 %lld 个项目？", names.count), systemImage: "trash")
-                .font(.title3.weight(.semibold))
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(names, id: \.self) { Text($0).lineLimit(1) }
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                Label(L("从压缩包移除 %lld 个项目？", names.count), systemImage: "trash")
+                    .font(Theme.title)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(names, id: \.self) { Text($0).lineLimit(1) }
+                }
+                .foregroundStyle(Theme.ink2)
+                Text(L("压缩包会先被改写一份副本，核对无误后才替换原文件。"))
+                    .foregroundStyle(Theme.ink3)
             }
-            .foregroundStyle(Theme.ink3)
-            Text(L("压缩包会先被改写一份副本，核对无误后才替换原文件。"))
-                .font(.callout)
-                .foregroundStyle(Theme.ink3)
+            .padding(18)
             HStack {
                 Button(L("取消"), action: cancel)
                     .keyboardShortcut(.cancelAction)
@@ -261,14 +281,15 @@ struct ConfirmDeleteView: View {
                     .keyboardShortcut(.defaultAction)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
+            .dialogFoot()
         }
-        .padding(22)
         .frame(width: 380)
     }
 }
 
 struct RenameView: View {
     @State private var name: String
+    @State private var typing = false
     let apply: (String) -> Void
     let cancel: () -> Void
 
@@ -279,10 +300,15 @@ struct RenameView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L("重新命名"))
-                .font(.title3.weight(.semibold))
-            NameField(text: $name) { apply(name) }
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L("重新命名"))
+                    .font(Theme.title)
+                FieldChrome(focused: typing) {
+                    NameField(text: $name, typing: $typing) { apply(name) }
+                }
+            }
+            .padding(18)
             HStack {
                 Button(L("取消"), action: cancel)
                     .keyboardShortcut(.cancelAction)
@@ -293,16 +319,19 @@ struct RenameView: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
+            .dialogFoot()
         }
-        .padding(22)
         .frame(width: 380)
     }
 }
 
 /// The name field of a rename: on focus it selects the name and leaves the
-/// extension alone, the way the Finder does.
+/// extension alone, the way the Finder does. It is AppKit's, for that; it
+/// reports whether the keyboard is in it, and the chrome around it is drawn
+/// from that.
 struct NameField: NSViewRepresentable {
     @Binding var text: String
+    @Binding var typing: Bool
     let submit: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -312,7 +341,11 @@ struct NameField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let field = NSTextField(string: text)
         field.placeholderString = L("名称")
-        field.bezelStyle = .roundedBezel
+        field.font = .systemFont(ofSize: 13)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.usesSingleLineMode = true
         field.delegate = context.coordinator
         field.lineBreakMode = .byTruncatingMiddle
         DispatchQueue.main.async {
@@ -340,6 +373,14 @@ struct NameField: NSViewRepresentable {
             field.text = editor.stringValue
         }
 
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            field.typing = true
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            field.typing = false
+        }
+
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {
                 field.submit()
@@ -357,14 +398,17 @@ struct SeveralArchivesView: View {
     let close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(L("打开了 %lld 个压缩包", urls.count), systemImage: "doc.on.doc")
-                .font(.title3.weight(.semibold))
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach(urls.prefix(6), id: \.absoluteString) { Text($0.lastPathComponent).lineLimit(1) }
-                if urls.count > 6 { Text(L("以及另外 %lld 个", urls.count - 6)).foregroundStyle(Theme.ink3) }
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                Label(L("打开了 %lld 个压缩包", urls.count), systemImage: "doc.on.doc")
+                    .font(Theme.title)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(urls.prefix(6), id: \.absoluteString) { Text($0.lastPathComponent).lineLimit(1) }
+                    if urls.count > 6 { Text(L("以及另外 %lld 个", urls.count - 6)).foregroundStyle(Theme.ink3) }
+                }
+                .foregroundStyle(Theme.ink2)
             }
-            .foregroundStyle(Theme.ink3)
+            .padding(18)
             HStack {
                 Button(L("取消")) { close() }
                     .keyboardShortcut(.cancelAction)
@@ -380,8 +424,9 @@ struct SeveralArchivesView: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .dialogFoot()
         }
-        .padding(22)
-        .frame(width: 420)
+        .frame(width: 460)
     }
 }

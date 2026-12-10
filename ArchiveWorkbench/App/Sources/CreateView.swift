@@ -3,7 +3,8 @@ import ArchiveKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A new archive: what goes in, on the left; what comes out, on the right.
+/// A new archive, on the paper: what goes in in a card on the left, what comes
+/// out in a card on the right, and the buttons along the bottom.
 struct CreateView: View {
     @Environment(AppModel.self) private var app
     @Bindable var model: CreateModel
@@ -29,18 +30,20 @@ struct CreateView: View {
     // MARK: Done
 
     private func success(_ result: CreationResult) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 58))
+                .font(.system(size: 52))
                 .foregroundStyle(Theme.ok)
             Text(L("已创建"))
-                .font(.title3.weight(.semibold))
+                .font(Theme.title)
+                .padding(.top, 4)
             Text(result.archives.count == 1 ? result.archives[0].lastPathComponent : L("%lld 个分卷", result.archives.count))
-                .font(.callout)
-                .foregroundStyle(Theme.ink3)
+                .foregroundStyle(Theme.ink2)
                 .textSelection(.enabled)
             Text(Format.size(result.bytes))
+                .font(Theme.caption)
                 .foregroundStyle(Theme.ink3)
+                .monospacedDigit()
             HStack {
                 Button(L("完成"), action: close)
                     .keyboardShortcut(.cancelAction)
@@ -51,7 +54,7 @@ struct CreateView: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
             }
-            .padding(.top, 8)
+            .padding(.top, 14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -60,37 +63,47 @@ struct CreateView: View {
 
     private var form: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
                 inputs
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider()
+                    .padding(16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .card()
                 options
+                    .padding(16)
                     .frame(width: 340)
+                    .card()
             }
-            Divider()
+            .padding(14)
             bar
+                .dialogFoot()
         }
     }
 
     private var inputs: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(L("要压缩的项目"))
-                    .font(.headline)
+                    .font(Theme.title)
                 Spacer()
                 if model.inputSize > 0 {
                     Text(L("共 %@", Format.size(model.inputSize)))
+                        .font(Theme.caption)
                         .foregroundStyle(Theme.ink3)
                         .monospacedDigit()
                 }
             }
             if model.inputs.isEmpty {
+                // The family's place to drop on.
                 Text(L("把文件或文件夹拖到这里，或点按“添加…”"))
                     .foregroundStyle(Theme.ink3)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(targeted ? Theme.accentSoft : Theme.surface3, in: .rect(cornerRadius: Theme.cardRadius))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(targeted ? Theme.accentLine : Theme.lineStrong, style: StrokeStyle(lineWidth: targeted ? 2 : 1, dash: [6])))
+                    .background(targeted ? Theme.accentSoft : Theme.surface2, in: .rect(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(targeted ? Theme.accent : Theme.lineStrong, style: StrokeStyle(lineWidth: targeted ? 2 : 1.5, dash: [7]))
+                    )
             } else {
+                // A list of the family's: on the ground of a list, in a card.
                 List {
                     ForEach(model.inputs, id: \.absoluteString) { url in
                         HStack(spacing: 8) {
@@ -100,28 +113,33 @@ struct CreateView: View {
                                 Text(url.lastPathComponent)
                                     .lineLimit(1)
                                 Text(url.deletingLastPathComponent().path)
-                                    .font(.caption)
+                                    .font(Theme.caption)
                                     .foregroundStyle(Theme.ink3)
                                     .lineLimit(1)
                                     .truncationMode(.head)
                             }
                             Spacer()
                             Button { model.remove(url) } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.ink4)
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(Theme.ink4)
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(L("移除"))
                         }
                         .padding(.vertical, 2)
+                        // The system gives a row of a list a ground of its own: the family's is named here.
+                        .listRowBackground(Theme.surface2)
                     }
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
                 .scrollDisabled(model.inputs.count < 8)
+                .background(Theme.surface2, in: .rect(cornerRadius: Theme.cardRadius))
+                .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.line))
             }
             Button(L("添加…")) { chooseInputs() }
-                .padding(.top, 2)
+                .buttonStyle(SecondaryButtonStyle(small: true))
         }
-        .padding(18)
         .dropDestination(for: URL.self) { items, _ in
             model.add(items)
             return true
@@ -137,63 +155,74 @@ struct CreateView: View {
 
     private var options: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 Text(L("压缩包"))
-                    .font(.headline)
-                TextField(L("名称"), text: $model.name)
-                    .textFieldStyle(.roundedBorder)
-                TitledRow(L("位置")) {
+                    .font(Theme.title)
+                FamilyField {
+                    TextField(L("名称"), text: $model.name)
+                }
+                OptionRow(L("位置")) {
                     Button(model.folder.lastPathComponent.isEmpty ? "/" : model.folder.lastPathComponent) { chooseFolder() }
+                        .buttonStyle(SecondaryButtonStyle(small: true))
                         .lineLimit(1)
-                        .frame(maxWidth: 150)
+                        .frame(maxWidth: 190)
                         .help(model.folder.path)
                 }
-                Picker(L("格式"), selection: $model.format) {
-                    ForEach(CreationRequest.Format.allCases) { Text($0.displayName).tag($0) }
+                OptionRow(L("格式")) {
+                    DropDown(selection: $model.format, options: CreationRequest.Format.allCases, title: \.displayName)
                 }
                 Text(note)
-                    .font(.caption)
+                    .font(Theme.caption)
                     .foregroundStyle(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
-                Picker(L("压缩"), selection: level) {
-                    ForEach(Self.levels, id: \.value) { Text($0.name).tag($0.value) }
+                OptionRow(L("压缩")) {
+                    DropDown(selection: level, options: Self.levels.map(\.value)) { value in
+                        Self.levels.first { $0.value == value }?.name ?? ""
+                    }
                 }
                 .disabled(model.format == .tar)
-                Divider()
-                    .padding(.vertical, 2)
+
+                Rule()
                 Toggle(L("用密码保护"), isOn: $model.encrypt)
+                    .toggleStyle(CheckboxStyle())
+                    .foregroundStyle(Theme.ink2)
                     .disabled(!model.format.supportsPassword)
                 if model.encrypt {
-                    VStack(alignment: .leading, spacing: 6) {
-                        SecureField(L("密码"), text: $model.password)
-                            .textFieldStyle(.roundedBorder)
-                        SecureField(L("确认密码"), text: $model.confirmation)
-                            .textFieldStyle(.roundedBorder)
+                    VStack(alignment: .leading, spacing: 8) {
+                        FamilyField {
+                            SecureField(L("密码"), text: $model.password)
+                        }
+                        FamilyField {
+                            SecureField(L("确认密码"), text: $model.confirmation)
+                        }
                         if model.format == .zip {
-                            Picker(L("加密方式"), selection: $model.encryption) {
-                                Text(L("AES-256（推荐）")).tag(CreationRequest.Encryption.aes256)
-                                Text("ZipCrypto（旧软件兼容）").tag(CreationRequest.Encryption.zipCrypto)
+                            OptionRow(L("加密方式")) {
+                                DropDown(selection: $model.encryption, options: [CreationRequest.Encryption.aes256, .zipCrypto]) { way in
+                                    way == .aes256 ? L("AES-256（推荐）") : L("ZipCrypto（旧软件兼容）")
+                                }
                             }
                         } else {
                             Toggle(L("同时加密文件名"), isOn: $model.hideNames)
+                                .toggleStyle(CheckboxStyle())
+                                .foregroundStyle(Theme.ink2)
                         }
                     }
-                    .padding(.leading, 18)
+                    .padding(.leading, 20)
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
                 Toggle(L("分卷"), isOn: $model.split)
+                    .toggleStyle(CheckboxStyle())
+                    .foregroundStyle(Theme.ink2)
                     .disabled(!model.format.supportsVolumes)
                 if model.split {
-                    Picker(L("每卷大小"), selection: $model.volumeSize) {
-                        Text("100 MB").tag(100)
-                        Text("1 GB").tag(1_024)
-                        Text("2 GB").tag(2_048)
-                        Text("4 GB").tag(4_096)
+                    OptionRow(L("每卷大小")) {
+                        DropDown(selection: $model.volumeSize, options: [100, 1_024, 2_048, 4_096]) { size in
+                            size < 1_024 ? "\(size) MB" : "\(size / 1_024) GB"
+                        }
                     }
-                    .padding(.leading, 18)
+                    .padding(.leading, 20)
                 }
             }
-            .padding(18)
             .animation(.snappy(duration: 0.18), value: model.encrypt)
         }
     }
@@ -210,7 +239,7 @@ struct CreateView: View {
         HStack {
             if let failure = model.failure {
                 Label(failure.title, systemImage: "exclamationmark.circle")
-                    .foregroundStyle(Theme.ink3)
+                    .foregroundStyle(Theme.risk)
                     .help(failure.message)
             } else if let problem = model.problem {
                 Text(problem)
@@ -223,7 +252,8 @@ struct CreateView: View {
             Spacer()
             if model.isRunning {
                 if let progress = model.progress {
-                    ProgressView(value: progress).frame(width: 90)
+                    Meter(value: progress)
+                        .frame(width: 90)
                 }
                 Button(L("取消")) { model.cancel() }
             } else {
@@ -235,7 +265,6 @@ struct CreateView: View {
                     .disabled(!model.canCreate)
             }
         }
-        .padding(14)
     }
 
     // MARK: Panels
@@ -264,6 +293,26 @@ struct CreateView: View {
     }
 }
 
+/// A form's line: what is set, and on the right the way to set it.
+private struct OptionRow<Control: View>: View {
+    let label: String
+    @ViewBuilder let control: () -> Control
+
+    init(_ label: String, @ViewBuilder control: @escaping () -> Control) {
+        self.label = label
+        self.control = control
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .foregroundStyle(Theme.ink2)
+            Spacer(minLength: 0)
+            control()
+        }
+    }
+}
+
 /// Several archives, one after another.
 struct QueueView: View {
     @Environment(AppModel.self) private var app
@@ -273,28 +322,32 @@ struct QueueView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 Text(L("正在解压 %lld 个压缩包", queue.jobs.count))
-                    .font(.title3.weight(.semibold))
+                    .font(Theme.title)
                 if let fraction = queue.fraction {
-                    ProgressView(value: fraction)
+                    Meter(value: fraction)
                 }
             }
             .padding(.horizontal, 18)
             .padding(.top, 18)
-            .padding(.bottom, 12)
-            Divider()
+            .padding(.bottom, 14)
+            // The jobs, in a card of the surface.
             List {
                 ForEach(queue.jobs.indices, id: \.self) { index in
                     row(index)
+                        .listRowBackground(Color.clear)
                 }
             }
-            .listStyle(.inset)
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            Divider()
+            .background(Theme.surface)
+            .clipShape(.rect(cornerRadius: Theme.cardRadius))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.line))
+            .padding(.horizontal, 14)
             HStack {
                 Text(L("每个压缩包解压到它所在的文件夹"))
-                    .font(.callout)
+                    .font(Theme.body)
                     .foregroundStyle(Theme.ink3)
                 Spacer()
                 if !queue.canClose {
@@ -306,7 +359,8 @@ struct QueueView: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(!queue.canClose)
             }
-            .padding(14)
+            .padding(.top, 14)
+            .dialogFoot()
         }
         .frame(width: 580, height: 470)
         .interactiveDismissDisabled(!queue.canClose)
@@ -324,7 +378,7 @@ struct QueueView: View {
                     Text(job.url.lastPathComponent)
                         .lineLimit(1)
                     Text(job.url.deletingLastPathComponent().path)
-                        .font(.caption)
+                        .font(Theme.caption)
                         .foregroundStyle(Theme.ink3)
                         .lineLimit(1)
                         .truncationMode(.head)
@@ -332,13 +386,15 @@ struct QueueView: View {
                 Spacer()
                 switch job.state {
                 case let .running(progress):
-                    ProgressView(value: progress)
+                    Meter(value: progress)
                         .frame(width: 110)
                 case let .done(destination):
                     Button(L("显示")) { app.reveal(destination) }
+                        .buttonStyle(SecondaryButtonStyle(small: true))
                 case let .failed(reason):
                     Text(reason)
-                        .foregroundStyle(Theme.ink3)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.risk)
                         .lineLimit(1)
                 case .waiting:
                     EmptyView()
@@ -350,19 +406,23 @@ struct QueueView: View {
                 HStack(spacing: 8) {
                     if attempts > 0 {
                         Text(L("密码不正确"))
+                            .font(Theme.caption)
                             .foregroundStyle(Theme.risk)
                     }
-                    SecureField(L("密码"), text: Binding(get: { passwords[index] ?? "" }, set: { passwords[index] = $0 }))
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 210)
-                        .onSubmit { unlock(index) }
+                    FamilyField {
+                        SecureField(L("密码"), text: Binding(get: { passwords[index] ?? "" }, set: { passwords[index] = $0 }))
+                            .onSubmit { unlock(index) }
+                    }
+                    .frame(width: 210)
                     Button(L("解锁"), action: { unlock(index) })
+                        .buttonStyle(SecondaryButtonStyle(small: true))
                         .disabled((passwords[index] ?? "").isEmpty)
                     Button(L("跳过")) { queue.skip(index) }
+                        .buttonStyle(SecondaryButtonStyle(small: true))
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
     private func symbol(_ state: ExtractionQueue.State) -> String {

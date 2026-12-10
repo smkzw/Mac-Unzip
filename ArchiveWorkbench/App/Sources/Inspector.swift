@@ -6,7 +6,9 @@ import QuickLookThumbnailing
 import QuickLookUI
 import SwiftUI
 
-/// The panel on the right: what the selected item looks like, or what it is.
+/// The panel on the right, a panel of the family's: what the selected item
+/// looks like, or what it is. Its edge and its shade are `pane()`'s, where it
+/// is placed.
 struct InspectorPane: View {
     let session: DocumentSession
     @State private var pane = Pane.preview
@@ -14,18 +16,13 @@ struct InspectorPane: View {
     private enum Pane: Hashable { case preview, info }
 
     var body: some View {
-        @Bindable var session = session
         VStack(spacing: 0) {
-            Picker(L("面板"), selection: $pane) {
-                Text(L("预览")).tag(Pane.preview)
-                Text(L("信息")).tag(Pane.info)
+            Segmented(selection: $pane, choices: [Pane.preview, .info], name: Self.name) { pane in
+                Text(Self.name(pane))
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
             .frame(maxWidth: .infinity)
-            .padding(10)
-            Divider()
+            .padding(8)
+            Rule()
             switch pane {
             case .preview:
                 PreviewPane(session: session)
@@ -33,6 +30,10 @@ struct InspectorPane: View {
                 InfoPane(session: session)
             }
         }
+    }
+
+    private static func name(_ pane: Pane) -> String {
+        pane == .preview ? L("预览") : L("信息")
     }
 }
 
@@ -51,17 +52,17 @@ struct PreviewPane: View {
         Group {
             if let id, let node, !node.isDirectory, !node.isSymlink {
                 VStack(spacing: 0) {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 8) {
                         if let file {
                             preview(file)
                             if let pixels {
                                 Text(node.name)
-                                    .font(.headline)
+                                    .font(Theme.displaySmall)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                     .textSelection(.enabled)
                                 Text(L("%lld × %lld 像素", Int(pixels.width), Int(pixels.height)))
-                                    .font(.caption)
+                                    .font(Theme.caption)
                                     .foregroundStyle(Theme.ink3)
                                     .monospacedDigit()
                             }
@@ -69,10 +70,9 @@ struct PreviewPane: View {
                             StateView(symbol: "eye", title: L("正在准备预览…"))
                         }
                     }
-                    .padding(.top, pixels == nil ? 0 : 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    Divider()
-                    HStack(spacing: 14) {
+                    Rule()
+                    HStack(spacing: 8) {
                         Button(L("快速查看")) {
                             if let file { QuickLookPanel.shared.show([file]) }
                         }
@@ -80,12 +80,14 @@ struct PreviewPane: View {
                         Button(L("打开")) {
                             session.unpack([id], for: .open) { files in files.forEach { _ = NSWorkspace.shared.open($0) } }
                         }
-                        Spacer()
+                        Spacer(minLength: 8)
                         Text(Format.size(node.size))
+                            .font(Theme.caption)
                             .foregroundStyle(Theme.ink3)
                             .monospacedDigit()
                     }
-                    .padding(10)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
                 }
             } else {
                 StateView(symbol: "eye", title: L("选择一个项目来预览"), subtitle: L("按空格键也可以用 Quick Look 预览"))
@@ -108,18 +110,22 @@ struct PreviewPane: View {
     }
 
     /// A picture is given its own shape and starts at the top, named under
-    /// itself; anything else is shown the way Quick Look lays it out in the
-    /// room there is.
+    /// itself, with the room the family's panels keep at their edges; anything
+    /// else is shown the way Quick Look lays it out in the room there is.
     @ViewBuilder
     private func preview(_ file: URL) -> some View {
-        if let aspect {
-            QuickLookPreview(url: file)
-                .aspectRatio(aspect, contentMode: .fit)
-                .id(file)
-        } else {
-            QuickLookPreview(url: file)
-                .id(file)
+        Group {
+            if let aspect {
+                QuickLookPreview(url: file)
+                    .aspectRatio(aspect, contentMode: .fit)
+                    .id(file)
+            } else {
+                QuickLookPreview(url: file)
+                    .id(file)
+            }
         }
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
     }
 
     /// Read from the header of the file: the picture itself is not decoded.
@@ -129,6 +135,201 @@ struct PreviewPane: View {
               let width = properties[kCGImagePropertyPixelWidth] as? Double,
               let height = properties[kCGImagePropertyPixelHeight] as? Double, height > 0 else { return nil }
         return CGSize(width: width, height: height)
+    }
+}
+
+/// What the selection is, and what the archive is: the archive's figures in a
+/// strip along the top, as the family shows figures, and the rest in rows.
+struct InfoPane: View {
+    let session: DocumentSession
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let info = session.info { archive(info) }
+                Rule()
+                selection.padding(16)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .id(session.selection)
+    }
+
+    @ViewBuilder
+    private var selection: some View {
+        let ids = session.selection
+        if ids.isEmpty {
+            Text(L("没有选择项目"))
+                .foregroundStyle(Theme.ink3)
+        } else if ids.count == 1, let node = session.tree?.node(ids.first!) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(nsImage: Icons.icon(node.isDirectory ? "folder" : node.name.pathExtensionLowercased))
+                        .resizable()
+                        .frame(width: 40, height: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(node.name)
+                            .font(Theme.displaySmall)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
+                        Text(L("所选项目"))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink3)
+                    }
+                }
+                Detail(L("位置"), value: node.path, wide: true)
+                if !node.isDirectory {
+                    Detail(L("大小"), value: node.isSymlink ? L("链接") : Format.size(node.size))
+                    if let entry = session.entry(ids.first!), entry.packedSize > 0, !entry.isEncrypted || entry.packedSize != entry.size {
+                        Detail(L("压缩后"), value: Format.size(entry.packedSize))
+                    }
+                    Detail(L("种类"), value: kind(of: node))
+                } else {
+                    Detail(L("内容"), value: L("%lld 个项目", node.children.isEmpty ? 0 : session.tree?.descendants(of: ids.first!).count ?? 0))
+                }
+                Detail(L("修改日期"), value: Format.date(node.modified), last: true)
+                if let entry = session.entry(ids.first!) {
+                    HStack(spacing: 6) {
+                        if entry.isEncrypted { Badge(L("已加密"), tone: .warn) }
+                        if entry.encodingRepaired { Badge(L("文件名编码已修正"), tone: .info) }
+                        if entry.isUnsafe { Badge(L("路径不安全"), tone: .risk) }
+                    }
+                }
+            }
+        } else {
+            Detail(L("所选项目"), value: L("%lld 个", ids.count))
+            Detail(L("大小"), value: Format.size(ids.reduce(0) { $0 + (session.tree?.node($1)?.size ?? 0) }), last: true)
+        }
+    }
+
+    private func kind(of node: EntryTree.Node) -> String {
+        if node.isSymlink { return L("链接") }
+        let ext = node.name.pathExtensionLowercased
+        return UTType(filenameExtension: ext)?.localizedDescription ?? L("项目")
+    }
+
+    private func archive(_ info: ArchiveInfo) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "doc.zipper")
+                    .font(.system(size: 28))
+                    .foregroundStyle(Theme.ink3)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(info.fileName)
+                        .font(Theme.displaySmall)
+                        .lineLimit(2)
+                        .textSelection(.enabled)
+                    HStack(spacing: 6) {
+                        Badge(info.formatName, tone: .accent)
+                        if info.needsPassword { Badge(L("已加密"), tone: .warn) }
+                        if info.isSolid { Badge(L("固实")) }
+                        if info.volumeCount > 1 { Badge(L("%lld 个分卷", info.volumeCount)) }
+                        if session.isNested { Badge(L("嵌套")) }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 14)
+
+            HStack(spacing: 0) {
+                Stat(value: L("%lld", info.fileCount + info.directoryCount), label: L("项目"))
+                Rule(vertical: true)
+                Stat(value: Format.size(info.totalSize), label: L("解压后大小"))
+                Rule(vertical: true)
+                Stat(value: Format.size(info.version.size), label: L("压缩后大小"))
+            }
+            .overlay(alignment: .bottom) { Rule() }
+
+            VStack(alignment: .leading, spacing: 0) {
+                if let ratio = Format.ratio(info.version.size, info.totalSize) {
+                    Detail(L("压缩比"), value: ratio)
+                }
+                Detail(L("项目"), value: L("%lld 个文件，%lld 个文件夹", info.fileCount, info.directoryCount))
+                if info.unsafeCount > 0 { Detail(L("不安全的路径"), value: String(info.unsafeCount)) }
+                if info.symlinkCount > 0 { Detail(L("符号链接"), value: String(info.symlinkCount)) }
+                if let warning = info.warning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.ink3)
+                        .padding(.vertical, 6)
+                        .overlay(alignment: .bottom) { Rule() }
+                }
+                Detail(L("位置"), value: info.url.path, wide: true, last: true)
+            }
+            .padding(16)
+        }
+    }
+}
+
+/// One figure of what is open with its name under it: a cell of the strip
+/// along the top of the panel.
+private struct Stat: View {
+    let value: String
+    let label: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value)
+                .font(.system(size: 17, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(label)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.ink3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+    }
+}
+
+/// A thing named and its value, on one line, a line under each. A long value,
+/// a path, has the line to itself under its name.
+private struct Detail: View {
+    let label: String
+    let value: String
+    var wide = false
+    var last = false
+
+    init(_ label: String, value: String, wide: Bool = false, last: Bool = false) {
+        self.label = label
+        self.value = value
+        self.wide = wide
+        self.last = last
+    }
+
+    var body: some View {
+        Group {
+            if wide {
+                VStack(alignment: .leading, spacing: 2) {
+                    name
+                    figure
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    name
+                    figure
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .overlay(alignment: .bottom) {
+            if !last { Rule() }
+        }
+    }
+
+    private var name: some View {
+        Text(label)
+            .foregroundStyle(Theme.ink3)
+            .frame(width: wide ? nil : 72, alignment: .leading)
+    }
+
+    private var figure: some View {
+        Text(value)
+            .textSelection(.enabled)
+            .monospacedDigit()
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -156,152 +357,7 @@ struct QuickLookPreview: NSViewRepresentable {
     }
 }
 
-/// What the selection is, and what the archive is.
-struct InfoPane: View {
-    let session: DocumentSession
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let info = session.info { archive(info) }
-                Divider()
-                selection
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .id(session.selection)
-    }
-
-    @ViewBuilder
-    private var selection: some View {
-        let ids = session.selection
-        if ids.isEmpty {
-            Text(L("没有选择项目"))
-                .font(.callout)
-                .foregroundStyle(Theme.ink3)
-        } else if ids.count == 1, let node = session.tree?.node(ids.first!) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    Image(nsImage: Icons.icon(node.isDirectory ? "folder" : node.name.pathExtensionLowercased))
-                        .resizable()
-                        .frame(width: 40, height: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(node.name)
-                            .font(.headline)
-                            .textSelection(.enabled)
-                        Text(L("所选项目"))
-                            .font(.caption)
-                            .foregroundStyle(Theme.ink3)
-                    }
-                }
-                Detail(label: L("位置"), value: node.path)
-                if !node.isDirectory {
-                    Detail(label: L("大小"), value: node.isSymlink ? L("链接") : Format.size(node.size))
-                    if let entry = session.entry(ids.first!), entry.packedSize > 0, !entry.isEncrypted || entry.packedSize != entry.size {
-                        Detail(label: L("压缩后"), value: Format.size(entry.packedSize))
-                    }
-                    Detail(label: L("种类"), value: kind(of: node))
-                } else {
-                    Detail(label: L("内容"), value: L("%lld 个项目", node.children.isEmpty ? 0 : session.tree?.descendants(of: ids.first!).count ?? 0))
-                }
-                Detail(label: L("修改日期"), value: Format.date(node.modified))
-                if let entry = session.entry(ids.first!) {
-                    HStack(spacing: 6) {
-                        if entry.isEncrypted { Badge(L("已加密")) }
-                        if entry.encodingRepaired { Badge(L("文件名编码已修正")) }
-                        if entry.isUnsafe { Badge(L("路径不安全")) }
-                    }
-                }
-            }
-        } else {
-            Detail(label: L("所选项目"), value: L("%lld 个", ids.count))
-            Detail(label: L("大小"), value: Format.size(ids.reduce(0) { $0 + (session.tree?.node($1)?.size ?? 0) }))
-        }
-    }
-
-    private func kind(of node: EntryTree.Node) -> String {
-        if node.isSymlink { return L("链接") }
-        let ext = node.name.pathExtensionLowercased
-        return UTType(filenameExtension: ext)?.localizedDescription ?? L("项目")
-    }
-
-    private func archive(_ info: ArchiveInfo) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: "doc.zipper")
-                    .font(.system(size: 30))
-                    .foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(info.fileName)
-                        .font(.headline)
-                        .textSelection(.enabled)
-                    HStack(spacing: 6) {
-                        Text(info.formatName)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Theme.surface3, in: .capsule)
-                            .font(.caption.weight(.semibold))
-                        if info.needsPassword { Image(systemName: "lock.fill").foregroundStyle(Theme.ink3) }
-                        if info.isSolid { Text(L("固实")).font(.caption).foregroundStyle(Theme.ink3) }
-                        if info.volumeCount > 1 { Text(L("%lld 个分卷", info.volumeCount)).font(.caption).foregroundStyle(Theme.ink3) }
-                        if session.isNested { Text(L("嵌套")).font(.caption).foregroundStyle(Theme.ink3) }
-                    }
-                }
-            }
-            Detail(label: L("项目"), value: L("%lld 个文件，%lld 个文件夹", info.fileCount, info.directoryCount))
-            Detail(label: L("解压后大小"), value: Format.size(info.totalSize))
-            Detail(label: L("压缩后大小"), value: Format.size(info.version.size))
-            if let ratio = Format.ratio(info.version.size, info.totalSize) {
-                Detail(label: L("压缩比"), value: ratio)
-            }
-            if info.unsafeCount > 0 { Detail(label: L("不安全的路径"), value: String(info.unsafeCount)) }
-            if info.symlinkCount > 0 { Detail(label: L("符号链接"), value: String(info.symlinkCount)) }
-            if let warning = info.warning {
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.ink3)
-                    .font(.callout)
-            }
-            Detail(label: L("位置"), value: info.url.path)
-        }
-    }
-}
-
-/// A small label, as in "encrypted" or "repaired".
-struct Badge: View {
-    let text: String
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    var body: some View {
-        Text(text)
-            .font(.caption)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Theme.surface3, in: .capsule)
-    }
-}
-
-private struct Detail: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(Theme.ink3)
-            Text(value)
-                .font(.callout)
-                .textSelection(.enabled)
-                .monospacedDigit()
-        }
-    }
-}
-
-/// The folder's pictures and video, as thumbnails.
+/// The folder's pictures and video, as cards on the paper.
 struct GalleryView: View {
     @Bindable var session: DocumentSession
 
@@ -312,9 +368,10 @@ struct GalleryView: View {
                     GalleryCell(session: session, row: row)
                 }
             }
-            .padding(16)
+            // The room under the last row of cards is part of what scrolls: the list of cards runs to the window's edge.
+            .padding(2)
+            .padding(.bottom, 10)
         }
-        .background(Theme.paper2.opacity(0.6))
     }
 }
 
@@ -343,7 +400,7 @@ struct GalleryCell: View {
                             .font(.system(size: 44))
                             .foregroundStyle(.tint)
                         Text(row.size)
-                            .font(.caption)
+                            .font(Theme.caption)
                             .foregroundStyle(Theme.ink3)
                             .monospacedDigit()
                     }
@@ -354,18 +411,19 @@ struct GalleryCell: View {
             }
             .frame(height: 128)
             .frame(maxWidth: .infinity)
-            .background(Theme.surface3, in: .rect(cornerRadius: 10))
+            .background(Theme.surface2, in: .rect(cornerRadius: 10))
             .clipShape(.rect(cornerRadius: 10))
             Text(row.name)
-                .font(.caption)
+                .font(Theme.caption)
                 .foregroundStyle(selected ? Theme.ink : Theme.ink3)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity)
         }
         .padding(8)
+        // A card that is chosen says it the way a chip does: the accent, softly, with its line.
         .background(selected ? Theme.accentSoft : Theme.surface, in: .rect(cornerRadius: Theme.cardRadius + 2))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius + 2).strokeBorder(selected ? Theme.accentLine : Theme.line, lineWidth: selected ? 2 : 1))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius + 2).strokeBorder(selected ? Theme.accentLine : Theme.line, lineWidth: selected ? 1.5 : 1))
         .contentShape(.rect(cornerRadius: Theme.cardRadius + 2))
         .onTapGesture(count: 2) {
             if row.isDirectory {

@@ -87,9 +87,36 @@ python3 Scripts/make_theme.py /path/to/frontend/src/styles.css
 
 The interface names colours by meaning through `Theme`
 ([Theme.swift](../App/Sources/Theme.swift)) and writes no value of its own.
-The buttons of a dialog are `PrimaryButtonStyle` and `SecondaryButtonStyle`,
-and a window is given its paper with `paperWindow()`. The tests hold the
-colours to the family's values ([ThemeTests.swift](../AppTests/ThemeTests.swift)).
+Its parts are the family's too, each with the measures of the reference app's
+stylesheet, and they are the ones in that file:
+
+- The window has the system's title bar and, under it, one bar (`Bar`, 52
+  high, the surface with a line under it): the brand at its left, what the
+  window does at its right. There is no toolbar of the system's.
+- On the paper, white cards edged with a line and no shade under them
+  (`card()`). A list is not one of them: the family's lists are on the second
+  surface. In AppKit (`ListCard`) the list is that surface in a card edged with
+  a line, its headings written over it on the paper, a line under each row but
+  the last. A row under the pointer, and a chosen row, are the surface; the
+  chosen ones carry the accent for a bookmark at their left and nothing more.
+- A panel at the side (`InspectorPane`) is a panel (`pane()`), not a card: the
+  surface, edged with a line, with the family's faint shade under it, from the
+  bar to the bottom of the window, a gap of the paper between it and the list.
+  The list runs to the bottom of the window as well.
+- One way of saying "selected" for each kind of thing. A segment of a control
+  (`Segmented`) is the surface on a track of the second paper; a row carries
+  the accent; a chip or a button that stays on takes the accent on its soft
+  ground.
+- Buttons 30 high with corners of 8 (`PrimaryButtonStyle`,
+  `SecondaryButtonStyle`, `IconButtonStyle`); a field, a drop-down and a tick
+  box of the family's (`FamilyField`, `DropDown`, `CheckboxStyle`) rather than
+  the system's, which are drawn in the system's greys.
+- The heading of a screen or of a panel is in the serif (`Theme.display`), as
+  each app of the family writes its headings.
+
+Where a summary of the design and the stylesheet disagree, the stylesheet is
+followed. The tests hold the colours to the family's values
+([ThemeTests.swift](../AppTests/ThemeTests.swift)).
 
 The icon is drawn by [generate_app_icons.py](../Scripts/generate_app_icons.py)
 on the accent's gradient, its body on 824 of 1024 from the centre as the
@@ -100,8 +127,11 @@ system's own icons have theirs.
 The home page's screenshots are captured from a Debug build of the app with
 fictional files. The script opens the app in the background, saves the app's
 preferences and clears them so the capture starts as on a first launch, and puts
-them back afterwards. The terminal running it needs Accessibility and Screen
-Recording permission.
+them back afterwards. It drives the app through what assistive technology sees
+of it: a button is found by the sentence it says when asked or by the symbol it
+shows, never by its place. The files in the pictures are made up there and say
+nothing that could be read as the app's own colours. The terminal running it
+needs Accessibility and Screen Recording permission.
 
 ```sh
 xcodebuild -project MacUnzip.xcodeproj -scheme MacUnzip -derivedDataPath build/dd build

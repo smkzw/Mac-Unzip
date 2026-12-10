@@ -33,7 +33,7 @@
 
 一次拖入多个压缩包，它们会依次解压，队列随时可以停止。ZIP 和 7z 可以直接修改：添加、重新命名、移除项目。修改先在副本上完成，副本核对无误后才替换原文件。
 
-[欢迎页](ArchiveWorkbench/Assets/screenshots/app_welcome.png) · [深色模式](ArchiveWorkbench/Assets/screenshots/app_media_dark.png) · [创建压缩包](ArchiveWorkbench/Assets/screenshots/creation.png)
+[欢迎页](ArchiveWorkbench/Assets/screenshots/app_welcome.png) · [深色模式](ArchiveWorkbench/Assets/screenshots/app_media_dark.png) · [创建压缩包](ArchiveWorkbench/Assets/screenshots/creation.png) · [设置](ArchiveWorkbench/Assets/screenshots/app_settings.png)
 
 截图中的文件均为虚构示例。
 

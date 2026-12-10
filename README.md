@@ -33,7 +33,7 @@ Drop archives on the window and each opens in its own tab. Browse them as a list
 
 Drop several archives at once and they are extracted in turn; the queue can be stopped at any time. ZIP and 7z archives can be changed in place: add, rename, or remove items. A change is written to a copy first and replaces the original only when that copy is sound.
 
-[Welcome screen](ArchiveWorkbench/Assets/screenshots/app_welcome.png) · [Dark mode](ArchiveWorkbench/Assets/screenshots/app_media_dark.png) · [Create an archive](ArchiveWorkbench/Assets/screenshots/creation.png)
+[Welcome screen](ArchiveWorkbench/Assets/screenshots/app_welcome.png) · [Dark mode](ArchiveWorkbench/Assets/screenshots/app_media_dark.png) · [Create an archive](ArchiveWorkbench/Assets/screenshots/creation.png) · [Settings](ArchiveWorkbench/Assets/screenshots/app_settings.png)
 
 The screenshots show fictional example files.
 

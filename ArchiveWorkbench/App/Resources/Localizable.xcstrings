@@ -221,6 +221,17 @@
         }
       }
     },
+    "一次解压多个压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract several archives at once"
+          }
+        }
+      }
+    },
     "上一个标签页": {
       "extractionState": "manual",
       "localizations": {
@@ -1475,17 +1486,6 @@
         }
       }
     },
-    "新建压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New Archive"
-          }
-        }
-      }
-    },
     "新建压缩包…": {
       "extractionState": "manual",
       "localizations": {
@@ -1926,6 +1926,17 @@
         }
       }
     },
+    "清除": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        }
+      }
+    },
     "清除…": {
       "extractionState": "manual",
       "localizations": {
@@ -2267,13 +2278,13 @@
         }
       }
     },
-    "设为默认应用": {
+    "设置": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Make Default App"
+            "value": "Settings"
           }
         }
       }
@@ -2487,17 +2498,6 @@
         }
       }
     },
-    "通用": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "General"
-          }
-        }
-      }
-    },
     "部分项目未能解压": {
       "extractionState": "manual",
       "localizations": {
@@ -2560,17 +2560,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Password Required"
-          }
-        }
-      }
-    },
-    "面板": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pane"
           }
         }
       }
@@ -2648,17 +2637,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "High"
-          }
-        }
-      }
-    },
-    "高级": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Advanced"
           }
         }
       }
