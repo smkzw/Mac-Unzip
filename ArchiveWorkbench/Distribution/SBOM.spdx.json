@@ -2,10 +2,10 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "MacUnzip 2.0 dependency inventory",
-  "documentNamespace": "https://github.com/smkzw/Mac-Unzip/spdx/inventory/2.0",
+  "name": "MacUnzip 2.0.1 dependency inventory",
+  "documentNamespace": "https://github.com/smkzw/Mac-Unzip/spdx/inventory/2.0.1",
   "creationInfo": {
-    "created": "2026-12-10T00:00:00Z",
+    "created": "2026-12-11T00:00:00Z",
     "creators": [
       "Organization: smkzw",
       "Tool: manual-spdx-2.3"
@@ -26,7 +26,7 @@
       "licenseDeclared": "MIT",
       "copyrightText": "Copyright (c) 2026 smkzw",
       "description": "MacUnzip application source: the app, its Quick Look and Finder extensions, and the ArchiveKit engine.",
-      "versionInfo": "2.0"
+      "versionInfo": "2.0.1"
     },
     {
       "SPDXID": "SPDXRef-Package-libarchive-headers",
@@ -131,7 +131,7 @@
       "relatedSpdxElement": "SPDXRef-Package-7zz-upstream-macos"
     }
   ],
-  "comment": "What goes into a MacUnzip 2.0 release. The app has no Swift package dependencies and bundles one third-party executable. From 2.0 on minizip-ng, the bundled libarchive build with XZ Utils, Zstandard, LZ4 and libb2, MarkdownUI, NetworkImage, swift-cmark and RARLAB rar are no longer part of it; their inventory stays with the 1.3.1 tag.",
+  "comment": "What goes into a MacUnzip 2.0.1 release. The app has no Swift package dependencies and bundles one third-party executable. From 2.0 on minizip-ng, the bundled libarchive build with XZ Utils, Zstandard, LZ4 and libb2, MarkdownUI, NetworkImage, swift-cmark and RARLAB rar are no longer part of it; their inventory stays with the 1.3.1 tag.",
   "hasExtractedLicensingInfos": [
     {
       "licenseId": "LicenseRef-7Zip-26.03-upstream",

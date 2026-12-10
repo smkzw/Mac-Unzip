@@ -51,8 +51,8 @@ targets:
         # The colors are named by meaning in Theme, looked up by name: symbols
         # made from the asset names would clash ("AccentColor" and "accent").
         ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
-        MARKETING_VERSION: "2.0"
-        CURRENT_PROJECT_VERSION: "200"
+        MARKETING_VERSION: "2.0.1"
+        CURRENT_PROJECT_VERSION: "201"
       configs:
         Debug:
           CODE_SIGN_STYLE: Manual
@@ -77,8 +77,8 @@ targets:
         ARCHS: arm64
         VALID_ARCHS: arm64
         SKIP_INSTALL: YES
-        MARKETING_VERSION: "2.0"
-        CURRENT_PROJECT_VERSION: "200"
+        MARKETING_VERSION: "2.0.1"
+        CURRENT_PROJECT_VERSION: "201"
         CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: ""
   MacUnzipFinderExtension:
@@ -96,8 +96,8 @@ targets:
         ARCHS: arm64
         VALID_ARCHS: arm64
         SKIP_INSTALL: YES
-        MARKETING_VERSION: "2.0"
-        CURRENT_PROJECT_VERSION: "200"
+        MARKETING_VERSION: "2.0.1"
+        CURRENT_PROJECT_VERSION: "201"
         CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: ""
   MacUnzipTests:
