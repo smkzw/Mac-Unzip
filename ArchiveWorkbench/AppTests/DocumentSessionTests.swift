@@ -94,6 +94,8 @@ final class DocumentSessionTests: XCTestCase {
     private func names(_ session: DocumentSession) -> [String] { session.rows.map(\.name) }
 
     /// What the app said once it was done: a toast, or a failure it is showing.
+    /// What it should have said is written L("…") here as in the app: the system
+    /// may be in any language, and so are both.
     private var said: String {
         "\(app.toast?.text ?? "no toast") | \(app.prompt.map { String(describing: $0) } ?? "no prompt")"
     }
@@ -272,7 +274,7 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path), ["解压"], "\(app.toast?.text ?? "") · \(String(describing: app.prompt))")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.appendingPathComponent("解压").path).sorted(), ["README.md", "docs"])
         XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("解压/docs/notes.txt")).count, 900)
-        XCTAssertEqual(app.toast?.text.contains("已解压"), true, said)
+        XCTAssertEqual(app.toast?.text, L("已解压 %lld 个项目到“%@”", 3, "out"), said)
     }
 
     func testExtractingASelectionTakesOnlyThat() async throws {
@@ -293,7 +295,7 @@ final class DocumentSessionTests: XCTestCase {
         let session = try await opened(try await fixture("校验"))
         session.verify()
         try await finished(session, "verifying")
-        XCTAssertEqual(app.toast?.text.contains("校验通过"), true, said)
+        XCTAssertEqual(app.toast?.text, L("校验通过，所有项目完好"), said)
     }
 
     // MARK: Password
@@ -355,7 +357,7 @@ final class DocumentSessionTests: XCTestCase {
         session.dismissLock()
         XCTAssertNil(session.lock)
         guard case let .failed(failure) = session.phase else { return XCTFail("\(session.phase)") }
-        XCTAssertEqual(failure.title, "需要密码")
+        XCTAssertEqual(failure.title, L("需要密码"))
     }
 
     // MARK: Changing the archive
@@ -470,7 +472,7 @@ final class DocumentSessionTests: XCTestCase {
         try await settle("closing", until: { queue.canClose })
         XCTAssertEqual(queue.doneCount, 0)
         guard case let .failed(reason) = queue.jobs[0].state else { return XCTFail("\(queue.jobs[0].state)") }
-        XCTAssertEqual(reason, "已跳过")
+        XCTAssertEqual(reason, L("已跳过"))
     }
 
     // MARK: What is said
@@ -503,7 +505,7 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertNotEqual(several.problem, nil)
         several.password = "abc"
         several.confirmation = "abd"
-        XCTAssertEqual(several.problem, "两次输入的密码不一致。")
+        XCTAssertEqual(several.problem, L("两次输入的密码不一致。"))
         several.confirmation = "abc"
         XCTAssertEqual(several.problem, nil)
         several.split = true

@@ -29,7 +29,9 @@ git diff -- MacUnzip.xcodeproj/project.pbxproj
 
 The engine's tests run with SwiftPM and need to be told where `7zz` is; the
 ones that use it skip themselves otherwise. The app's tests run inside the app
-and work on real archives.
+and work on real archives, in whatever language the system is in: what the app
+is expected to say is looked up with the app's own `L(…)`, so they pass on an
+English runner and on a Chinese Mac alike.
 
 ```sh
 cd Packages/ArchiveKit
