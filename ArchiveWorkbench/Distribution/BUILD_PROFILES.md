@@ -140,20 +140,23 @@ dylib of its own, both app extensions are in the sandbox, the bundled `7zz`
 has the pinned digest and runs, and the DMG holds the window, the guide, the
 way in and the app.
 
-The DMG opens on a window that is the guide itself, in Chinese and English,
-in four steps: drag the app into Applications; at the first launch, when macOS
-stops it, click Done; double-click 放行入口, which opens System Settings at
-Privacy & Security, and click Open Anyway; then turn on the extensions.
-[dmg_guide.swift](../Scripts/dmg_guide.swift) holds the wording. It draws the
-picture behind the icons, writes the guide (安装与配置指引.pdf) and the way
-in (放行入口.inetloc), and takes its colours from the app's colour sets, so
-the window and the app are drawn alike. [dmg_settings.py](../Scripts/dmg_settings.py)
-places the icons.
-The layout is written by `dmgbuild`, which the script keeps in
-`build/dmg-venv` at the versions and hashes in
-[requirements-dmg.txt](../Scripts/requirements-dmg.txt); nothing is installed
-outside `build/`. After changing the wording, mount the DMG and look at its
-window in Finder.
+The DMG is the family's installer, the one MedDRA Browser and WHO Drug ship
+with: it opens on a window that is the guide itself, in four steps. Drag the
+app into Applications; at the first launch, when macOS stops it, click 完成,
+not 移到废纸篓; double-click 放行入口, which opens System Settings at Privacy &
+Security, and click 仍要打开; then turn on the extensions. The whole of it,
+with the system's dialogs drawn rather than photographed and the steps once
+more in English, is in 安装与配置指引.pdf beside the app.
+
+[make_dmg.py](../Scripts/make_dmg.py) makes the image from the two pages in
+[Scripts/dmg](../Scripts/dmg): the family's template, with the wording of this
+app. Headless Google Chrome or Microsoft Edge renders them, so the machine
+that packages needs one of the two in Applications. Nothing else is
+installed: the script writes the window's layout itself and reads the image
+back before it returns. The folder that holds the picture is given a place
+outside the window, because a Mac set to show hidden files lists it. After
+changing the wording, open the DMG and read its window in Finder: nothing of
+the picture may sit under an icon or its name.
 
 For a Developer ID release, set `MACUNZIP_SIGNING_IDENTITY` and
 `MACUNZIP_TEAM_ID` and follow the [signing and notarization
@@ -176,10 +179,11 @@ it would do until it is given `--yes`.
 ./Scripts/publish_release.sh --version 2.0 --yes     # pushes and creates the release
 ```
 
-The DMG holds the app, the guide, 放行入口 (left out of a notarized build,
-which has nothing to let through), a folder with the [application
-license](LICENSE.md) and the [third-party notices](THIRD_PARTY_NOTICES.md),
-and a link to Applications.
+The DMG holds the app, the guide and 放行入口 (left out of a notarized build,
+which has nothing to let through), and a link to Applications. The
+[application license](LICENSE.md) and the [third-party
+notices](THIRD_PARTY_NOTICES.md) travel inside the app, in
+`Contents/Resources`, so every copy of it carries them.
 The repository [SPDX inventory](SBOM.spdx.json) lists what goes into a release.
 
 ## GitHub Actions

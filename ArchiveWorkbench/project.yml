@@ -27,6 +27,12 @@ targets:
         buildPhase: resources
         type: folder
         optional: true
+      # The licence and the notices travel inside the app: every copy of it
+      # carries them, however it was installed.
+      - path: Distribution/LICENSE.md
+        buildPhase: resources
+      - path: Distribution/THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     dependencies:
       - package: ArchiveKit
       - target: MacUnzipQLExtension

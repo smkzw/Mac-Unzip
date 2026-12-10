@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Mac 解霸 安装与配置指引</title>
+<!-- Printed to the guide that ships inside the disk image: the family's page, the one MedDRA Browser and WHO Drug ship
+     with, in Chinese with the steps in English under them. System dialogs are drawn here rather than photographed, so
+     the pictures carry no account name, no desktop and stay the same on every Mac. Scripts/make_dmg.py fills in the
+     pictures and the file names, and leaves out what stands between the markers of a build macOS does not stop. -->
+<style>
+@page { size: A4; margin: 15mm 17mm 15mm; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  font: 10.5pt/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  color: #1d1915; -webkit-font-smoothing: antialiased; margin: 0;
+}
+h1 { font-size: 23pt; line-height: 1.25; margin: 0 0 3mm; letter-spacing: 0.3pt; }
+h2 { font-size: 14.5pt; line-height: 1.3; margin: 8mm 0 3mm; padding-left: 10px; border-left: 4px solid #b4530a; break-after: avoid; }
+h3 { font-size: 11pt; margin: 5mm 0 2mm; break-after: avoid; }
+h2.newpage { break-before: page; margin-top: 0; }
+.keep { break-inside: avoid; }  /* a command and the warning that goes with it stay on one page */
+p { margin: 0 0 2.5mm; }
+ol, ul { margin: 0 0 3mm; padding-left: 6mm; }
+li { margin-bottom: 1.4mm; }
+b { font-weight: 600; }
+.lead { color: #797066; margin-bottom: 7mm; padding-bottom: 5mm; border-bottom: 1px solid #e5e0d7; }
+.note, .warn, .tip {
+  border-radius: 8px; padding: 3mm 4mm; margin: 3mm 0; break-inside: avoid;
+}
+.note { background: #fdeecc; border: 1px solid #f2c87a; }
+.warn { background: #fbe7e4; border: 1px solid #ebc6c1; }
+.tip { background: #e3ecf2; border: 1px solid #c9d8e1; }
+.note b, .warn b { color: #b4530a; }
+.warn b { color: #b3261e; }
+code { font: 9.5pt ui-monospace, "SF Mono", Menlo, monospace; background: #f0ece5; border-radius: 4px; padding: 0 4px; }
+pre {
+  font: 9.5pt/1.6 ui-monospace, "SF Mono", Menlo, monospace; background: #f0ece5;
+  border-radius: 8px; padding: 3mm 4mm; margin: 2mm 0 3mm; white-space: pre-wrap; word-break: break-all;
+}
+figure { margin: 4mm 0 5mm; break-inside: avoid; text-align: center; }
+figcaption { font-size: 9pt; color: #797066; margin-top: 1.5mm; }
+figure img { max-width: 100%; }
+.cols { display: flex; gap: 6mm; align-items: flex-start; }
+.cols > * { flex: 1; min-width: 0; }
+
+/* What is said once more in English, under the Chinese. */
+.en { font-size: 9.5pt; line-height: 1.6; color: #47403a; }
+.en li { margin-bottom: 1mm; }
+td .en { display: block; margin-top: 0.8mm; }
+.foot .en { font-size: 9pt; color: #797066; }
+p.en { margin-top: -1mm; }
+
+/* A disk image window, as Finder shows it. */
+.dmg { width: 390px; margin: 0 auto; border: 1px solid #d2cabd; border-radius: 10px; overflow: hidden; background: #fff; }
+.dmg .bar { height: 20px; background: #eae6de; display: flex; align-items: center; gap: 4px; padding-left: 7px; }
+.dmg .bar i { width: 8px; height: 8px; border-radius: 50%; background: #c9c2b7; }
+.dmg .view { position: relative; height: 290px; }
+.dmg .view > img { position: absolute; left: 0; top: 0; width: 390px; height: 290px; }
+.ico { position: absolute; width: 40px; height: 40px; }
+.lab { position: absolute; width: 120px; margin-left: -60px; text-align: center; font-size: 5.6pt; line-height: 1.25; color: #1d1915; white-space: nowrap; }
+.ico img { width: 40px; height: 40px; }
+.folder { position: relative; }
+.folder::before { content: ""; position: absolute; left: 1px; top: 7px; width: 17px; height: 6px; border-radius: 3px 3px 0 0; background: #3aa4ea; }
+.folder::after { content: ""; position: absolute; left: 0; top: 10px; width: 40px; height: 27px; border-radius: 4px; background: linear-gradient(#8ecdf6, #3aa4ea); }
+.doc { position: relative; width: 32px; height: 40px; margin: 0 auto; background: #fff; border: 1px solid #c9c2b7; border-radius: 3px; box-sizing: border-box; }
+.doc::before { content: ""; position: absolute; right: -1px; top: -1px; border: 9px solid transparent; border-top-color: #eae6de; border-right-color: #eae6de; border-radius: 0 2px 0 1px; }
+.doc span { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 6pt; font-weight: 700; letter-spacing: 0.3px; }
+.doc.pdf span { color: #e2554a; }
+.doc.loc span { color: #797066; font-weight: 400; }
+.mark { position: absolute; font-size: 8pt; font-weight: 700; color: #b4530a; white-space: nowrap; }
+
+/* The system's warning and the Security section of System Settings. */
+.shot { display: inline-block; padding: 5mm; border-radius: 10px; border: 1px solid #e5e0d7; background: #f9f7f3; text-align: left; }
+.dialog { width: 250px; border-radius: 12px; background: #2a2a2a; color: #f1f1f1; padding: 14px 16px 16px; box-sizing: border-box; font-size: 9.5pt; line-height: 1.45; }
+.safe { width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(160deg, #e6e6e6, #9c9c9c); position: relative; margin-bottom: 8px; }
+.safe::before { content: ""; position: absolute; left: 9px; top: 9px; width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 50% 45%, #777 0 4px, #444 5px, #aaa 6px, #666 100%); }
+.safe::after { content: "⚠"; position: absolute; right: -8px; bottom: -8px; font-size: 17px; color: #ffd60a; text-shadow: 0 0 2px #000; }
+.dialog .t { font-weight: 700; font-size: 11pt; margin-bottom: 4px; }
+.dialog .btns { display: flex; gap: 10px; margin-top: 10px; }
+.dialog .btns span { flex: 1; text-align: center; background: #4a4a4a; border-radius: 9px; padding: 5px 0; }
+.pane { width: 390px; border-radius: 10px; background: #fff; border: 1px solid #e5e0d7; padding: 10px 12px; box-sizing: border-box; font-size: 9.5pt; }
+.pane h4 { margin: 0 0 4px; font-size: 10.5pt; }
+.pane .row { display: flex; align-items: center; gap: 7px; padding: 4px 0; }
+.pane .dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #a79d90; box-sizing: border-box; flex: none; }
+.pane .dot.on { border: 3px solid #2f7cf6; }
+.pane .small { color: #797066; font-size: 8.5pt; line-height: 1.4; }
+.pane .go { margin-left: auto; background: #f0f0f0; border-radius: 6px; padding: 2px 8px; color: #1d1915; white-space: nowrap; }
+.hint { font-size: 9pt; color: #b4530a; font-weight: 700; margin-top: 2mm; text-align: center; }
+table { border-collapse: collapse; width: 100%; margin: 2mm 0 4mm; font-size: 10pt; break-inside: avoid; }
+thead { display: table-header-group; }
+.crop { height: 101mm; overflow: hidden; position: relative; }
+.patch { position: absolute; left: 50.5%; width: 33.7%; top: 76.3mm; height: 5.4mm; background: #fff; }
+.crop img { display: block; }
+th, td { text-align: left; padding: 1.8mm 3mm; border-bottom: 1px solid #e5e0d7; vertical-align: top; }
+th { background: #f9f7f3; font-weight: 600; white-space: nowrap; }
+td code { white-space: nowrap; }
+.foot { margin-top: 6mm; padding-top: 3mm; border-top: 1px solid #e5e0d7; font-size: 9pt; color: #797066; }
+</style>
+</head>
+<body>
+
+<h1>Mac 解霸 安装与配置指引</h1>
+<p class="lead">适用于搭载 Apple 芯片、运行 macOS 26 及以上版本的 Mac。压缩和解压都在本机完成，运行时不联网。</p>
+<p class="lead en">For a Mac with Apple silicon running macOS 26 or later. Everything is done on this Mac; the app does not use the network.</p>
+
+<h2>一、安装</h2>
+<ol>
+  <li>双击下载的 <code>{{dmg}}</code>，会打开下面的安装窗口。</li>
+  <li>把左边的 <b>Mac 解霸</b>（英文系统上叫 MacUnzip）拖进右边的 <b>Applications</b>（「应用程序」）。</li>
+  <!-- stopped -->
+  <li>到「应用程序」里双击打开。安装完可以推出安装盘，但第一次打开被系统拦下时还要用到它，见第二节。</li>
+  <!-- /stopped -->
+  <!-- signed -->
+  <li>到「应用程序」里双击打开。安装完可以推出安装盘。</li>
+  <!-- /signed -->
+</ol>
+<figure>
+  <div class="dmg">
+    <div class="bar"><i></i><i></i><i></i></div>
+    <div class="view">
+      <img src="{{background}}" alt="">
+      <div class="ico" style="left:50px;top:73px"><img src="{{icon}}" alt=""></div><div class="lab" style="left:70px;top:116px">Mac 解霸</div>
+      <div class="ico folder" style="left:300px;top:73px"></div><div class="lab" style="left:320px;top:116px">Applications</div>
+      <div class="ico" style="left:250px;top:182px"><div class="doc pdf"><span>PDF</span></div></div><div class="lab" style="left:270px;top:224px">安装与配置指引.pdf</div>
+      <!-- stopped -->
+      <div class="ico" style="left:320px;top:182px"><div class="doc loc"><span>INETLOC</span></div></div><div class="lab" style="left:340px;top:224px">放行入口.inetloc</div>
+      <!-- /stopped -->
+    </div>
+  </div>
+  <figcaption>安装窗口（示意）。窗口里的步骤与本文档一致。</figcaption>
+</figure>
+<div class="note"><b>不要直接在安装盘里运行 App。</b> 那样每次都要重新打开 DMG，升级时也不会被替换。请先拖进「应用程序」。<span class="en"><b>Do not run the app from inside the disk image:</b> it would need the image every time, and an update would not replace it. Drag it into Applications first.</span></div>
+<ol class="en">
+  <li>Double-click <code>{{dmg}}</code>: the installer window above opens.</li>
+  <li>Drag <b>Mac 解霸</b> (MacUnzip on an English Mac) into <b>Applications</b>.</li>
+  <li>Open it from Applications. Keep the disk image until the app has opened once; the installer window is needed again if macOS stops it (section 2).</li>
+</ol>
+
+<!-- stopped -->
+<h2 class="newpage">二、第一次打开：系统的安全确认</h2>
+<p>从浏览器下载的 App 都带有“来自互联网”的标记。macOS 只对经过 Apple 开发者签名并公证的软件直接放行；Mac 解霸 没有经过 Apple 开发者签名和公证，所以<b>第一次打开一定会被系统拦下</b>。这不是安装包损坏，按下面三步确认一次即可，之后就可以像平常一样双击打开。</p>
+<p class="en">Everything downloaded with a browser carries a mark, and macOS lets through only what a Developer ID has signed and Apple has notarized. Mac 解霸 has neither, so <b>the first opening is stopped</b>. That is not a damaged download: confirm it once as below, and it opens like any app from then on.</p>
+<div class="warn"><b>双击 DMG 时就被拦下？</b> 有的 Mac 会在打开安装盘之前先检查一遍里面的 App，提示“未打开…dmg / Apple 无法验证…”。点「完成」，不要点「移到废纸篓」，然后任选一种。两种做法都要先按第三节核对过下载文件，做完回到第一节继续安装：
+  <ul>
+    <li>打开「系统设置」→「隐私与安全」，滚到底部的「安全性」。那里出现带这个 DMG 文件名的「仍要打开」时，点它，再按提示点「仍要打开」或「打开」。</li>
+    <li>在「终端」里运行下面一行，去掉 DMG 的“来自互联网”标记，再双击它。路径按实际保存的位置修改。<pre>xattr -dr com.apple.quarantine ~/Downloads/{{dmg}}</pre></li>
+  </ul>
+  <span class="en">Some Macs check the app inside the disk image before opening the image. Click 完成 (Done), not 移到废纸篓 (Move to Trash). Then, after checking the download (section 3), either use 「仍要打开」 (Open Anyway) at the bottom of System Settings → Privacy & Security, or run the line above in Terminal and open the image again.</span>
+</div>
+
+<h3>1. 出现提示时，点「完成」</h3>
+<figure>
+  <div class="shot">
+    <div class="dialog">
+      <div class="safe"></div>
+      <div class="t">未打开“Mac 解霸.app”</div>
+      <div>Apple 无法验证“Mac 解霸.app”是否包含可能危害 Mac 安全或泄漏隐私的恶意软件。</div>
+      <div class="btns"><span><b>完成</b></span><span>移到废纸篓</span></div>
+    </div>
+  </div>
+  <figcaption>第一次打开时的系统提示（示意）</figcaption>
+</figure>
+<p>点 <b>「完成」</b>。<span style="color:#b3261e;font-weight:600">不要点「移到废纸篓」</span>，那会把 App 删掉。</p>
+<p class="en">The dialog names the app (MacUnzip.app on an English Mac). Click <b>完成 (Done)</b>. <span style="color:#b3261e;font-weight:600">Not 移到废纸篓 (Move to Trash)</span>: that deletes the app.</p>
+
+<h3>2. 打开放行入口</h3>
+<p>回到安装盘的窗口，双击 <b>「放行入口」</b>。它会直接打开「系统设置」里处理这件事的位置。如果安装盘已经推出，重新双击 DMG 就能看到它。</p>
+<div class="tip">也可以自己找：打开「系统设置」→「隐私与安全」，向下滚动到最底部的「安全性」。</div>
+<p class="en">Back in the installer window, double-click <b>放行入口</b>: it opens System Settings at the place that lets the app through. If the image has been ejected, open the DMG again. It can also be found by hand: System Settings → Privacy & Security, scrolled to the bottom, under Security.</p>
+
+<h3>3. 点「仍要打开」，再点「打开」</h3>
+<figure>
+  <div class="shot">
+    <div class="pane">
+      <h4>安全性</h4>
+      <div class="row"><span class="dot on"></span>App Store 与已知开发者</div>
+      <div class="row"><span class="dot"></span>App Store</div>
+      <div class="row" style="margin-top:5px">已阻止“Mac 解霸”以保护 Mac<span class="go">仍要打开</span></div>
+      <div class="small">Apple 无法验证“Mac 解霸”是否包含可能危害 Mac 安全或泄漏隐私的恶意软件。</div>
+    </div>
+  </div>
+  <figcaption>「系统设置 → 隐私与安全」底部的「安全性」（示意）</figcaption>
+</figure>
+<p>「安全性」下面会出现一行“已阻止“Mac 解霸”以保护 Mac”，右边有 <b>「仍要打开」</b>。点它，系统会再提示一次“打开…？”，这时点 <b>「仍要打开」</b>（有的版本写作「打开」，可能要求输入登录密码或使用触控 ID）。App 随即打开，以后双击即可，不用再确认。</p>
+<div class="note"><b>看不到「仍要打开」？</b> 这一栏只在刚被拦下之后出现。先回到「应用程序」双击一次 App，出现提示后点「完成」，再看这里。如果「允许以下来源的应用程序」选的是「App Store」，请改成「App Store 与已知开发者」。</div>
+<p class="en">Under Security a line says Mac 解霸 was blocked to protect the Mac, with <b>仍要打开 (Open Anyway)</b> beside it. Click it and confirm; the password or Touch ID may be asked for. The app opens, and opens normally from now on. The line is there only right after the app was stopped: open the app once, click 完成, then look. If only the App Store is allowed under Security, choose App Store and known developers instead.</p>
+
+<div class="keep">
+<h3>换一种办法：不出现任何提示</h3>
+<p>如果不想经过上面的确认，可以在「终端」里运行下面一行，去掉 App 的“来自互联网”标记，系统就不再检查它。它不会改动系统的任何安全设置，只对这一个 App 生效。</p>
+<pre>xattr -dr com.apple.quarantine "/Applications/MacUnzip.app"</pre>
+<div class="warn"><b>先核对，再这样做。</b> 去掉标记等于告诉系统“这个文件我信过”。请只在下载自本项目的 GitHub Releases、并按第三节核对过 SHA-256 之后使用。</div>
+<p class="en">Or, once the download has been checked (section 3), run the line above in Terminal: it removes the mark, and nothing is asked. It changes no security setting of the system and applies to this app only.</p>
+</div>
+<!-- /stopped -->
+
+<!-- signed -->
+<h2 class="newpage">二、第一次打开</h2>
+<p>这个版本经过 Apple 开发者签名并公证，第一次打开没有什么要确认的：到「应用程序」里双击即可。</p>
+<p class="en">This build is signed with a Developer ID and notarized by Apple. There is nothing to confirm: open it from Applications.</p>
+<!-- /signed -->
+
+<h2>三、核对下载的文件</h2>
+<p>Releases 页面上的 <code>{{dmg}}.sha256</code> 是安装盘的 SHA-256。把它和 DMG 放在同一个文件夹，在这个文件夹打开「终端」，运行：</p>
+<pre>shasum -a 256 -c {{dmg}}.sha256</pre>
+<p>输出 <code>{{dmg}}: OK</code> 就说明文件与发布的一致。对不上时不要打开，重新下载。</p>
+<p class="en"><code>{{dmg}}.sha256</code>, on the release page, is the checksum of the disk image. Put it in the same folder as the DMG and run the line above there. <code>{{dmg}}: OK</code> means the file is the one that was published; anything else, download it again.</p>
+
+<h2>四、设置</h2>
+<p>应用打开后，把压缩包拖进它的窗口就能用。Finder 里的右键菜单、空格键预览和双击打开，要先按下面设置一次；其余几项按需要设置。</p>
+<p class="en">Drag an archive onto the app's window and it opens. The Finder menu, Quick Look and opening by double-click are set up once, as below; the rest is optional.</p>
+<ol>
+  <li><b>Finder 的右键菜单和快速预览。</b>这两项功能由系统的两个扩展提供，默认是关着的。应用打开过一次之后，到「系统设置 → 通用 → 登录项与扩展」，往下到「扩展」一栏，找到 Mac 解霸 的「访达」（Finder）和「快速预览」两项，打开它们。打开后右键菜单里有「用 Mac 解霸 打开」「解压到当前文件夹」「用 Mac 解霸 压缩」。</li>
+  <li><b>双击压缩包时用它打开。</b>在应用的「设置 → 通用」里（菜单栏「Mac 解霸 → 设置…」，或按 <code>⌘,</code>），对每种格式点「设为默认」；点「全部」可以让它接管列表里的所有格式。</li>
+  <li><b>解压到哪里、默认的压缩格式。</b>也在「设置 → 通用」里：点按「解压」时是解压到压缩包所在的文件夹、每次询问，还是解压到指定的文件夹；新建压缩包默认用哪种格式。</li>
+  <li><b>缓存。</b>打开过的压缩包会记下内容清单，下次打开时直接显示，压缩包一旦改变就会重新读取。想腾出空间，在「设置 → 关于」的「缓存」里点「清除…」。</li>
+</ol>
+<ol class="en">
+  <li><b>The Finder menu and Quick Look</b> come from two system extensions, off by default. Once the app has been opened, go to System Settings → General → Login Items & Extensions: under Extensions, turn on Mac 解霸 beside Finder and Quick Look. The menu then offers Open with MacUnzip, Extract Here and Compress with MacUnzip.</li>
+  <li><b>Open archives by double-click:</b> in the app's Settings → General (menu Mac 解霸 → Settings, or <code>⌘,</code>), click 设为默认 beside each format, or 全部 for all of them.</li>
+  <li><b>Where files are extracted to, and the default archive format</b> are on the same page.</li>
+  <li><b>The cache</b> of what an archive holds is cleared under Settings → About → Cache (清除…).</li>
+</ol>
+
+<h2>五、常见问题</h2>
+<table>
+  <tr><th style="width:34%">现象</th><th>处理</th></tr>
+  <!-- stopped -->
+  <tr><td>双击安装盘（DMG）时就提示“Apple 无法验证…”</td><td>见第二节开头的说明。<span class="en">See the start of section 2.</span></td></tr>
+  <tr><td>升级到新版本后，又出现“Apple 无法验证”的提示</td><td>每份新下载的 App 都要确认一次。按第二节再做一遍即可。<span class="en">Each newly downloaded copy is confirmed once more: section 2 again.</span></td></tr>
+  <!-- /stopped -->
+  <tr><td>右键菜单里没有「用 Mac 解霸 打开」，按空格键也不预览</td><td>扩展还没有打开。先把应用打开一次，再到「系统设置 → 通用 → 登录项与扩展」里打开它的两个扩展，见第四节。<span class="en">The extensions are off. Open the app once, then turn them on in System Settings → General → Login Items & Extensions (section 4).</span></td></tr>
+  <tr><td>双击某种压缩包，用的还是别的应用</td><td>在「设置 → 通用」里对这种格式点「设为默认」。还不行的话，注销后重新登录再试。<span class="en">Click 设为默认 for that format in Settings → General. If Finder still chooses another app, log out and in again.</span></td></tr>
+  <tr><td>提示“已损坏，无法打开”</td><td>文件不完整，或者拷贝时被改动了。按第三节核对校验和，再从 DMG 重新安装。<span class="en">The file is incomplete or was altered. Check the checksum (section 3) and install again from the DMG.</span></td></tr>
+  <tr><td>打开加密压缩包时要输入密码</td><td>输入压缩包的密码。密码不正确时会提示，可以重新输入。<span class="en">Type the archive's password. A wrong one is reported, and can be retyped.</span></td></tr>
+  <tr><td>解压出来的文件在哪里</td><td>默认解压到压缩包所在的文件夹。可以在「设置 → 通用」里改成每次询问或指定的文件夹。<span class="en">Next to the archive, unless Settings → General says otherwise.</span></td></tr>
+</table>
+
+<h3>升级、卸载与数据位置</h3>
+<p>升级时用新的 App 替换「应用程序」里的旧 App，设置会沿用。卸载时把 App 移到废纸篓；想连同设置和缓存一起清除，再删除 <code>~/Library/Caches/MacUnzip</code> 和 <code>~/Library/Application Support/MacUnzip</code>，并在「终端」里运行 <code>defaults delete com.smkzw.MacUnzip</code>。</p>
+<p class="en">To upgrade, replace the app in Applications; the settings stay. To uninstall, move the app to the Trash. The settings and the cache go with <code>~/Library/Caches/MacUnzip</code>, <code>~/Library/Application Support/MacUnzip</code> and <code>defaults delete com.smkzw.MacUnzip</code>.</p>
+
+<h2>六、隐私与许可</h2>
+<p>应用只在本机运行，没有网络功能，没有遥测，也不需要账号。压缩包的内容只在这台 Mac 上读取和解压。软件采用 MIT 许可；随应用附带的 7-Zip 按 LGPL 等上游条款分发。许可全文和第三方声明都放在应用包里（<code>MacUnzip.app/Contents/Resources</code>）。</p>
+<p class="en">The app runs on this Mac alone: it has no network code, no telemetry and needs no account. Archives are read and extracted here. The app is under the MIT license; the 7-Zip bundled with it keeps its upstream terms (LGPL and others). Both are inside the app, in <code>MacUnzip.app/Contents/Resources</code>.</p>
+
+<p class="foot">项目主页与问题反馈：github.com/smkzw/Mac-Unzip · Home page and issues, in English or Chinese.<br>反馈时请附上系统版本、压缩包的格式和报错文字，不要上传压缩包里涉及隐私的内容。<span class="en">When reporting a problem, add the macOS version, the archive format and the text of the error; do not upload anything private from inside the archive.</span></p>
+
+</body>
+</html>

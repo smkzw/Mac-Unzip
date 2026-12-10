@@ -45,8 +45,6 @@ SKIP_SIGN=false
 NOTARIZE=false
 # Keychain profile the DMG is notarized from; see --notarize below.
 NOTARY_PROFILE="${MACUNZIP_NOTARY_PROFILE:-}"
-# Printed in the guide inside the disk image.
-HOME_PAGE="https://github.com/smkzw/Mac-Unzip"
 
 # -----------------------------------------------------------------------------
 # Argument parsing
@@ -114,9 +112,9 @@ echo "  Version: ${VERSION}"
 
 # Clear what an earlier run of this script left behind. Nothing else under
 # build/ is touched: earlier DMGs, or whatever else is kept there, stay.
-# The dmg-venv is kept as well: it is only downloaded and installed again.
 echo "  Clearing the previous archive and this version's files..."
-rm -rf "${ARCHIVE_PATH}" "${BUILD_DIR}/ArchiveDD" "${BUILD_DIR}/dmg-assets"
+rm -rf "${ARCHIVE_PATH}" "${BUILD_DIR}/ArchiveDD" "${BUILD_DIR}/${APP_NAME}-${VERSION}.folder"
+rm -f "${BUILD_DIR}/${APP_NAME}-${VERSION}.unpacked.dmg"
 rm -f "${OUTPUT_DMG}" "${OUTPUT_DMG}.sha256"
 mkdir -p "${BUILD_DIR}"
 
@@ -319,49 +317,25 @@ echo "  Extensions: OK (sandboxed)"
 echo ""
 echo "=== Step 4: Creating DMG ==="
 
-DMG_ASSETS="${BUILD_DIR}/dmg-assets"
-rm -rf "${DMG_ASSETS}"
-mkdir -p "${DMG_ASSETS}/legal"
+# The window is the family's installer, the one MedDRA Browser and WHO Drug
+# open with: the two pages in Scripts/dmg/, rendered by headless Chrome or
+# Edge, and the window's layout. make_dmg.py needs nothing that macOS does
+# not bring, and reads the image back before it returns. A notarized build
+# opens without a word from the system, so its guide leaves out the way past
+# Gatekeeper.
+DMG_FLAGS=(--app "${APP_PATH}" --target "${OUTPUT_DMG}" --version "${VERSION}")
+if [[ "${NOTARIZE}" == "true" ]]; then DMG_FLAGS+=(--notarized); fi
+python3 "${PROJECT_DIR}/Scripts/make_dmg.py" "${DMG_FLAGS[@]}"
 
-# What the window shows: the guide's picture and its text, and the volume icon.
-# A notarized build opens without a word from the system, so its guide leaves
-# out the way past Gatekeeper.
-GUIDE_FLAGS=(--version "${VERSION}" --url "${HOME_PAGE}")
-if [[ "${NOTARIZE}" == "true" ]]; then GUIDE_FLAGS+=(--notarized); fi
-swift "${PROJECT_DIR}/Scripts/dmg_guide.swift" "${DMG_ASSETS}" "${GUIDE_FLAGS[@]}"
-# iconutil reads a folder named *.iconset; the app's is an asset catalog.
-ICONSET="${DMG_ASSETS}/VolumeIcon.iconset"
-mkdir -p "${ICONSET}"
-cp "${PROJECT_DIR}/App/Resources/Assets.xcassets/AppIcon.appiconset/"icon_*.png "${ICONSET}/"
-iconutil -c icns "${ICONSET}" -o "${DMG_ASSETS}/VolumeIcon.icns"
-rm -rf "${ICONSET}"
-cp "${PROJECT_DIR}/Distribution/LICENSE.md" "${PROJECT_DIR}/Distribution/THIRD_PARTY_NOTICES.md" "${DMG_ASSETS}/legal/"
-
-# The window's layout is written by dmgbuild, kept in a virtual environment
-# under build/ with the versions and hashes in Scripts/requirements-dmg.txt.
-DMGBUILD="${BUILD_DIR}/dmg-venv/bin/dmgbuild"
-if [[ ! -x "${DMGBUILD}" ]]; then
-  echo "  Installing dmgbuild into ${BUILD_DIR}/dmg-venv..."
-  python3 -m venv "${BUILD_DIR}/dmg-venv"
-  "${BUILD_DIR}/dmg-venv/bin/pip" install --quiet --disable-pip-version-check \
-    --require-hashes -r "${PROJECT_DIR}/Scripts/requirements-dmg.txt"
-fi
-
-"${DMGBUILD}" \
-  -s "${PROJECT_DIR}/Scripts/dmg_settings.py" \
-  -D "app=${APP_PATH}" \
-  -D "assets=${DMG_ASSETS}" \
-  "${APP_NAME} ${VERSION}" "${OUTPUT_DMG}"
-rm -rf "${DMG_ASSETS}"
-
-# The image has to open on the window that was designed, with everything in place.
+# Once more from outside, mounted the way a Mac mounts it: the image has to
+# hold the window, the guide, the way in and the app, and nothing else.
 MOUNTED="$(hdiutil attach -readonly -nobrowse -noverify -noautoopen "${OUTPUT_DMG}" 2>/dev/null | awk -F'\t' '/Volumes/{print $NF}' | tail -1)"
 if [[ -z "${MOUNTED}" ]]; then
   echo "ERROR: the DMG does not mount."
   exit 1
 fi
 DMG_MISSING=""
-DMG_ITEMS=("${APP_NAME}.app" ".DS_Store" ".background.tiff" "Applications" "安装与配置指引.pdf" "许可与声明 · Legal")
+DMG_ITEMS=("${APP_NAME}.app" ".DS_Store" ".background" "Applications" "安装与配置指引.pdf")
 # Only a build macOS stops needs the way in to "Open Anyway".
 if [[ "${NOTARIZE}" != "true" ]]; then DMG_ITEMS+=("放行入口.inetloc"); fi
 for item in "${DMG_ITEMS[@]}"; do
@@ -380,7 +354,7 @@ fi
 hdiutil detach "${MOUNTED}" -quiet
 echo "  DMG created: ${OUTPUT_DMG}"
 echo "  Size: $(du -h "${OUTPUT_DMG}" | cut -f1)"
-echo "  Window: the install and set-up guide itself, in Chinese and English; volume icon"
+echo "  Window: the family's installer, the guide itself in four steps; the full guide lies beside the app"
 
 # -----------------------------------------------------------------------------
 # Step 5: Notarization
