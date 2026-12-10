@@ -1,0 +1,233 @@
+import XCTest
+@testable import ArchiveKit
+
+final class CreateAndEditTests: EngineTestCase {
+    private var source: URL!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        source = try Fixture.makeTree(in: root.appendingPathComponent("source", isDirectory: true))
+    }
+
+    private func made() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: file("made").path).sorted()
+    }
+
+    private func id(_ path: String, in archive: OpenArchive) -> Int {
+        archive.info.entries.first { $0.path == path }!.id
+    }
+
+    // MARK: Creating
+
+    func testEveryFormatRoundTripsWhatMatters() async throws {
+        try Fixture.requireSevenZip()
+        for format in CreationRequest.Format.allCases {
+            let archive = try await makeArchive(format, inputs: [source]).archives[0]
+            XCTAssertEqual(archive.lastPathComponent, "packed.\(format.fileExtension)")
+
+            let opened = try await engine.open(archive)
+            XCTAssertEqual(opened.info.fileCount, 3, format.rawValue)
+            XCTAssertEqual(opened.info.entries.map(\.path).filter { $0.contains("DS_Store") }, [], format.rawValue)
+            let outcome = try await extract(opened, to: "out-\(format.rawValue)")
+            let label = format.rawValue
+            XCTAssertEqual(outcome.report.problems, [], label)
+            XCTAssertEqual(Fixture.contents(outcome.destination), Fixture.treeContents("source"), label)
+            let base = outcome.destination.appendingPathComponent("source")
+            XCTAssertEqual(Fixture.mode(of: base.appendingPathComponent("tools/run.sh")), 0o755, label)
+            XCTAssertEqual(Fixture.linkTarget(of: base.appendingPathComponent("tools/current")), "../report.txt", label)
+            XCTAssertEqual(try Fixture.text(at: base.appendingPathComponent("tools/current")), "body", label)
+            XCTAssertEqual(try Fixture.text(at: base.appendingPathComponent("图片/风景.txt")), "风景", label)
+            if !format.supportsPassword {
+                // tar carries extended attributes as pax records; ZIP and 7z have no place for them.
+                XCTAssertEqual(Fixture.attribute("com.apple.test.tag", at: base.appendingPathComponent("report.txt")), Fixture.tag, label)
+            }
+        }
+    }
+
+    func testStockMacToolsReadWhatWeCreate() async throws {
+        try Fixture.requireSevenZip()
+        for format in [CreationRequest.Format.tar, .tarGzip, .tarBzip2, .tarXZ] {
+            let archive = try await makeArchive(format, inputs: [source]).archives[0]
+            XCTAssertEqual(systemTool("/usr/bin/tar", ["-t", "-f", archive.path]), true, format.rawValue)
+        }
+        let plain = try await makeArchive(.zip, name: "plain", inputs: [source]).archives[0]
+        XCTAssertEqual(systemTool("/usr/bin/unzip", ["-t", plain.path]), true)
+        let legacy = try await makeArchive(
+            .zip, name: "legacy", inputs: [source], password: "S3cret-pass", encryption: .zipCrypto
+        ).archives[0]
+        // unzip 6 predates AES: only the compatible cipher is checked here.
+        XCTAssertEqual(systemTool("/usr/bin/unzip", ["-t", "-P", "S3cret-pass", legacy.path]), true)
+    }
+
+    func testEncryptedArchivesAreCreatedEncrypted() async throws {
+        try Fixture.requireSevenZip()
+        let aes = try await makeArchive(.zip, name: "aes", inputs: [source], password: "S3cret-pass").archives[0]
+        let legacy = try await makeArchive(
+            .zip, name: "legacy", inputs: [source], password: "S3cret-pass", encryption: .zipCrypto
+        ).archives[0]
+        let seven = try await makeArchive(.sevenZip, name: "seven", inputs: [source], password: "秘密-7z").archives[0]
+
+        for (name, archive) in [("aes", aes), ("legacy", legacy)] {
+            let locked = try await engine.open(archive)
+            // The link is encrypted too, so every entry but the folders counts.
+            XCTAssertEqual(locked.info.encryptedCount, locked.info.entries.filter { !$0.isDirectory }.count, name)
+            await assertThrows(.passwordRequired) { try await self.extract(locked, to: "out") }
+            let unlocked = try await locked.reopened(password: SecurePassword("S3cret-pass"))
+            let outcome = try await extract(unlocked, to: "out-\(name)")
+            XCTAssertEqual(outcome.report.problems, [])
+            XCTAssertEqual(Fixture.contents(outcome.destination), Fixture.treeContents("source"))
+        }
+
+        await assertThrows(.passwordRequired) { _ = try await self.engine.open(seven) }
+        let opened = try await engine.open(seven, password: SecurePassword("秘密-7z"))
+        XCTAssertTrue(opened.info.hasEncryptedHeaders)
+        XCTAssertEqual(opened.info.encryptedCount, opened.info.entries.filter { !$0.isDirectory }.count)
+    }
+
+    func testVerifyingAnEncryptedSevenZipNeedsThePassword() async throws {
+        try Fixture.requireSevenZip()
+        let archive = try await makeArchive(.sevenZip, name: "checked", inputs: [source], password: "top-secret").archives[0]
+        let locked = try await engine.open(archive, password: SecurePassword("top-secret"))
+        let verified = try await locked.verify()
+        XCTAssertEqual(verified, [])
+    }
+
+    func testAZipPasswordMustBeASCII() async throws {
+        try Fixture.requireSevenZip()
+        await assertThrows(.createRejected("asciiPassword")) {
+            _ = try await self.makeArchive(.zip, inputs: [self.source], password: "密码123")
+        }
+        // 7z takes any password.
+        _ = try await makeArchive(.sevenZip, name: "any", inputs: [source], password: "密码123")
+    }
+
+    func testVolumesStayOneArchive() async throws {
+        try Fixture.requireSevenZip()
+        let payload = file("payload.bin")
+        let bytes = Data((0..<2_500_000).map { _ in UInt8.random(in: 0...255) })
+        try bytes.write(to: payload)
+
+        for format in [CreationRequest.Format.sevenZip, .zip] {
+            let result = try await makeArchive(format, name: "split", inputs: [payload], volumes: 1)
+            XCTAssertEqual(result.archives.count, 3, format.rawValue)
+            XCTAssertEqual(
+                result.archives.map(\.lastPathComponent),
+                (1...3).map { "split.\(format.fileExtension).\(String(format: "%03d", $0))" }, format.rawValue
+            )
+            let opened = try await engine.open(result.archives[0])
+            XCTAssertEqual(opened.info.volumeCount, 3, format.rawValue)
+            XCTAssertEqual(Naming.stem(of: opened.info.fileName), "split")
+            let outcome = try await extract(opened, to: "out-\(format.rawValue)")
+            XCTAssertEqual(outcome.report.problems, [], format.rawValue)
+            XCTAssertEqual(try Data(contentsOf: outcome.destination.appendingPathComponent("payload.bin")), bytes, format.rawValue)
+        }
+    }
+
+    func testAnExistingArchiveIsNeverReplaced() async throws {
+        try Fixture.requireSevenZip()
+        let first = try await makeArchive(.zip, inputs: [source]).archives[0]
+        let before = try Data(contentsOf: first)
+        let second = try await makeArchive(.zip, inputs: [source]).archives[0]
+        XCTAssertEqual(second.lastPathComponent, "packed 2.zip")
+        XCTAssertEqual(try Data(contentsOf: first), before)
+    }
+
+    func testNothingIsCreatedFromNothing() async throws {
+        await assertThrows(.createRejected("nothing to archive")) { _ = try await self.makeArchive(.tar, inputs: []) }
+        await assertThrows(.createRejected("missing input ghost")) { _ = try await self.makeArchive(.tar, inputs: [self.file("ghost")]) }
+        XCTAssertEqual(try made(), [])
+    }
+
+    // MARK: Editing
+
+    private func editableArchive() async throws -> OpenArchive {
+        try Fixture.requireSevenZip()
+        let folder = try Fixture.folder("edit-source", in: root)
+        let docs = try Fixture.folder("docs", in: folder)
+        for (path, text) in [("a.txt", "A"), ("b.txt", "B"), ("docs/x.txt", "X"), ("docs/y.txt", "Y")] {
+            try Data(text.utf8).write(to: folder.appendingPathComponent(path))
+        }
+        let archive = try await makeArchive(.zip, name: "edit", inputs: [
+            folder.appendingPathComponent("a.txt"), folder.appendingPathComponent("b.txt"), docs,
+        ]).archives[0]
+        return try await engine.open(archive)
+    }
+
+    func testDeletingRenamingAndAdding() async throws {
+        var opened = try await editableArchive()
+        XCTAssertTrue(opened.info.isEditable)
+        let extra = file("new.txt")
+        try Data("NEW".utf8).write(to: extra)
+
+        opened = try await opened.apply(EditPlan([
+            .delete([id("b.txt", in: opened)]),
+            .rename(id: id("docs", in: opened), to: "archive"),
+            .add([extra], to: "archive"),
+        ]))
+        XCTAssertEqual(opened.info.entries.map(\.path).sorted(), ["a.txt", "archive", "archive/new.txt", "archive/x.txt", "archive/y.txt"])
+
+        let outcome = try await extract(opened, to: "out")
+        XCTAssertEqual(outcome.report.problems, [])
+        XCTAssertEqual(Fixture.contents(outcome.destination), ["a.txt", "archive", "archive/new.txt", "archive/x.txt", "archive/y.txt"])
+        XCTAssertEqual(try Fixture.text(at: outcome.destination.appendingPathComponent("archive/new.txt")), "NEW")
+        XCTAssertEqual(try Fixture.text(at: outcome.destination.appendingPathComponent("archive/x.txt")), "X")
+        XCTAssertEqual(try made(), ["edit.zip"])
+    }
+
+    func testEditingAnEncryptedArchiveKeepsItEncrypted() async throws {
+        try Fixture.requireSevenZip()
+        let archive = try await makeArchive(.sevenZip, name: "vault", inputs: [source], password: "top-secret").archives[0]
+        let opened = try await engine.open(archive, password: SecurePassword("top-secret"))
+        let extra = file("added.txt")
+        try Data("ADDED".utf8).write(to: extra)
+
+        let edited = try await opened.apply(EditPlan([.add([extra], to: "")]))
+        XCTAssertTrue(edited.info.hasEncryptedHeaders)
+        XCTAssertEqual(edited.info.encryptedCount, edited.info.entries.filter { !$0.isDirectory }.count)
+        await assertThrows(.passwordRequired) { _ = try await self.engine.open(archive) }
+        XCTAssertEqual(try made(), ["vault.7z"])
+    }
+
+    func testRejectedChangesLeaveTheArchiveUntouched() async throws {
+        let opened = try await editableArchive()
+        let archive = opened.url
+        let before = try Data(contentsOf: archive)
+
+        await assertThrows(.editRejected("invalid name")) {
+            _ = try await opened.apply(EditPlan([.rename(id: self.id("a.txt", in: opened), to: "../up.txt")]))
+        }
+        await assertThrows(.editRejected("name already in use")) {
+            _ = try await opened.apply(EditPlan([.rename(id: self.id("a.txt", in: opened), to: "b.txt")]))
+        }
+        await assertThrows(.editRejected("nothing to change")) { _ = try await opened.apply(EditPlan([])) }
+        await assertThrows(.editRejected("cannot move a folder into itself")) {
+            _ = try await opened.apply(EditPlan([.rename(id: self.id("docs", in: opened), to: "docs/inner")]))
+        }
+        XCTAssertEqual(try Data(contentsOf: archive), before)
+        XCTAssertEqual(try made(), ["edit.zip"])
+    }
+
+    func testArchivesThatCannotBeAddressedAreNotEdited() async throws {
+        try Fixture.requireSevenZip()
+        let unsafe = try await open(Fixture.zip([.text("../escape.txt", "no"), .text("ok.txt", "yes")]), "unsafe.zip")
+        XCTAssertFalse(unsafe.info.isEditable)
+        await assertThrows(.editRejected("this archive cannot be edited")) {
+            _ = try await unsafe.apply(EditPlan([.delete([1])]))
+        }
+        let tar = try await makeArchive(.tar, name: "flat", inputs: [source]).archives[0]
+        let plain = try await engine.open(tar)
+        XCTAssertFalse(plain.info.isEditable)
+        await assertThrows(.editRejected("this archive cannot be edited")) { _ = try await plain.apply(EditPlan([.delete([0])])) }
+    }
+
+    func testRecoveryRemovesWhatAnInterruptedEditLeft() throws {
+        let journal = try Fixture.folder("journal", in: root)
+        let temporary = file(".victim.zip.macunzip-edit")
+        try Data("half done".utf8).write(to: temporary)
+        try Data("{\"temporary\":\"\(temporary.path)\"}".utf8).write(to: journal.appendingPathComponent("edit-journal.json"))
+
+        ArchiveEngine(configuration: EngineConfiguration(cacheDirectory: nil, journalDirectory: journal)).recoverInterruptedEdits()
+        XCTAssertFalse(Fixture.exists(temporary))
+        XCTAssertFalse(Fixture.exists(journal.appendingPathComponent("edit-journal.json")))
+    }
+}

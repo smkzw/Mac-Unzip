@@ -1,0 +1,7 @@
+module CLibArchive [system] {
+    header "shim.h"
+    header "zlib_shim.h"
+    link "archive"
+    link "z"
+    export *
+}
