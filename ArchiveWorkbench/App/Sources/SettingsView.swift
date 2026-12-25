@@ -283,14 +283,20 @@ final class PasswordBookViewModel: Redacted {
     private(set) var revealedSecret: String?
     var editingID: UUID?
     var editingLabel = ""
+    var pendingDeletion: PasswordBookEntry?
     private(set) var errorMessage: String?
 
     init(store: PasswordBookStore) {
         self.store = store
     }
 
-    var entries: [PasswordBookEntry] { store.entries() }
+    var snapshot: PasswordBookSnapshot { store.snapshot }
+    var entries: [PasswordBookEntry] { snapshot.entries }
     var canAdd: Bool { !newPassword.isEmpty }
+
+    static func displayLabel(for entry: PasswordBookEntry) -> String {
+        entry.label.isEmpty ? L("未命名") : entry.label
+    }
 
     func addEntry() {
         let candidate = newPassword
@@ -351,9 +357,24 @@ final class PasswordBookViewModel: Redacted {
         }
     }
 
+    func requestDelete(_ entry: PasswordBookEntry) {
+        pendingDeletion = entry
+    }
+
+    func cancelDelete() {
+        pendingDeletion = nil
+    }
+
+    func confirmDelete(_ entry: PasswordBookEntry? = nil) {
+        guard let target = entry ?? pendingDeletion else { return }
+        pendingDeletion = nil
+        delete(id: target.id)
+    }
+
     func delete(id: UUID) {
         if revealedID == id { clearRevealedSecret() }
         if editingID == id { cancelEdit() }
+        if pendingDeletion?.id == id { pendingDeletion = nil }
         do {
             try store.delete(id: id)
             errorMessage = nil
@@ -370,6 +391,8 @@ final class PasswordBookViewModel: Redacted {
     func clearTransientSecrets() {
         clearRevealedSecret()
         newPassword = ""
+        newLabel = ""
+        pendingDeletion = nil
         errorMessage = nil
     }
 
@@ -384,6 +407,67 @@ final class PasswordBookViewModel: Redacted {
     }
 }
 
+/// Observes key-focus loss and closure of the hosting `NSWindow` only.
+private struct WindowLifecycleObserver: NSViewRepresentable {
+    let onResignKey: () -> Void
+    let onWillClose: () -> Void
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.onResignKey = onResignKey
+        view.onWillClose = onWillClose
+        return view
+    }
+
+    func updateNSView(_ view: ObserverView, context: Context) {
+        view.onResignKey = onResignKey
+        view.onWillClose = onWillClose
+        view.attach(to: view.window)
+    }
+
+    static func dismantleNSView(_ view: ObserverView, coordinator: ()) {
+        view.detach()
+    }
+
+    final class ObserverView: NSView {
+        var onResignKey: (() -> Void)?
+        var onWillClose: (() -> Void)?
+        private weak var observedWindow: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            attach(to: window)
+        }
+
+        func attach(to target: NSWindow?) {
+            guard observedWindow !== target else { return }
+            detach()
+            guard let target else { return }
+            observedWindow = target
+            let center = NotificationCenter.default
+            center.addObserver(self, selector: #selector(windowDidResignKey(_:)), name: NSWindow.didResignKeyNotification, object: target)
+            center.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: target)
+        }
+
+        func detach() {
+            NotificationCenter.default.removeObserver(self)
+            observedWindow = nil
+        }
+
+        @objc private func windowDidResignKey(_ notification: Notification) {
+            onResignKey?()
+        }
+
+        @objc private func windowWillClose(_ notification: Notification) {
+            onWillClose?()
+        }
+
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+        }
+    }
+}
+
 private struct PasswordBookSettings: View {
     @Environment(AppModel.self) private var app
 
@@ -392,21 +476,32 @@ private struct PasswordBookSettings: View {
     }
 }
 
-private struct PasswordBookCard: View {
+struct PasswordBookCard: View {
     @State private var viewModel: PasswordBookViewModel
 
     init(store: PasswordBookStore) {
-        _viewModel = State(initialValue: PasswordBookViewModel(store: store))
+        self.init(viewModel: PasswordBookViewModel(store: store))
+    }
+
+    init(viewModel: PasswordBookViewModel) {
+        _viewModel = State(initialValue: viewModel)
     }
 
     var body: some View {
-        let entries = viewModel.entries
+        let snapshot = viewModel.snapshot
+        let entries = snapshot.entries
+        let status = snapshot.status
+        let badge: Badge = switch status {
+        case .unavailable:
+            Badge(L("不可用"), tone: .warn)
+        case .partial:
+            Badge(L("%lld 条", entries.count), tone: entries.isEmpty ? .warn : .accent)
+        case .loaded:
+            Badge(L("%lld 条", entries.count), tone: entries.isEmpty ? .plain : .accent)
+        }
         Card(
             L("密码本"),
-            trailing: AnyView(
-                Badge(L("%lld 条", entries.count), tone: entries.isEmpty ? .plain : .accent)
-                    .monospacedDigit()
-            )
+            trailing: AnyView(badge.monospacedDigit())
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(L("密码仅保存在本机 macOS 钥匙串，不写入偏好或日志。"))
@@ -440,50 +535,123 @@ private struct PasswordBookCard: View {
                 }
 
                 let listShape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
-                if entries.isEmpty {
-                    Text(L("还没有保存的密码。解锁加密压缩包时勾选保存，或在此直接添加。"))
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.ink3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 12)
-                        .background(Theme.dataSubtle, in: listShape)
-                        .overlay(listShape.strokeBorder(Theme.line, lineWidth: 0.75))
-                } else {
-                    let listContent = VStack(spacing: 0) {
-                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                            entryRow(entry)
-                            if index < entries.count - 1 {
-                                Rule()
-                            }
+                switch status {
+                case .unavailable:
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.warn)
+                            .padding(.top, 1)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(L("暂时无法访问本机钥匙串密码本"))
+                                .font(Theme.caption.weight(.medium))
+                                .foregroundStyle(Theme.ink)
+                            Text(L("请确认系统钥匙串已解锁且未拒绝访问，随后重新打开设置重试。"))
+                                .font(Theme.micro)
+                                .foregroundStyle(Theme.ink2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Group {
-                        if entries.count > 4 {
-                            ScrollView { listContent }
-                                .frame(maxHeight: 196)
-                        } else {
-                            listContent
-                        }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Theme.warnSoft, in: listShape)
+                    .overlay(listShape.strokeBorder(Theme.warnLine, lineWidth: 0.75))
+                    .background(ToolbarFrameAnchor(id: "settings.passwordBook.unavailableNotice"))
+                    .accessibilityIdentifier("settings.passwordBook.unavailableNotice")
+                case .partial(let corruptedCount):
+                    HStack(alignment: .center, spacing: 7) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Theme.warn)
+                        Text(L("已跳过 %lld 条损坏记录，其余密码仍可正常使用。", corruptedCount))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .background(Theme.dataSubtle, in: listShape)
-                    .clipShape(listShape)
-                    .overlay(listShape.strokeBorder(Theme.line, lineWidth: 0.75))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(Theme.warnSoft, in: listShape)
+                    .overlay(listShape.strokeBorder(Theme.warnLine, lineWidth: 0.75))
+                    .background(ToolbarFrameAnchor(id: "settings.passwordBook.partialNotice", value: "\(corruptedCount)"))
+                    .accessibilityIdentifier("settings.passwordBook.partialNotice")
+                    if !entries.isEmpty {
+                        entriesList(entries, shape: listShape)
+                    }
+                case .loaded:
+                    if entries.isEmpty {
+                        Text(L("还没有保存的密码。解锁加密压缩包时勾选保存，或在此直接添加。"))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 12)
+                            .background(Theme.dataSubtle, in: listShape)
+                            .overlay(listShape.strokeBorder(Theme.line, lineWidth: 0.75))
+                            .background(ToolbarFrameAnchor(id: "settings.passwordBook.emptyState"))
+                            .accessibilityIdentifier("settings.passwordBook.emptyState")
+                    } else {
+                        entriesList(entries, shape: listShape)
+                    }
                 }
             }
             .padding(.horizontal, 14)
             .padding(.top, 4)
             .padding(.bottom, 12)
         }
-        .background(ToolbarFrameAnchor(id: "settings.passwordBook", value: "\(entries.count)"))
+        .background {
+            ToolbarFrameAnchor(id: "settings.passwordBook", value: "\(entries.count)")
+            WindowLifecycleObserver(
+                onResignKey: { viewModel.clearRevealedSecret() },
+                onWillClose: { viewModel.clearTransientSecrets() }
+            )
+        }
         .accessibilityIdentifier("settings.passwordBook")
         .onDisappear { viewModel.clearTransientSecrets() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
-            viewModel.clearTransientSecrets()
+            viewModel.clearRevealedSecret()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
-            viewModel.clearTransientSecrets()
+        .confirmationDialog(
+            viewModel.pendingDeletion.map { L("删除密码“%@”？", PasswordBookViewModel.displayLabel(for: $0)) } ?? "",
+            isPresented: Binding(
+                get: { viewModel.pendingDeletion != nil },
+                set: { if !$0 { viewModel.cancelDelete() } }
+            ),
+            titleVisibility: .visible,
+            presenting: viewModel.pendingDeletion
+        ) { entry in
+            Button(L("删除"), role: .destructive) {
+                viewModel.confirmDelete(entry)
+            }
+            Button(L("取消"), role: .cancel) {
+                viewModel.cancelDelete()
+            }
+        } message: { entry in
+            Text(L("将从本机 macOS 钥匙串中移除“%@”，后续打开对应加密压缩包时需要重新输入密码。", PasswordBookViewModel.displayLabel(for: entry)))
         }
+    }
+
+    private func entriesList(_ entries: [PasswordBookEntry], shape: RoundedRectangle) -> some View {
+        let listContent = VStack(spacing: 0) {
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                entryRow(entry)
+                if index < entries.count - 1 {
+                    Rule()
+                }
+            }
+        }
+        return Group {
+            if entries.count > 4 {
+                ScrollView { listContent }
+                    .frame(maxHeight: 196)
+            } else {
+                listContent
+            }
+        }
+        .background(Theme.dataSubtle, in: shape)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Theme.line, lineWidth: 0.75))
     }
 
     @ViewBuilder
@@ -505,7 +673,7 @@ private struct PasswordBookCard: View {
                     .buttonStyle(SecondaryButtonStyle(small: true))
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.label.isEmpty ? L("未命名") : entry.label)
+                    Text(PasswordBookViewModel.displayLabel(for: entry))
                         .font(Theme.body.weight(.medium))
                         .foregroundStyle(entry.label.isEmpty ? Theme.ink3 : Theme.ink)
                         .lineLimit(1)
@@ -552,7 +720,7 @@ private struct PasswordBookCard: View {
                     .accessibilityLabel(L("编辑备注"))
 
                     Button(role: .destructive) {
-                        viewModel.delete(id: entry.id)
+                        viewModel.requestDelete(entry)
                     } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 11, weight: .medium))

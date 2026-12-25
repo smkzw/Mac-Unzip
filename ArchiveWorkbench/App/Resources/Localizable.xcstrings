@@ -4807,6 +4807,72 @@
           }
         }
       }
+    },
+    "不可用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable"
+          }
+        }
+      }
+    },
+    "已跳过 %lld 条损坏记录，其余密码仍可正常使用。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped %lld records due to corruption. Remaining passwords are still available."
+          }
+        }
+      }
+    },
+    "暂时无法访问本机钥匙串密码本": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to access the local Keychain Password Book right now"
+          }
+        }
+      }
+    },
+    "请确认系统钥匙串已解锁且未拒绝访问，随后重新打开设置重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make sure your macOS Keychain is unlocked and access isn’t denied, then reopen Settings to try again."
+          }
+        }
+      }
+    },
+    "删除密码“%@”？": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete password “%@”?"
+          }
+        }
+      }
+    },
+    "将从本机 macOS 钥匙串中移除“%@”，后续打开对应加密压缩包时需要重新输入密码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” will be removed from your local macOS Keychain. You’ll need to enter the password again next time you open a matching encrypted archive."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -1,5 +1,6 @@
 import AppKit
 import ArchiveKit
+import Security
 import SwiftUI
 import XCTest
 @testable import MacUnzip
@@ -390,5 +391,216 @@ final class V31UIAndInteractionTests: XCTestCase {
             XCTAssertLessThanOrEqual(pillScreen.maxX, window.frame.maxX + 0.5)
             XCTAssertLessThanOrEqual(pillScreen.height, 28.0)
         }
+    }
+
+    private struct SnapshotFaultBackend: PasswordStorageBackend {
+        enum Mode {
+            case loaded
+            case partial(corruptedCount: Int)
+            case unavailable
+        }
+
+        var memory = InMemoryPasswordStorageBackend()
+        var mode: Mode = .loaded
+
+        func load() throws -> PasswordBookSnapshot {
+            switch mode {
+            case .loaded:
+                return PasswordBookSnapshot(entries: memory.entries(), status: .loaded)
+            case .partial(let corruptedCount):
+                return PasswordBookSnapshot(entries: memory.entries(), status: .partial(corruptedEntryCount: corruptedCount))
+            case .unavailable:
+                throw PasswordBookError.keychain(errSecInteractionNotAllowed)
+            }
+        }
+
+        func entries() throws -> [PasswordBookEntry] { try load().entries }
+        func password(for id: UUID) throws -> String? { memory.password(for: id) }
+        mutating func add(_ entry: PasswordBookEntry, password: String) throws {
+            if case .unavailable = mode { throw PasswordBookError.keychain(errSecInteractionNotAllowed) }
+            memory.add(entry, password: password)
+        }
+        mutating func update(_ entry: PasswordBookEntry) throws {
+            if case .unavailable = mode { throw PasswordBookError.keychain(errSecInteractionNotAllowed) }
+            try memory.update(entry)
+        }
+        mutating func delete(id: UUID) throws {
+            if case .unavailable = mode { throw PasswordBookError.keychain(errSecInteractionNotAllowed) }
+            try memory.delete(id: id)
+        }
+    }
+
+    func testPasswordBookSnapshotLoadedPartialAndUnavailableStates() throws {
+        let hostWindow = NSWindow(contentViewController: NSHostingController(rootView: AnyView(EmptyView())))
+        hostWindow.setContentSize(NSSize(width: 792, height: 380))
+        hostWindow.orderFront(nil)
+        defer { hostWindow.close() }
+
+        func render(_ vm: PasswordBookViewModel) {
+            hostWindow.contentViewController = NSHostingController(rootView: AnyView(
+                PasswordBookCard(viewModel: vm)
+                    .padding(14)
+                    .frame(width: 792)
+            ))
+            pumpLayout(hostWindow, duration: 0.2)
+        }
+
+        // .loaded empty
+        let emptyStore = PasswordBookStore(backend: SnapshotFaultBackend(mode: .loaded))
+        let emptyVM = PasswordBookViewModel(store: emptyStore)
+        XCTAssertEqual(emptyVM.snapshot.status, .loaded)
+        render(emptyVM)
+        XCTAssertNotNil(findView(identifier: "settings.passwordBook.emptyState", in: hostWindow.contentView))
+        XCTAssertNil(findView(identifier: "settings.passwordBook.partialNotice", in: hostWindow.contentView))
+        XCTAssertNil(findView(identifier: "settings.passwordBook.unavailableNotice", in: hostWindow.contentView))
+
+        // .loaded non-empty
+        var loadedBackend = SnapshotFaultBackend(mode: .loaded)
+        try loadedBackend.add(PasswordBookEntry(id: UUID(), label: "Alpha", createdAt: Date()), password: "pw-1")
+        let loadedVM = PasswordBookViewModel(store: PasswordBookStore(backend: loadedBackend))
+        render(loadedVM)
+        let loadedAnchor = try XCTUnwrap(findView(identifier: "settings.passwordBook", in: hostWindow.contentView))
+        XCTAssertEqual(loadedAnchor.accessibilityValue() as? String, "1")
+        XCTAssertNil(findView(identifier: "settings.passwordBook.emptyState", in: hostWindow.contentView))
+        XCTAssertNil(findView(identifier: "settings.passwordBook.partialNotice", in: hostWindow.contentView))
+        XCTAssertNil(findView(identifier: "settings.passwordBook.unavailableNotice", in: hostWindow.contentView))
+
+        // .partial with healthy entry
+        var partialBackend = SnapshotFaultBackend(mode: .partial(corruptedCount: 2))
+        try partialBackend.add(PasswordBookEntry(id: UUID(), label: "Healthy", createdAt: Date()), password: "pw-2")
+        let partialVM = PasswordBookViewModel(store: PasswordBookStore(backend: partialBackend))
+        XCTAssertEqual(partialVM.snapshot.status, .partial(corruptedEntryCount: 2))
+        render(partialVM)
+        let partialNotice = try XCTUnwrap(findView(identifier: "settings.passwordBook.partialNotice", in: hostWindow.contentView))
+        XCTAssertEqual(partialNotice.accessibilityValue() as? String, "2")
+        XCTAssertNil(findView(identifier: "settings.passwordBook.emptyState", in: hostWindow.contentView))
+        XCTAssertNil(findView(identifier: "settings.passwordBook.unavailableNotice", in: hostWindow.contentView))
+
+        // .partial with 0 healthy entries must NOT masquerade as empty book
+        let allCorruptVM = PasswordBookViewModel(store: PasswordBookStore(backend: SnapshotFaultBackend(mode: .partial(corruptedCount: 1))))
+        XCTAssertTrue(allCorruptVM.snapshot.entries.isEmpty)
+        XCTAssertEqual(allCorruptVM.snapshot.status, .partial(corruptedEntryCount: 1))
+        render(allCorruptVM)
+        let corruptOnlyNotice = try XCTUnwrap(findView(identifier: "settings.passwordBook.partialNotice", in: hostWindow.contentView))
+        XCTAssertEqual(corruptOnlyNotice.accessibilityValue() as? String, "1")
+        XCTAssertNil(findView(identifier: "settings.passwordBook.emptyState", in: hostWindow.contentView))
+        XCTAssertNil(findView(identifier: "settings.passwordBook.unavailableNotice", in: hostWindow.contentView))
+
+        // .unavailable shows unavailable notice and blocks blind add
+        let unavailableVM = PasswordBookViewModel(store: PasswordBookStore(backend: SnapshotFaultBackend(mode: .unavailable)))
+        XCTAssertEqual(unavailableVM.snapshot.status, .unavailable)
+        render(unavailableVM)
+        XCTAssertNotNil(findView(identifier: "settings.passwordBook.unavailableNotice", in: hostWindow.contentView))
+        XCTAssertNil(findView(identifier: "settings.passwordBook.emptyState", in: hostWindow.contentView))
+        XCTAssertNil(findView(identifier: "settings.passwordBook.partialNotice", in: hostWindow.contentView))
+        unavailableVM.newPassword = "pw"
+        unavailableVM.addEntry()
+        XCTAssertNotNil(unavailableVM.errorMessage)
+    }
+
+    func testPasswordBookDeleteConfirmationStateFlow() throws {
+        let store = PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        let vm = PasswordBookViewModel(store: store)
+        let alpha = try store.save(password: "pw-alpha-\(UUID().uuidString)", label: "Alpha")
+        let unnamed = try store.save(password: "pw-unnamed-\(UUID().uuidString)", label: "")
+
+        XCTAssertEqual(PasswordBookViewModel.displayLabel(for: alpha), "Alpha")
+        XCTAssertEqual(PasswordBookViewModel.displayLabel(for: unnamed), L("未命名"))
+
+        // Request sets pending entry without deleting
+        vm.requestDelete(alpha)
+        XCTAssertEqual(vm.pendingDeletion, alpha)
+        XCTAssertEqual(vm.snapshot.entries.count, 2)
+
+        // Cancel preserves entry
+        vm.cancelDelete()
+        XCTAssertNil(vm.pendingDeletion)
+        XCTAssertEqual(vm.snapshot.entries.count, 2)
+
+        // Resign-key secret clearing keeps confirmation state intact
+        vm.toggleReveal(for: alpha.id)
+        vm.requestDelete(alpha)
+        vm.clearRevealedSecret()
+        XCTAssertNil(vm.revealedID)
+        XCTAssertNil(vm.revealedSecret)
+        XCTAssertEqual(vm.pendingDeletion, alpha)
+
+        // Confirm with explicit presenting entry deletes alpha
+        vm.confirmDelete(alpha)
+        XCTAssertNil(vm.pendingDeletion)
+        XCTAssertEqual(vm.snapshot.entries.map(\.id), [unnamed.id])
+
+        // Transient wipe cancels pending confirmation without deleting
+        vm.requestDelete(unnamed)
+        vm.clearTransientSecrets()
+        XCTAssertNil(vm.pendingDeletion)
+        XCTAssertEqual(vm.snapshot.entries.map(\.id), [unnamed.id])
+
+        // Confirm using stored pendingDeletion removes unnamed
+        vm.requestDelete(unnamed)
+        vm.confirmDelete()
+        XCTAssertNil(vm.pendingDeletion)
+        XCTAssertTrue(vm.snapshot.entries.isEmpty)
+    }
+
+    func testPasswordBookWindowFocusAndCloseClearingIsolation() throws {
+        let store = PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        let secret = "focus-secret-\(UUID().uuidString)"
+        let entry = try store.save(password: secret, label: "FocusEntry")
+        let vm = PasswordBookViewModel(store: store)
+
+        let settingsWindow = NSWindow(contentViewController: NSHostingController(rootView: PasswordBookCard(viewModel: vm).padding(14).frame(width: 792)))
+        settingsWindow.setContentSize(NSSize(width: 792, height: 340))
+        settingsWindow.orderFront(nil)
+
+        let otherWindow = NSWindow(contentViewController: NSHostingController(rootView: Color.clear.frame(width: 300, height: 200)))
+        otherWindow.setContentSize(NSSize(width: 300, height: 200))
+        otherWindow.orderFront(nil)
+
+        defer {
+            if settingsWindow.isVisible { settingsWindow.close() }
+            if otherWindow.isVisible { otherWindow.close() }
+        }
+        pumpLayout(settingsWindow, duration: 0.2)
+
+        vm.toggleReveal(for: entry.id)
+        vm.newPassword = "draft-secret"
+        vm.newLabel = "DraftLabel"
+
+        // Unrelated window resigning key and closing must NOT clear Settings state
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: otherWindow)
+        otherWindow.close()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(vm.revealedID, entry.id)
+        XCTAssertEqual(vm.revealedSecret, secret)
+        XCTAssertEqual(vm.newPassword, "draft-secret")
+        XCTAssertEqual(vm.newLabel, "DraftLabel")
+
+        // Settings window resigning key hides revealed plaintext but preserves draft
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: settingsWindow)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertNil(vm.revealedID)
+        XCTAssertNil(vm.revealedSecret)
+        XCTAssertEqual(vm.newPassword, "draft-secret")
+        XCTAssertEqual(vm.newLabel, "DraftLabel")
+
+        // App resignation hides revealed plaintext while preserving draft
+        vm.toggleReveal(for: entry.id)
+        NotificationCenter.default.post(name: NSApplication.willResignActiveNotification, object: NSApp)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertNil(vm.revealedID)
+        XCTAssertNil(vm.revealedSecret)
+        XCTAssertEqual(vm.newPassword, "draft-secret")
+
+        // Closing the Settings window clears plaintext, draft, and pending deletion
+        vm.toggleReveal(for: entry.id)
+        vm.requestDelete(entry)
+        settingsWindow.close()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertNil(vm.revealedID)
+        XCTAssertNil(vm.revealedSecret)
+        XCTAssertEqual(vm.newPassword, "")
+        XCTAssertEqual(vm.newLabel, "")
+        XCTAssertNil(vm.pendingDeletion)
     }
 }
