@@ -472,6 +472,22 @@ final class UIAlignAndDragTests: XCTestCase {
         pumpLayout(window, duration: 0.4)
 
         let root = window.contentView?.superview
+        let capsuleAnchor = try XCTUnwrap(findView(identifier: "toolbar.viewMode", in: root))
+        let capsuleRect = capsuleAnchor.convert(capsuleAnchor.bounds, to: nil)
+        XCTAssertLessThanOrEqual(abs(capsuleRect.width - 64.0), 1.0, "Unexpected toolbar.viewMode width: \(capsuleRect)")
+        XCTAssertLessThanOrEqual(abs(capsuleRect.height - 30.0), 1.0, "Unexpected toolbar.viewMode height: \(capsuleRect)")
+        for dx: CGFloat in [1.5, 2.0, 2.5] {
+            session.viewMode = .grid
+            pumpLayout(window, duration: 0.1)
+            sendClick(at: NSPoint(x: capsuleRect.minX + dx, y: capsuleRect.midY), in: window)
+            XCTAssertEqual(session.viewMode, .list, "ToolbarSegmented left outer edge missed at dx=\(dx) in \(capsuleRect)")
+
+            session.viewMode = .list
+            pumpLayout(window, duration: 0.1)
+            sendClick(at: NSPoint(x: capsuleRect.maxX - dx, y: capsuleRect.midY), in: window)
+            XCTAssertEqual(session.viewMode, .grid, "ToolbarSegmented right outer edge missed at dx=\(dx) in \(capsuleRect)")
+        }
+
         let listAnchor = try XCTUnwrap(findView(identifier: "toolbar.viewMode.list", in: root))
         let gridAnchor = try XCTUnwrap(findView(identifier: "toolbar.viewMode.grid", in: root))
 
@@ -616,6 +632,28 @@ final class UIAlignAndDragTests: XCTestCase {
                 XCTAssertLessThanOrEqual(resetRect.maxY, contentRect.maxY + 0.5, "Settings reset defaults button clipped at top in \(caseLabel)")
                 XCTAssertGreaterThanOrEqual(resetRect.minY, aboutRect.minY - 0.5, "Settings reset defaults button extends below About card in \(caseLabel)")
                 XCTAssertLessThanOrEqual(resetRect.maxY, aboutRect.maxY + 0.5, "Settings reset defaults button extends above About card in \(caseLabel)")
+
+                let headingAnchor = try XCTUnwrap(findView(identifier: "settings.defaultAppCard.heading", in: contentView))
+                let allBtnAnchor = try XCTUnwrap(findView(identifier: "settings.defaultAppCard.allButton", in: contentView))
+                let headingRect = screenFrame(of: headingAnchor, in: settingsWin)
+                let allBtnRect = screenFrame(of: allBtnAnchor, in: settingsWin)
+                let currentHeading = L("双击压缩包时用 Mac 解霸 打开")
+                let currentHeadingWidth = NSHostingView(
+                    rootView: Text(currentHeading).font(Theme.cardTitle).fixedSize(horizontal: true, vertical: false)
+                ).fittingSize.width
+                XCTAssertGreaterThanOrEqual(headingRect.width, currentHeadingWidth - 1.0, "Default app card heading truncated in \(caseLabel): \(headingRect.width) < \(currentHeadingWidth)")
+                XCTAssertLessThanOrEqual(headingRect.maxX, allBtnRect.minX - 6.0, "Default app card heading crowds All button in \(caseLabel)")
+
+                let enPath = try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj"), "Missing en.lproj in app bundle")
+                let enBundle = try XCTUnwrap(Bundle(path: enPath))
+                let enHeading = enBundle.localizedString(forKey: "双击压缩包时用 Mac 解霸 打开", value: nil, table: nil)
+                XCTAssertEqual(enHeading, "Open Archives with MacUnzip")
+                let enHeadingWidth = NSHostingView(
+                    rootView: Text(enHeading).font(Theme.cardTitle).fixedSize(horizontal: true, vertical: false)
+                ).fittingSize.width
+                let availableHeadingWidth = allBtnRect.minX - headingRect.minX - 8.0
+                print("GEOM-01 [\(caseLabel)] defaultAppHeading currentW=\(currentHeadingWidth) enW=\(enHeadingWidth) availableW=\(availableHeadingWidth)")
+                XCTAssertLessThanOrEqual(enHeadingWidth, availableHeadingWidth - 20.0, "English default app card heading lacks breathing room in \(caseLabel): \(enHeadingWidth) vs \(availableHeadingWidth)")
             }
         }
 
@@ -1478,5 +1516,77 @@ final class UIAlignAndDragTests: XCTestCase {
         } else {
             XCTFail("Expected failed again after retrying missing archive")
         }
+    }
+
+    func testQueueRowLongPathPreservesPrefixLabel() async throws {
+        let model = AppModel.shared
+        let deepDir = root
+            .appendingPathComponent("clinical_study_2026_archive_workspace", isDirectory: true)
+            .appendingPathComponent("phase3_submissions", isDirectory: true)
+            .appendingPathComponent("site_042_records", isDirectory: true)
+            .appendingPathComponent("very_long_batch_extraction_destination_folder", isDirectory: true)
+            .appendingPathComponent("nested_output_directory", isDirectory: true)
+        try FileManager.default.createDirectory(at: deepDir, withIntermediateDirectories: true)
+
+        let sourceDir = root.appendingPathComponent("queue_src", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceDir, withIntermediateDirectories: true)
+        let payload = sourceDir.appendingPathComponent("payload.txt")
+        try Data("long path prefix regression".utf8).write(to: payload)
+        let doneArchive = try await model.engine.create(
+            CreationRequest(folder: deepDir, name: "done_sample", format: .zip, inputs: [payload])
+        ).archives[0]
+        var lockedReq = CreationRequest(folder: deepDir, name: "locked_sample", format: .sevenZip, inputs: [payload])
+        lockedReq.password = SecurePassword("queue-prefix-pass")
+        lockedReq.encryptFileNames = true
+        let lockedArchive = try await model.engine.create(lockedReq).archives[0]
+
+        let queue = ExtractionQueue(urls: [doneArchive, lockedArchive], in: model, destination: .besideArchive)
+        queue.start()
+        try await settle { !queue.isRunning }
+        guard case .done = queue.jobs[0].state else {
+            return XCTFail("Expected job 0 .done, got \(queue.jobs[0].state)")
+        }
+        guard case .locked = queue.jobs[1].state else {
+            return XCTFail("Expected job 1 .locked, got \(queue.jobs[1].state)")
+        }
+
+        let queueWin = NSWindow(contentViewController: NSHostingController(rootView: QueueView(queue: queue) {}.environment(model)))
+        queueWin.isReleasedWhenClosed = false
+        queueWin.setContentSize(NSSize(width: 600, height: 500))
+        queueWin.orderFront(nil)
+        defer { queue.cancel(); queueWin.close() }
+        pumpLayout(queueWin, duration: 0.35)
+
+        let contentView = try XCTUnwrap(queueWin.contentView)
+        let expected: [(ExtractionQueue.Job, String)] = [
+            (queue.jobs[0], L("已解压至：")),
+            (queue.jobs[1], L("将解压至：")),
+        ]
+        for (job, expectedPrefix) in expected {
+            let prefixAnchor = try XCTUnwrap(findView(identifier: "queue.row.\(job.id.uuidString).prefix", in: contentView))
+            let pathAnchor = try XCTUnwrap(findView(identifier: "queue.row.\(job.id.uuidString).path", in: contentView))
+            XCTAssertEqual(prefixAnchor.accessibilityValue() as? String, expectedPrefix)
+
+            let prefixRect = screenFrame(of: prefixAnchor, in: queueWin)
+            let pathRect = screenFrame(of: pathAnchor, in: queueWin)
+            let intrinsicPrefixWidth = NSHostingView(
+                rootView: Text(expectedPrefix).font(Theme.caption).fixedSize(horizontal: true, vertical: false)
+            ).fittingSize.width
+            let abbreviatedPath = try XCTUnwrap(pathAnchor.accessibilityValue() as? String)
+            let fullPathWidth = NSHostingView(
+                rootView: Text(abbreviatedPath).font(Theme.caption).fixedSize(horizontal: true, vertical: false)
+            ).fittingSize.width
+
+            print("P2-2 [\(expectedPrefix)] prefixW=\(prefixRect.width) intrinsicPrefixW=\(intrinsicPrefixWidth) pathW=\(pathRect.width) fullPathW=\(fullPathWidth)")
+            XCTAssertGreaterThanOrEqual(prefixRect.width, intrinsicPrefixWidth - 1.0, "Queue prefix truncated for \(expectedPrefix)")
+            XCTAssertLessThan(pathRect.width, fullPathWidth - 10.0, "Expected long path to truncate while prefix stays intact")
+            XCTAssertLessThanOrEqual(abs(prefixRect.maxX - pathRect.minX), 1.0, "Queue prefix and path gap unexpected")
+            XCTAssertLessThanOrEqual(abs(prefixRect.midY - pathRect.midY), 1.0, "Queue prefix and path vertically misaligned")
+        }
+
+        let enPath = try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj"), "Missing en.lproj in app bundle")
+        let enBundle = try XCTUnwrap(Bundle(path: enPath))
+        XCTAssertEqual(enBundle.localizedString(forKey: "已解压至：", value: nil, table: nil), "Extracted to: ")
+        XCTAssertEqual(enBundle.localizedString(forKey: "将解压至：", value: nil, table: nil), "Extracts to: ")
     }
 }

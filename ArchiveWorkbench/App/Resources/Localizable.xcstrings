@@ -1404,7 +1404,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use MacUnzip when an archive is double-clicked"
+            "value": "Open Archives with MacUnzip"
           }
         }
       }
@@ -1426,7 +1426,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Report a Problem"
+            "value": "Feedback"
           }
         }
       }
@@ -1915,13 +1915,13 @@
         }
       }
     },
-    "将解压至：%@": {
+    "将解压至：": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extracts to: %@"
+            "value": "Extracts to: "
           }
         }
       }
@@ -2168,13 +2168,13 @@
         }
       }
     },
-    "已解压至：%@": {
+    "已解压至：": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extracted to: %@"
+            "value": "Extracted to: "
           }
         }
       }
@@ -2339,7 +2339,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not installed in /Applications. Move the app to /Applications before enabling the Finder extension."
+            "value": "Move to /Applications before enabling the Finder extension."
           }
         }
       }
@@ -5276,7 +5276,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project Home & Releases"
+            "value": "Project Home"
           }
         }
       }

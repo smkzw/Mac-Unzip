@@ -606,6 +606,24 @@ struct QueueView: View, Redacted {
         }
     }
 
+    private func destinationLine(prefix: String, destination: URL, jobID: UUID) -> some View {
+        let abbreviated = Format.abbreviatedPath(destination)
+        return HStack(spacing: 0) {
+            Text(prefix)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
+                .background(ToolbarFrameAnchor(id: "queue.row.\(jobID.uuidString).prefix", value: prefix))
+            Text(abbreviated)
+                .lineLimit(1)
+                .truncationMode(.head)
+                .background(ToolbarFrameAnchor(id: "queue.row.\(jobID.uuidString).path", value: abbreviated))
+        }
+        .font(Theme.caption)
+        .foregroundStyle(Theme.ink3)
+        .help(destination.path)
+    }
+
     @ViewBuilder
     private func row(_ job: ExtractionQueue.Job) -> some View {
         let jobID = job.id
@@ -624,20 +642,10 @@ struct QueueView: View, Redacted {
                     }
                     switch job.state {
                     case let .done(destination), let .partial(destination):
-                        Text(L("已解压至：%@", Format.abbreviatedPath(destination)))
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.ink3)
-                            .lineLimit(1)
-                            .truncationMode(.head)
-                            .help(destination.path)
+                        destinationLine(prefix: L("已解压至："), destination: destination, jobID: jobID)
                     default:
                         let target = unifiedFolder ?? job.url.deletingLastPathComponent()
-                        Text(L("将解压至：%@", Format.abbreviatedPath(target)))
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.ink3)
-                            .lineLimit(1)
-                            .truncationMode(.head)
-                            .help(target.path)
+                        destinationLine(prefix: L("将解压至："), destination: target, jobID: jobID)
                     }
                     if job.state != .skipped, let skippedJunk = Self.skippedJunkNotice(for: job) {
                         Text(skippedJunk)

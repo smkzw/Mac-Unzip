@@ -150,14 +150,16 @@ private struct AppearanceSettings: View {
 /// Settings card with opaque reading surface, optional header action, and footer note.
 private struct Card<Content: View>: View {
     let heading: String
+    var headingAnchorID: String? = nil
     var trailing: AnyView? = nil
     var note: String? = nil
     @ViewBuilder let content: () -> Content
 
-    init(_ heading: String, note: String? = nil, trailing: AnyView? = nil, @ViewBuilder content: @escaping () -> Content) {
+    init(_ heading: String, note: String? = nil, trailing: AnyView? = nil, headingAnchorID: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.heading = heading
         self.note = note
         self.trailing = trailing
+        self.headingAnchorID = headingAnchorID
         self.content = content
     }
 
@@ -166,6 +168,12 @@ private struct Card<Content: View>: View {
             HStack {
                 Text(heading)
                     .font(Theme.cardTitle)
+                    .lineLimit(1)
+                    .background {
+                        if let headingAnchorID {
+                            ToolbarFrameAnchor(id: headingAnchorID, value: heading)
+                        }
+                    }
                 Spacer()
                 trailing
             }
@@ -961,7 +969,9 @@ private struct DefaultAppSettings: View {
                 }
                 .buttonStyle(SecondaryButtonStyle(small: true))
                 .disabled(handled.count == ArchiveFileTypes.contentTypes.count && handled.values.allSatisfy { $0 })
-            )
+                .background(ToolbarFrameAnchor(id: "settings.defaultAppCard.allButton"))
+            ),
+            headingAnchorID: "settings.defaultAppCard.heading"
         ) {
             Flow(spacing: 6) {
                 ForEach(ArchiveFileTypes.contentTypes, id: \.identifier) { type in

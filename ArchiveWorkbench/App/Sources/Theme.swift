@@ -451,7 +451,7 @@ struct ToolbarCapsuleButtonStyle: ButtonStyle {
 }
 
 /// `30pt` Liquid Glass capsule segmented control for Unified Toolbar.
-/// Full-capsule hit-testing: frame, padding, background, and contentShape live inside the Button label.
+/// Full-capsule hit-testing: outer padding sits inside each segment Button label with rectangular contentShape so 2pt inner-edge clicks never miss.
 struct ToolbarSegmented<Choice: Hashable, Label: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Binding var selection: Choice
@@ -461,16 +461,21 @@ struct ToolbarSegmented<Choice: Hashable, Label: View>: View {
     @ViewBuilder let label: (Choice) -> Label
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(choices, id: \.self) { choice in
-                Segment(chosen: choice == selection, name: name(choice), anchorID: anchorID?(choice)) {
+        HStack(spacing: 0) {
+            ForEach(Array(choices.enumerated()), id: \.element) { index, choice in
+                Segment(
+                    chosen: choice == selection,
+                    name: name(choice),
+                    anchorID: anchorID?(choice),
+                    leadingPadding: index == 0 ? 3 : 1,
+                    trailingPadding: index == choices.count - 1 ? 3 : 1
+                ) {
                     selection = choice
                 } label: {
                     label(choice)
                 }
             }
         }
-        .padding(3)
         .toolbarGlassCapsule()
         .overlay {
             if !isEnabled {
@@ -485,6 +490,8 @@ struct ToolbarSegmented<Choice: Hashable, Label: View>: View {
         let chosen: Bool
         let name: String
         let anchorID: String?
+        let leadingPadding: CGFloat
+        let trailingPadding: CGFloat
         let choose: () -> Void
         @ViewBuilder let label: () -> SegmentLabel
         @Environment(\.isEnabled) private var isEnabled
@@ -515,10 +522,13 @@ struct ToolbarSegmented<Choice: Hashable, Label: View>: View {
                         radius: scheme == .dark ? 3 : 1.5,
                         y: 1
                     )
-                    .contentShape(.capsule)
+                    .padding(.leading, leadingPadding)
+                    .padding(.trailing, trailingPadding)
+                    .padding(.vertical, 3)
+                    .contentShape(.rect)
             }
             .buttonStyle(FlatNoDimButtonStyle())
-            .contentShape(.capsule)
+            .contentShape(.rect)
             .background {
                 if let anchorID {
                     ToolbarFrameAnchor(id: anchorID)
