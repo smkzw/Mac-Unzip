@@ -226,8 +226,13 @@ public struct ArchiveInfo: Sendable, Hashable {
     /// Distinct top-level names that are real content: Finder sidecars
     /// (`__MACOSX`, `._name`) are metadata, not content.
     public var topLevelItems: [String] {
+        topLevelItems(skippingSystemJunk: false, restoringMacMetadata: true)
+    }
+
+    public func topLevelItems(skippingSystemJunk skip: Bool, restoringMacMetadata restore: Bool = false) -> [String] {
         var items: Set<String> = []
-        for entry in entries where !entry.isUnsafe && !entry.isFinderMetadata {
+        for entry in entries where !entry.isUnsafe {
+            if skip ? SystemJunkFilter.matches(entry) : (restore && entry.isFinderMetadata) { continue }
             guard let slash = entry.path.firstIndex(of: "/") else {
                 items.insert(entry.path)
                 continue
@@ -261,6 +266,7 @@ public struct ExtractionReport: Hashable, Sendable {
     public var publishedFiles = 0
     /// Regular files skipped by a conflict decision (including files under a skipped directory).
     public var skippedConflicts = 0
+    public var skippedSystemJunkCount = 0
     public var bytes: UInt64 = 0
     /// Files renamed because they collided case-insensitively (`A.txt` + `a.txt`).
     public var renamed = 0

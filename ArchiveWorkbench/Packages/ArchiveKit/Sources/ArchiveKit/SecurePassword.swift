@@ -114,13 +114,25 @@ public final class SecurePassword: @unchecked Sendable {
         let view = UnsafeRawBufferPointer(start: _bytes.baseAddress, count: _count)
         return try body(view)
     }
-
-    // MARK: - Prevent accidental leakage
-
-    public var description: String { "SecurePassword(\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022})" }
-    public var debugDescription: String { "SecurePassword(count: \(_count))" }
 }
 
-// MARK: - CustomStringConvertible / CustomDebugStringConvertible
+// Keep containers redacted even if their other fields change in the future.
+extension SecurePassword: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String { "<redacted>" }
+    public var debugDescription: String { "<redacted>" }
+}
 
-extension SecurePassword: CustomStringConvertible, CustomDebugStringConvertible {}
+extension OpenArchive: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String { "<redacted>" }
+    public var debugDescription: String { "<redacted>" }
+}
+
+extension CreationRequest: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String { "<redacted>" }
+    public var debugDescription: String { "<redacted>" }
+}
+
+extension SevenZip.Command: CustomStringConvertible, CustomDebugStringConvertible {
+    var description: String { "<redacted>" }
+    var debugDescription: String { "<redacted>" }
+}

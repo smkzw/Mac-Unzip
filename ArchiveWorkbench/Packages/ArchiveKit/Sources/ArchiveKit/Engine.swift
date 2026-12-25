@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public struct EngineConfiguration: Sendable {
     /// Where listings are cached. Nil disables the cache.
@@ -54,6 +55,7 @@ public struct ExtractOptions: Sendable {
     /// Apply Finder tags, icons and attributes from `__MACOSX` / `._` sidecars
     /// to their files instead of leaving the sidecars around.
     public var restoreMacMetadata = true
+    public var skipSystemJunk = false
 
     public init() {}
 }
@@ -123,6 +125,27 @@ public struct OpenArchive: Sendable {
 
     // MARK: Reading
 
+    /// A visible listing alone proves nothing about the content password.
+    /// Encrypted headers, in contrast, have already been decrypted during open.
+    @concurrent
+    public func validatePassword() async throws {
+        guard info.needsPassword else { return }
+        guard password != nil else { throw ArchiveError.passwordRequired }
+        if info.hasEncryptedHeaders { return }
+        if case .zip = source { return try await validateZIPPassword() }
+        guard let entry = info.entries.lazy.filter({ $0.isEncrypted && $0.isRegularFile })
+            .min(by: { $0.size < $1.size }) else { throw ArchiveError.passwordRequired }
+        try await validateThroughSevenZip(entry)
+    }
+
+    private func validateThroughSevenZip(_ entry: Entry) async throws {
+        let count = Mutex<UInt64>(0)
+        try await SevenZip.stream(url, entry: toolName(entry), password: password) { chunk in
+            count.withLock { $0 += UInt64(chunk.count) }
+        }
+        guard count.withLock({ $0 }) == entry.size else { throw ArchiveError.corrupted("size mismatch") }
+    }
+
     /// ZIP central directories can be listed even with a wrong password.
     @concurrent
     public func validateZIPPassword() async throws {
@@ -131,10 +154,8 @@ public struct OpenArchive: Sendable {
             .min(by: { $0.size < $1.size }) else { throw ArchiveError.passwordRequired }
         do {
             try ZipReader.stream(zip, index: entry.id, password: password) { _ in try Task.checkCancellation() }
-        } catch ArchiveError.corrupted {
-            throw ArchiveError.wrongPassword
         } catch let error as ArchiveError where error == .unsupportedMethod || error == .unsupportedEncryption {
-            try await SevenZip.stream(url, entry: toolName(entry), password: password) { _ in }
+            try await validateThroughSevenZip(entry)
         }
     }
 
@@ -297,10 +318,18 @@ public struct OpenArchive: Sendable {
         progress: ProgressHandler? = nil
     ) async throws -> ExtractionOutcome {
         try await cancelledAsError {
-        let selection = options.restoreMacMetadata ? Self.withSidecars(selection, in: info.entries) : selection
-        let (entries, expandedBytes) = try checkBudget(selection, options: options)
-        let quarantine = Quarantine.value(of: url)
+        try Task.checkCancellation()
         var layout = try Self.layout(destination, info: info, selection: selection, options: options)
+        let restore = options.restoreMacMetadata && !options.skipSystemJunk
+        let selected = restore ? Self.withSidecars(selection, in: info.entries) : selection
+        let (entries, expandedBytes, skipped) = try checkBudget(selected, options: options)
+        if skipped > 0 && entries.isEmpty {
+            var report = ExtractionReport()
+            report.skippedSystemJunkCount = skipped
+            return ExtractionOutcome(destination: layout.parent, report: report)
+        }
+        let effective = skipped > 0 ? Set(entries.map(\.id)) : selected
+        let quarantine = Quarantine.value(of: url)
         let staging = layout.parent.appendingPathComponent(
             ".macunzip-partial-\(UUID().uuidString)"
         )
@@ -312,7 +341,7 @@ public struct OpenArchive: Sendable {
         var report: ExtractionReport
         do {
             report = try await extract(
-                into: staging, entries: entries, selection: selection, expandedBytes: expandedBytes,
+                into: staging, entries: entries, selection: effective, expandedBytes: expandedBytes,
                 options: options, quarantine: quarantine, progress: progress
             )
         } catch {
@@ -342,20 +371,28 @@ public struct OpenArchive: Sendable {
             cleanUp = false // Never discard an original that could not be restored.
             throw ArchiveError.io("recover original items in \(staging.path)")
         }
+        report.skippedSystemJunkCount = skipped
         report.skippedConflicts = final.skipped
         report.publishedFiles = count - final.skipped
         return ExtractionOutcome(destination: final.destination, report: report)
         }
     }
 
-    private func checkBudget(_ selection: Set<Int>?, options: ExtractOptions) throws -> (entries: [Entry], bytes: UInt64) {
-        if info.needsPassword, password == nil { throw ArchiveError.passwordRequired }
+    private func checkBudget(_ selection: Set<Int>?, options: ExtractOptions) throws -> (entries: [Entry], bytes: UInt64, skipped: Int) {
+        var skipped = 0
         var entries: [Entry] = []
         var bytes: UInt64 = 0
         for entry in info.entries where selection?.contains(entry.id) ?? true {
+            if options.skipSystemJunk && SystemJunkFilter.matches(entry) {
+                skipped += 1
+                continue
+            }
             entries.append(entry)
             bytes &+= entry.size
         }
+        try Task.checkCancellation()
+        if skipped > 0 && entries.isEmpty { return ([], 0, skipped) }
+        if info.needsPassword, password == nil { throw ArchiveError.passwordRequired }
         let estimate = ResourceEstimate(
             compressedBytes: compressedSize, expandedBytes: bytes, entries: UInt64(entries.count), depth: UInt64(info.maximumDepth)
         )
@@ -367,7 +404,7 @@ public struct OpenArchive: Sendable {
         case .blockNonOverrideable(let reason):
             throw ArchiveError.resourceLimit(String(describing: reason))
         }
-        return (entries, bytes)
+        return (entries, bytes, skipped)
     }
 
     /// A selection with what it is missing of itself: the sidecars Finder keeps
@@ -429,17 +466,18 @@ public struct OpenArchive: Sendable {
             layout.mode = .loose
             return layout
         }
-        let items = info.topLevelItems
-        // With metadata kept as files, sidecars are items too and need a containing folder.
-        let sidecars = options.restoreMacMetadata ? 0 : info.entries.filter { $0.isMacMetadataSidecar }.count
-        guard items.count == 1, sidecars == 0, let item = items.first else { return layout }
+        if !options.skipSystemJunk && !options.restoreMacMetadata && info.entries.contains(where: \.isMacMetadataSidecar) {
+            return layout
+        }
+        let items = info.topLevelItems(skippingSystemJunk: options.skipSystemJunk, restoringMacMetadata: options.restoreMacMetadata)
+        guard items.count == 1, let item = items.first else { return layout }
         let exact = info.entries.first { $0.path == item }
         let isFolder = exact?.isDirectory ?? true
         if !isFolder {
             // A lone file (`data.csv.gz`, or an archive holding one document) comes out as that file.
             layout.name = item
             layout.mode = .single
-        } else if item.caseInsensitiveCompare(layout.name) == .orderedSame {
+        } else if options.skipSystemJunk || item.caseInsensitiveCompare(layout.name) == .orderedSame {
             // `Trip.zip` holding `Trip/`: the folder comes out directly, as Finder does.
             layout.name = item
             layout.mode = .single
@@ -552,7 +590,7 @@ public struct OpenArchive: Sendable {
                 progress: progress
             )
         }
-        if options.restoreMacMetadata {
+        if options.restoreMacMetadata && !options.skipSystemJunk {
             report.unpackedMetadata = MacMetadata.unpack(in: staging, entries: entries, quarantine: quarantine)
         }
         return report
@@ -598,12 +636,19 @@ public struct OpenArchive: Sendable {
             }
         }
         let soloIDs = Set(solo.map(\.id))
-        if selection != nil { include = written.filter { !soloIDs.contains($0.id) }.map(toolName) }
+        if selection != nil {
+            // A directory include makes 7zz recursively include unselected children.
+            // Create explicit folders ourselves, even when all their children were skipped.
+            let root = try ExtractionRoot(url: staging, quarantine: quarantine)
+            for directory in written where directory.isDirectory { try root.ensureDirectory(directory.path) }
+            include = written.filter { !$0.isDirectory && !soloIDs.contains($0.id) }.map(toolName)
+        }
         if selection == nil { exclude += solo.map(toolName).filter { !Self.hasLineBreak($0) } }
 
         let files = written.filter { !$0.isDirectory }.count
         let total = expandedBytes
-        let problems = written.count == solo.count ? [] : try await SevenZip.extract(url, into: staging, password: password, include: include, exclude: exclude) { percent in
+        let needsTool = selection == nil ? written.count > solo.count : !include.isEmpty
+        let problems = !needsTool ? [] : try await SevenZip.extract(url, into: staging, password: password, include: include, exclude: exclude) { percent in
             progress?(
                 Progress(completedBytes: total / 100 * UInt64(percent), totalBytes: total, totalItems: files)
             )
