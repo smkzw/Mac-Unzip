@@ -200,6 +200,10 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
     private var folderChoiceEdited = false
     var skipSystemJunk = AppPreferences.skipSystemJunk {
         didSet {
+            let expected: NSControl.StateValue = skipSystemJunk ? .on : .off
+            if skipSystemJunkCheckbox.state != expected {
+                skipSystemJunkCheckbox.state = expected
+            }
             guard !folderChoiceEdited, let smartDefault else { return }
             let create = smartDefault(skipSystemJunk)
             createFolderCheckbox.state = create ? .on : .off
@@ -209,6 +213,7 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
     }
     let createFolderCheckbox: NSButton
     let folderNameField: NSTextField
+    let skipSystemJunkCheckbox: NSButton
     let revealCheckbox: NSButton
     let conflictPopup: NSPopUpButton
     let view: NSView
@@ -232,6 +237,10 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
         folderNameField.translatesAutoresizingMaskIntoConstraints = false
         folderNameField.widthAnchor.constraint(greaterThanOrEqualToConstant: 210).isActive = true
 
+        skipSystemJunkCheckbox = NSButton(checkboxWithTitle: L("干净解压（自动跳过系统垃圾文件）"), target: nil, action: nil)
+        skipSystemJunkCheckbox.state = AppPreferences.skipSystemJunk ? .on : .off
+        skipSystemJunkCheckbox.setAccessibilityIdentifier("openPanel.skipSystemJunk")
+
         revealCheckbox = NSButton(checkboxWithTitle: L("完成后在 Finder 中显示"), target: nil, action: nil)
         revealCheckbox.state = AppPreferences.revealAfterExtraction ? .on : .off
 
@@ -252,22 +261,30 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
         row1.alignment = .centerY
         row1.spacing = 8
 
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let row2Spacer = NSView()
+        row2Spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        let row2 = NSStackView(views: [revealCheckbox, spacer, conflictLabel, conflictPopup])
+        let row2 = NSStackView(views: [skipSystemJunkCheckbox, row2Spacer])
         row2.orientation = .horizontal
         row2.alignment = .centerY
         row2.spacing = 8
 
-        let stack = NSStackView(views: [row1, row2])
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let row3 = NSStackView(views: [revealCheckbox, spacer, conflictLabel, conflictPopup])
+        row3.orientation = .horizontal
+        row3.alignment = .centerY
+        row3.spacing = 8
+
+        let stack = NSStackView(views: [row1, row2, row3])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 10
+        stack.spacing = 9
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 76))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 104))
         container.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
@@ -276,16 +293,19 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
             stack.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             row1.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32),
             row2.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32),
+            row3.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32),
         ])
         container.layoutSubtreeIfNeeded()
         let fit = container.fittingSize
-        container.frame = NSRect(x: 0, y: 0, width: max(480, fit.width), height: max(76, fit.height))
+        container.frame = NSRect(x: 0, y: 0, width: max(480, fit.width), height: max(104, fit.height))
         view = container
 
         super.init()
         folderNameField.delegate = self
         createFolderCheckbox.target = self
         createFolderCheckbox.action = #selector(toggleFolderField)
+        skipSystemJunkCheckbox.target = self
+        skipSystemJunkCheckbox.action = #selector(toggleSkipSystemJunk)
     }
 
     convenience init(session: DocumentSession, selection: Set<Int>) {
@@ -327,6 +347,10 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
         if folderNameField.isEnabled {
             folderNameField.window?.makeFirstResponder(folderNameField)
         }
+    }
+
+    @objc private func toggleSkipSystemJunk() {
+        skipSystemJunk = (skipSystemJunkCheckbox.state == .on)
     }
 
     private var invalidName: Bool {
@@ -378,7 +402,14 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
 @MainActor
 @Observable
 final class AppModel {
-    static let shared = AppModel()
+    static let shared: AppModel = {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--ui-showcase") {
+            return AppModel(passwordBook: PasswordBookStore(backend: InMemoryPasswordStorageBackend()))
+        }
+        #endif
+        return AppModel()
+    }()
 
     private let dropRouter = DropRouter()
     let dropOverlay = DropOverlayState()
@@ -438,6 +469,7 @@ final class AppModel {
     #if DEBUG
     var debugShowcaseCapsule: ShowcaseCapsuleState?
     var debugShowcaseConflict: ConflictDisplay?
+    var debugShowcaseLockRemember: (save: Bool, label: String)?
     #endif
 
     init(engine: ArchiveEngine = ArchiveEngine(), passwordBook: PasswordBookStore = PasswordBookStore()) {
@@ -702,22 +734,46 @@ final class AppModel {
         }
     }
 
-    /// What became of an extraction: a word of success, and the problems if any.
-    func extracted(_ outcome: ExtractionOutcome, revealOverride: Bool? = nil) {
-        let report = outcome.report
-        if report.publishedFiles == 0, report.skippedConflicts > 0, report.isComplete {
-            notify("info.circle", L("已跳过全部同名文件"))
-            return
+    /// Builds the user-facing toast summary for an extraction report, including skipped system junk counts.
+    static func extractionToast(for report: ExtractionReport, destination: URL) -> (symbol: String, text: String, showsReveal: Bool) {
+        let name = destination.lastPathComponent
+        let junkSuffix = report.skippedSystemJunkCount > 0
+            ? " · " + L("已跳过 %lld 个系统文件", report.skippedSystemJunkCount)
+            : ""
+        if report.isComplete, report.publishedFiles == 0, report.skippedConflicts > 0 {
+            return ("info.circle", L("已跳过全部同名文件") + junkSuffix, false)
         }
-        if revealOverride ?? AppPreferences.revealAfterExtraction { reveal(outcome.destination) }
-        let name = outcome.destination.lastPathComponent
+        if report.isComplete, report.publishedFiles == 0, report.skippedSystemJunkCount > 0,
+           report.skippedUnsafe + report.skippedLinks == 0 {
+            return ("info.circle", L("已跳过 %lld 个系统文件", report.skippedSystemJunkCount), false)
+        }
         if report.isComplete {
             let skipped = report.skippedUnsafe + report.skippedLinks
             var text = skipped > 0
                 ? L("已解压 %@，其中 %lld 个不安全的项目已跳过", name, skipped)
                 : L("已解压 %lld 个项目到“%@”", report.publishedFiles, name)
             if report.skippedConflicts > 0 { text += L("，跳过 %lld 个同名文件", report.skippedConflicts) }
-            notify("checkmark.circle.fill", text, actionTitle: L("在 Finder 中显示")) { [reveal] in reveal(outcome.destination) }
+            text += junkSuffix
+            return ("checkmark.circle.fill", text, true)
+        }
+        return ("exclamationmark.triangle.fill", L("部分项目未能解压") + junkSuffix, true)
+    }
+
+    static func extractionToast(for outcome: ExtractionOutcome) -> (symbol: String, text: String, showsReveal: Bool) {
+        extractionToast(for: outcome.report, destination: outcome.destination)
+    }
+
+    /// What became of an extraction: a word of success, and the problems if any.
+    func extracted(_ outcome: ExtractionOutcome, revealOverride: Bool? = nil) {
+        let report = outcome.report
+        let toastInfo = Self.extractionToast(for: outcome)
+        if !toastInfo.showsReveal {
+            notify(toastInfo.symbol, toastInfo.text)
+            return
+        }
+        if revealOverride ?? AppPreferences.revealAfterExtraction { reveal(outcome.destination) }
+        if report.isComplete {
+            notify(toastInfo.symbol, toastInfo.text, actionTitle: L("在 Finder 中显示")) { [reveal] in reveal(outcome.destination) }
         } else {
             var failure = Failure(
                 title: L("已解压 %lld 个项目，%lld 个未能解压", report.publishedFiles, report.problems.count),
@@ -726,7 +782,7 @@ final class AppModel {
             )
             if report.problems.count > 12 { failure.details.append(L("以及另外 %lld 个", report.problems.count - 12)) }
             show(failure)
-            notify("exclamationmark.triangle.fill", L("部分项目未能解压"), actionTitle: L("在 Finder 中显示")) { [reveal] in reveal(outcome.destination) }
+            notify(toastInfo.symbol, toastInfo.text, actionTitle: L("在 Finder 中显示")) { [reveal] in reveal(outcome.destination) }
         }
     }
 

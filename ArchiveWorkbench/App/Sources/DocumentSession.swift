@@ -46,6 +46,10 @@ final class DocumentSession: Redacted {
         case none
     }
 
+    enum InspectorTab: Hashable {
+        case preview, info
+    }
+
     private enum Operation {
         case load(encoding: LegacyEncodingPreference)
         case extract(selection: Set<Int>, target: Target, overrideLimits: Bool, overrides: ExtractionOverrides?)
@@ -129,8 +133,14 @@ final class DocumentSession: Redacted {
     var showsPreview = AppPreferences.showPreview {
         didSet { AppPreferences.showPreview = showsPreview }
     }
+    var inspectorTab: InspectorTab = .preview
     /// The width of the right preview/info pane.
     var paneWidth: CGFloat = 340
+
+    func showSafetyInspector() {
+        inspectorTab = .info
+        showsPreview = true
+    }
 
     /// Adjusts the right-hand pane width from a horizontal drag delta (dragging left widens it).
     func resizePane(byDragDelta delta: CGFloat) {

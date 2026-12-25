@@ -133,6 +133,28 @@
         }
       }
     },
+    "%lld 个（解压时将跳过）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld (skipped during extraction)"
+          }
+        }
+      }
+    },
+    "%lld 条": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld saved"
+          }
+        }
+      }
+    },
     "3.7 · Tim Kientzle 等 · BSD": {
       "extractionState": "manual",
       "localizations": {
@@ -342,6 +364,17 @@
         }
       }
     },
+    "不安全路径": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsafe paths"
+          }
+        }
+      }
+    },
     "不支持添加“%@”。": {
       "extractionState": "manual",
       "localizations": {
@@ -529,6 +562,28 @@
         }
       }
     },
+    "保存": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "保存到本机密码本（仅存钥匙串）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save to Password Book (Keychain only)"
+          }
+        }
+      }
+    },
     "保留两者": {
       "extractionState": "manual",
       "localizations": {
@@ -668,6 +723,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Close Other Tabs"
+          }
+        }
+      }
+    },
+    "关闭提示": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss notice"
           }
         }
       }
@@ -833,6 +899,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Creation"
+          }
+        }
+      }
+    },
+    "删除": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
           }
         }
       }
@@ -1255,6 +1332,17 @@
         }
       }
     },
+    "含风险路径": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsafe paths"
+          }
+        }
+      }
+    },
     "固实": {
       "extractionState": "manual",
       "localizations": {
@@ -1284,6 +1372,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show Archive in Finder"
+          }
+        }
+      }
+    },
+    "备注（可选）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Label (optional)"
+          }
+        }
+      }
+    },
+    "备注（可选），如：某 CRO / 项目代号": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Label (optional), e.g., vendor or project code"
           }
         }
       }
@@ -1420,6 +1530,39 @@
         }
       }
     },
+    "密码仅保存在本机 macOS 钥匙串，不写入偏好或日志。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passwords are stored only in your local macOS Keychain—never in preferences or logs."
+          }
+        }
+      }
+    },
+    "密码本": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password Book"
+          }
+        }
+      }
+    },
+    "密码本解锁": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password Book"
+          }
+        }
+      }
+    },
     "将 %@ 格式默认设为 Mac 解霸？": {
       "extractionState": "manual",
       "localizations": {
@@ -1464,6 +1607,17 @@
         }
       }
     },
+    "将原样保留": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept as stored"
+          }
+        }
+      }
+    },
     "将解压至：%@": {
       "extractionState": "manual",
       "localizations": {
@@ -1471,6 +1625,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extracts to: %@"
+          }
+        }
+      }
+    },
+    "尚未使用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Never used"
           }
         }
       }
@@ -1493,6 +1658,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nested"
+          }
+        }
+      }
+    },
+    "嵌套 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nested %lld"
+          }
+        }
+      }
+    },
+    "嵌套压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nested archives"
           }
         }
       }
@@ -1585,6 +1772,17 @@
         }
       }
     },
+    "已用密码本自动解锁": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlocked using Password Book"
+          }
+        }
+      }
+    },
     "已解压 %@，其中 %lld 个不安全的项目已跳过": {
       "extractionState": "manual",
       "localizations": {
@@ -1651,6 +1849,17 @@
         }
       }
     },
+    "已解锁，但未能保存密码": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlocked, but the password couldn’t be saved"
+          }
+        }
+      }
+    },
     "已跳过": {
       "extractionState": "manual",
       "localizations": {
@@ -1658,6 +1867,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Skipped"
+          }
+        }
+      }
+    },
+    "已跳过 %lld 个系统文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped %lld system items"
           }
         }
       }
@@ -1691,6 +1911,61 @@
           "stringUnit": {
             "state": "translated",
             "value": "Common Destinations"
+          }
+        }
+      }
+    },
+    "常规": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal"
+          }
+        }
+      }
+    },
+    "干净解压": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean extraction"
+          }
+        }
+      }
+    },
+    "干净解压已关闭": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean extraction off"
+          }
+        }
+      }
+    },
+    "干净解压已开启": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean extraction on"
+          }
+        }
+      }
+    },
+    "干净解压（自动跳过系统垃圾文件）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean extraction (skip system junk files)"
           }
         }
       }
@@ -1981,6 +2256,17 @@
         }
       }
     },
+    "找不到该条目，可能已被删除。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This entry could not be found. It may have been deleted."
+          }
+        }
+      }
+    },
     "找到 %lld 个项目": {
       "extractionState": "manual",
       "localizations": {
@@ -2120,6 +2406,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Operation Failed"
+          }
+        }
+      }
+    },
+    "操作失败，请稍后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The operation failed. Please try again."
           }
         }
       }
@@ -2289,6 +2586,17 @@
         }
       }
     },
+    "新密码": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New password"
+          }
+        }
+      }
+    },
     "新建压缩包…": {
       "extractionState": "manual",
       "localizations": {
@@ -2307,6 +2615,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "New files could not be encrypted."
+          }
+        }
+      }
+    },
+    "无": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
           }
         }
       }
@@ -2355,6 +2674,17 @@
         }
       }
     },
+    "无法访问系统钥匙串，请稍后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not access Keychain. Please try again."
+          }
+        }
+      }
+    },
     "无法读取所选文件。": {
       "extractionState": "manual",
       "localizations": {
@@ -2362,6 +2692,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unable to read the selected file."
+          }
+        }
+      }
+    },
+    "无法读取该密码，它可能已被删除。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read this password. It may have been deleted."
           }
         }
       }
@@ -2406,6 +2747,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Showing first %1$@ of %2$@ items"
+          }
+        }
+      }
+    },
+    "显示密码": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show password"
           }
         }
       }
@@ -2465,6 +2817,17 @@
         }
       }
     },
+    "最近使用：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last used: %@"
+          }
+        }
+      }
+    },
     "最近打开": {
       "extractionState": "manual",
       "localizations": {
@@ -2498,6 +2861,28 @@
         }
       }
     },
+    "未命名": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untitled"
+          }
+        }
+      }
+    },
+    "条目组成": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contents"
+          }
+        }
+      }
+    },
     "查看 %lld 条明细": {
       "extractionState": "manual",
       "localizations": {
@@ -2505,6 +2890,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "View %lld Details"
+          }
+        }
+      }
+    },
+    "查看解压前检查摘要": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View pre-extraction safety summary"
           }
         }
       }
@@ -2872,6 +3268,17 @@
         }
       }
     },
+    "添加": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        }
+      }
+    },
     "添加…": {
       "extractionState": "manual",
       "localizations": {
@@ -3180,6 +3587,28 @@
         }
       }
     },
+    "系统垃圾文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System junk files"
+          }
+        }
+      }
+    },
+    "系统文件 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System files %lld"
+          }
+        }
+      }
+    },
     "约 %lld 分 %lld 秒": {
       "extractionState": "manual",
       "localizations": {
@@ -3257,6 +3686,17 @@
         }
       }
     },
+    "编辑备注": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit label"
+          }
+        }
+      }
+    },
     "缺少分卷": {
       "extractionState": "manual",
       "localizations": {
@@ -3286,6 +3726,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Create folder"
+          }
+        }
+      }
+    },
+    "自动跳过 __MACOSX、.DS_Store、Thumbs.db 等系统文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically skip __MACOSX, .DS_Store, Thumbs.db, and similar files"
           }
         }
       }
@@ -3466,6 +3917,17 @@
         }
       }
     },
+    "解压前检查": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before extraction"
+          }
+        }
+      }
+    },
     "解压后大小": {
       "extractionState": "manual",
       "localizations": {
@@ -3517,6 +3979,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extraction Finished with Exceptions"
+          }
+        }
+      }
+    },
+    "解压时自动跳过": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped on extract"
           }
         }
       }
@@ -3781,6 +4254,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld Encrypted Archives Are Still Locked"
+          }
+        }
+      }
+    },
+    "还没有保存的密码。解锁加密压缩包时勾选保存，或在此直接添加。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No saved passwords yet. Save one while unlocking an archive, or add it above."
           }
         }
       }
@@ -4104,6 +4588,17 @@
         }
       }
     },
+    "钥匙串中的数据格式无效。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Keychain item has an invalid format."
+          }
+        }
+      }
+    },
     "链接": {
       "extractionState": "manual",
       "localizations": {
@@ -4133,6 +4628,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Descending"
+          }
+        }
+      }
+    },
+    "隐藏密码": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide password"
+          }
+        }
+      }
+    },
+    "需留意": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review"
           }
         }
       }
@@ -4221,6 +4738,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Preview"
+          }
+        }
+      }
+    },
+    "风险 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsafe %lld"
           }
         }
       }

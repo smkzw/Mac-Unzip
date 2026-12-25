@@ -246,6 +246,11 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
             try? await Task.sleep(for: .milliseconds(450))
             let model = AppModel.shared
             for flag in flags {
+                if flag.hasPrefix("lock-remember=") {
+                    model.debugShowcaseLockRemember = (true, String(flag.dropFirst(14)))
+                }
+            }
+            for flag in flags {
                 if flag.hasPrefix("open=") {
                     let paths = flag.dropFirst(5).split(separator: ",").map { URL(fileURLWithPath: String($0)) }
                     for path in paths where FileManager.default.fileExists(atPath: path.path) {
@@ -370,6 +375,29 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
                         MainAppWindow.show()
                         try? await Task.sleep(for: .milliseconds(350))
                         model.current?.extractElsewhere()
+                    }
+                } else if flag == "show-info" {
+                    model.current?.showSafetyInspector()
+                } else if flag.hasPrefix("lock-remember=") {
+                    continue
+                } else if flag.hasPrefix("seed-book=") {
+                    guard model.passwordBook.usesMemoryBackend else { continue }
+                    let rawLabels = String(flag.dropFirst(10)).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                    for (index, label) in rawLabels.enumerated() {
+                        if let entry = try? model.passwordBook.save(password: "demo-secret-\(index + 1)", label: label),
+                           index == 0 {
+                            try? model.passwordBook.recordHit(id: entry.id, at: Date(timeIntervalSinceNow: -120))
+                        }
+                    }
+                } else if flag == "open-settings" {
+                    Task { @MainActor in
+                        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                        try? await Task.sleep(for: .milliseconds(400))
+                        let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+                        for win in NSApp.windows where win !== MainAppWindow.document && win.isVisible {
+                            if isDark { win.appearance = NSAppearance(named: .darkAqua) }
+                            win.makeKeyAndOrderFront(nil)
+                        }
                     }
                 }
             }

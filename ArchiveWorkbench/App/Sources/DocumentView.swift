@@ -9,6 +9,7 @@ struct DocumentView: View {
     @Environment(AppModel.self) private var model
     @Bindable var session: DocumentSession
     @State private var width: CGFloat = 0
+    @State private var dismissedNotice: SessionNoticeKind?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,6 +38,9 @@ struct DocumentView: View {
         }
         .background(Theme.dataSurface)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onChange(of: session.id) { _, _ in dismissedNotice = nil }
+        .onChange(of: session.autoUnlockedLabel != nil) { _, _ in dismissedNotice = nil }
+        .onChange(of: session.passwordSaveFailed) { _, _ in dismissedNotice = nil }
         .overlay {
             if session.lock != nil { LockView(session: session) }
         }
@@ -68,6 +72,14 @@ struct DocumentView: View {
                 if let warning = session.info?.warning, !warning.isEmpty {
                     ArchiveWarningBanner(warning: warning, canVerify: !session.busy) {
                         session.verify()
+                    }
+                }
+                if let notice = SessionNoticeKind.resolve(
+                    autoUnlockedLabel: session.autoUnlockedLabel,
+                    passwordSaveFailed: session.passwordSaveFailed
+                ), dismissedNotice != notice {
+                    SessionNoticeBanner(kind: notice) {
+                        dismissedNotice = notice
                     }
                 }
                 if session.rows.isEmpty {
@@ -156,10 +168,18 @@ struct EncodingMenu {
 // MARK: - 28pt Bottom Native Path Status Bar
 
 struct BottomStatusBar: View {
+    @Environment(AppModel.self) private var model
     @Bindable var session: DocumentSession
 
     private var crumbs: [(id: Int?, name: String)] {
         session.tree?.breadcrumb(to: session.folder) ?? []
+    }
+
+    private var safetyPresentation: SafetySummaryPresentation? {
+        _ = model.preferencesVersion
+        guard let summary = session.safetySummary else { return nil }
+        let presentation = SafetySummaryPresentation(summary: summary, skipSystemJunk: AppPreferences.skipSystemJunk)
+        return presentation.hasBottomBadge ? presentation : nil
     }
 
     var body: some View {
@@ -223,7 +243,35 @@ struct BottomStatusBar: View {
                 }
             }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 8)
+
+            if let safety = safetyPresentation {
+                Button {
+                    session.showSafetyInspector()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: safety.pillSymbol)
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text(safety.pillText)
+                            .font(Theme.micro.weight(.medium))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(safety.pillTone.colors.ink)
+                    .padding(.horizontal, 7)
+                    .frame(height: 20)
+                    .background(
+                        safety.pillTone == .plain ? Theme.dataSurface : safety.pillTone.colors.ground,
+                        in: .capsule
+                    )
+                    .overlay(Capsule().strokeBorder(safety.pillTone.colors.border, lineWidth: 0.75))
+                }
+                .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
+                .help(L("查看解压前检查摘要"))
+                .background(ToolbarFrameAnchor(id: "statusBar.safetyPill"))
+                .accessibilityIdentifier("statusBar.safetyPill")
+            }
 
             Text(summaryText)
                 .font(Theme.micro)
@@ -401,10 +449,109 @@ struct StateView: View {
     }
 }
 
+/// Notice state shown below the archive warning banner after unlocking.
+enum SessionNoticeKind: Equatable, Sendable {
+    case passwordSaveFailed
+    case autoUnlocked
+
+    static func resolve(autoUnlockedLabel: String?, passwordSaveFailed: Bool) -> SessionNoticeKind? {
+        if passwordSaveFailed { return .passwordSaveFailed }
+        if autoUnlockedLabel != nil { return .autoUnlocked }
+        return nil
+    }
+}
+
+/// Non-blocking notice banner with uniform border and soft semantic tint (LG-02 compliant).
+struct SessionNoticeBanner: View {
+    let kind: SessionNoticeKind
+    let dismiss: () -> Void
+
+    private var isWarning: Bool { kind == .passwordSaveFailed }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
+        let tint = isWarning ? Theme.warnSoft : Theme.accentSoft
+        let border = isWarning ? Theme.warnLine : Theme.accentLine
+        let iconColor = isWarning ? Theme.warn : Theme.accent
+        let symbol = isWarning ? "exclamationmark.triangle.fill" : "key.fill"
+        let text = isWarning ? L("已解锁，但未能保存密码") : L("已用密码本自动解锁")
+
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(iconColor)
+                Text(text)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button(action: dismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Theme.ink3)
+                        .frame(width: 18, height: 18)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("关闭提示"))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(tint, in: shape)
+            .overlay(shape.strokeBorder(border, lineWidth: 0.75))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Theme.dataSurface)
+            Rule()
+        }
+        .accessibilityIdentifier("document.sessionNotice")
+    }
+}
+
+/// One-shot password submission handed from `LockDraft` to `DocumentSession`.
+struct LockSubmission: Equatable, Redacted {
+    let password: String
+    let saveToPasswordBook: Bool
+    let label: String
+}
+
+/// Local transient lock-screen state wiped immediately on submit, cancel, or disappear.
+struct LockDraft: Equatable, Redacted {
+    var password = ""
+    var saveToPasswordBook = false
+    var label = ""
+
+    var canSubmit: Bool { !password.isEmpty }
+
+    mutating func takeSubmission() -> LockSubmission? {
+        guard !password.isEmpty else { return nil }
+        let submittedPassword = password
+        let shouldSave = saveToPasswordBook
+        let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        clearSecret()
+        return LockSubmission(
+            password: submittedPassword,
+            saveToPasswordBook: shouldSave,
+            label: shouldSave ? trimmedLabel : ""
+        )
+    }
+
+    mutating func clearSecret() {
+        password = ""
+    }
+
+    mutating func clearAll() {
+        password = ""
+        saveToPasswordBook = false
+        label = ""
+    }
+}
+
 /// Password unlock dialog using cool Liquid Glass.
 struct LockView: View, Redacted {
     @Bindable var session: DocumentSession
-    @State private var password = ""
+    @State private var draft = LockDraft()
 
     var body: some View {
         ZStack {
@@ -421,19 +568,39 @@ struct LockView: View, Redacted {
                     .font(Theme.body)
                     .foregroundStyle(Theme.ink3)
                     .multilineTextAlignment(.center)
-                FamilyField(autofocus: true) {
-                    SecureField(L("密码"), text: $password)
-                        .onSubmit { session.unlock(with: password) }
+                VStack(alignment: .leading, spacing: 8) {
+                    FamilyField(autofocus: true) {
+                        SecureField(L("密码"), text: $draft.password)
+                            .onSubmit { submit() }
+                    }
+                    .accessibilityIdentifier("lock.passwordField")
+                    Toggle(L("保存到本机密码本（仅存钥匙串）"), isOn: $draft.saveToPasswordBook)
+                        .toggleStyle(CheckboxStyle())
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink2)
+                        .accessibilityIdentifier("lock.saveToggle")
+                    if draft.saveToPasswordBook {
+                        FamilyField {
+                            TextField(L("备注（可选），如：某 CRO / 项目代号"), text: $draft.label)
+                                .onSubmit { submit() }
+                        }
+                        .accessibilityIdentifier("lock.labelField")
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
-                .frame(maxWidth: 280)
+                .frame(maxWidth: 300)
                 .padding(.top, 4)
+                .animation(.easeOut(duration: 0.14), value: draft.saveToPasswordBook)
                 HStack(spacing: 8) {
-                    Button(L("取消")) { session.dismissLock() }
-                        .keyboardShortcut(.cancelAction)
-                    Button(L("解锁")) { session.unlock(with: password) }
+                    Button(L("取消")) {
+                        draft.clearAll()
+                        session.dismissLock()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    Button(L("解锁")) { submit() }
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(PrimaryButtonStyle())
-                        .disabled(password.isEmpty)
+                        .disabled(!draft.canSubmit)
                 }
                 .padding(.top, 6)
             }
@@ -441,6 +608,24 @@ struct LockView: View, Redacted {
             .glassCard(radius: Theme.radiusLG)
             .frame(maxWidth: 400)
         }
+        .onAppear {
+            #if DEBUG
+            if let preset = AppModel.shared.debugShowcaseLockRemember {
+                draft.saveToPasswordBook = preset.save
+                draft.label = preset.label
+            }
+            #endif
+        }
+        .onDisappear { draft.clearAll() }
+    }
+
+    private func submit() {
+        guard let submission = draft.takeSubmission() else { return }
+        session.unlock(
+            password: submission.password,
+            saveToPasswordBook: submission.saveToPasswordBook,
+            label: submission.label
+        )
     }
 
     private var subtitle: String {

@@ -11,16 +11,13 @@ import UniformTypeIdentifiers
 /// segmented control, preview with subtle rounded corners & 2-column monospace
 /// metadata grid, and action bar including `解压此文件到…`.
 struct InspectorPane: View {
-    let session: DocumentSession
-    @State private var pane = Pane.preview
-
-    private enum Pane: Hashable { case preview, info }
+    @Bindable var session: DocumentSession
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Spacer(minLength: 0)
-                Segmented(selection: $pane, choices: [Pane.preview, .info], name: Self.name, height: 26) { pane in
+                Segmented(selection: $session.inspectorTab, choices: [DocumentSession.InspectorTab.preview, .info], name: Self.name, height: 26) { pane in
                     Text(Self.name(pane))
                 }
                 Spacer(minLength: 0)
@@ -28,7 +25,7 @@ struct InspectorPane: View {
             .frame(height: 38)
             .background(Theme.dataSurface)
             Rule()
-            switch pane {
+            switch session.inspectorTab {
             case .preview:
                 PreviewPane(session: session)
             case .info:
@@ -38,7 +35,7 @@ struct InspectorPane: View {
         .background(Theme.dataSurface)
     }
 
-    private static func name(_ pane: Pane) -> String {
+    private static func name(_ pane: DocumentSession.InspectorTab) -> String {
         pane == .preview ? L("预览") : L("信息")
     }
 }
@@ -389,6 +386,184 @@ struct PreviewPane: View {
     }
 }
 
+/// View-facing presentation of `ArchiveSafetySummary` for Inspector and bottom status pill.
+struct SafetySummaryPresentation: Equatable, Sendable {
+    let summary: ArchiveSafetySummary
+    let skipSystemJunk: Bool
+
+    var hasBottomBadge: Bool {
+        summary.unsafePathCount > 0 || summary.nestedArchiveCount > 0 || summary.systemJunkCount > 0
+    }
+
+    var statusTitle: String {
+        if summary.unsafePathCount > 0 { return L("含风险路径") }
+        if summary.nestedArchiveCount > 0 || summary.symlinkCount > 0 { return L("需留意") }
+        return L("常规")
+    }
+
+    var statusTone: Badge.Tone {
+        if summary.unsafePathCount > 0 { return .risk }
+        if summary.nestedArchiveCount > 0 || summary.symlinkCount > 0 { return .warn }
+        return .ok
+    }
+
+    var headerSymbol: String {
+        if summary.unsafePathCount > 0 { return "exclamationmark.shield.fill" }
+        if summary.nestedArchiveCount > 0 || summary.symlinkCount > 0 { return "shield.lefthalf.filled" }
+        return "shield.checkmark.fill"
+    }
+
+    var headerColor: Color {
+        if summary.unsafePathCount > 0 { return Theme.risk }
+        if summary.nestedArchiveCount > 0 || summary.symlinkCount > 0 { return Theme.warn }
+        return Theme.ok
+    }
+
+    var pillTone: Badge.Tone {
+        if summary.unsafePathCount > 0 { return .risk }
+        if summary.nestedArchiveCount > 0 { return .warn }
+        return .plain
+    }
+
+    var pillSymbol: String {
+        if summary.unsafePathCount > 0 { return "exclamationmark.triangle.fill" }
+        if summary.nestedArchiveCount > 0 { return "doc.zipper" }
+        return "sparkles"
+    }
+
+    var pillText: String {
+        var parts: [String] = []
+        if summary.unsafePathCount > 0 {
+            parts.append(L("风险 %lld", summary.unsafePathCount))
+        }
+        if summary.nestedArchiveCount > 0 {
+            parts.append(L("嵌套 %lld", summary.nestedArchiveCount))
+        }
+        if summary.systemJunkCount > 0 {
+            parts.append(L("系统文件 %lld", summary.systemJunkCount))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    var contentsText: String {
+        L("%lld 个文件，%lld 个文件夹", summary.fileCount, summary.folderCount)
+    }
+
+    var junkStatusText: String {
+        if summary.systemJunkCount > 0 {
+            return skipSystemJunk ? L("解压时自动跳过") : L("将原样保留")
+        }
+        return skipSystemJunk ? L("干净解压已开启") : L("干净解压已关闭")
+    }
+
+    var showsUnsafeRow: Bool { summary.unsafePathCount > 0 }
+    var showsSymlinkRow: Bool { summary.symlinkCount > 0 }
+}
+
+/// Pure opaque reading card summarizing archive contents and pre-extraction risks (LG-01 / LG-02).
+struct ArchiveSafetySummaryCard: View {
+    @Environment(AppModel.self) private var app
+    let summary: ArchiveSafetySummary
+
+    var body: some View {
+        let _ = app.preferencesVersion
+        let skipJunk = AppPreferences.skipSystemJunk
+        let presentation = SafetySummaryPresentation(summary: summary, skipSystemJunk: skipJunk)
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+        let rowShape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: presentation.headerSymbol)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(presentation.headerColor)
+                Text(L("解压前检查"))
+                    .font(Theme.caption.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                Spacer(minLength: 8)
+                Badge(presentation.statusTitle, tone: presentation.statusTone)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                SafetyMetricRow(label: L("条目组成")) {
+                    Text(presentation.contentsText)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink2)
+                        .monospacedDigit()
+                }
+                SafetyMetricRow(label: L("嵌套压缩包")) {
+                    Text(summary.nestedArchiveCount > 0 ? L("%lld 个", summary.nestedArchiveCount) : L("无"))
+                        .font(Theme.caption.weight(summary.nestedArchiveCount > 0 ? .medium : .regular))
+                        .foregroundStyle(summary.nestedArchiveCount > 0 ? Theme.warn : Theme.ink3)
+                        .monospacedDigit()
+                }
+                SafetyMetricRow(label: L("系统垃圾文件")) {
+                    HStack(spacing: 6) {
+                        Text(summary.systemJunkCount > 0 ? L("%lld 个", summary.systemJunkCount) : L("无"))
+                            .font(Theme.caption.weight(summary.systemJunkCount > 0 ? .medium : .regular))
+                            .foregroundStyle(summary.systemJunkCount > 0 ? Theme.ink2 : Theme.ink3)
+                            .monospacedDigit()
+                        Badge(presentation.junkStatusText, tone: summary.systemJunkCount > 0 && skipJunk ? .ok : .plain)
+                    }
+                }
+                if presentation.showsSymlinkRow {
+                    SafetyMetricRow(label: L("符号链接")) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "link")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Theme.high)
+                            Text(L("%lld 个", summary.symlinkCount))
+                                .font(Theme.caption.weight(.medium))
+                                .foregroundStyle(Theme.high)
+                                .monospacedDigit()
+                        }
+                    }
+                }
+            }
+
+            if presentation.showsUnsafeRow {
+                HStack(spacing: 7) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Theme.risk)
+                    Text(L("不安全路径"))
+                        .font(Theme.caption.weight(.medium))
+                        .foregroundStyle(Theme.risk)
+                    Spacer(minLength: 4)
+                    Text(L("%lld 个（解压时将跳过）", summary.unsafePathCount))
+                        .font(Theme.micro.weight(.medium))
+                        .foregroundStyle(Theme.risk)
+                        .monospacedDigit()
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(Theme.riskSoft, in: rowShape)
+                .overlay(rowShape.strokeBorder(Theme.riskLine, lineWidth: 0.75))
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.dataSubtle, in: shape)
+        .overlay(shape.strokeBorder(summary.unsafePathCount > 0 ? Theme.riskLine : Theme.line, lineWidth: 1))
+        .accessibilityIdentifier("inspector.safetySummary")
+    }
+}
+
+private struct SafetyMetricRow<Value: View>: View {
+    let label: String
+    @ViewBuilder let value: () -> Value
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(label)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.ink3)
+            Spacer(minLength: 4)
+            value()
+        }
+    }
+}
+
 /// Archive & selected item metadata pane.
 struct InfoPane: View {
     let session: DocumentSession
@@ -396,6 +571,12 @@ struct InfoPane: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if let summary = session.safetySummary {
+                    ArchiveSafetySummaryCard(summary: summary)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 12)
+                        .padding(.bottom, 4)
+                }
                 if let info = session.info { archive(info) }
                 Rule()
                 selection.padding(16)
@@ -571,7 +752,7 @@ private struct Detail: View {
         Text(label)
             .font(Theme.caption)
             .foregroundStyle(Theme.ink3)
-            .frame(width: wide ? nil : 68, alignment: .leading)
+            .frame(width: wide ? nil : 76, alignment: .leading)
     }
 
     private var figure: some View {

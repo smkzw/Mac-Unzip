@@ -136,7 +136,10 @@ final class ExtractionQueue: Identifiable {
             worker = nil
             isRunning = false
             if !isCancelled, doneCount == jobs.count {
-                app.notify("checkmark.circle.fill", L("已解压 %lld 个压缩包", jobs.count))
+                let skippedJunk = jobs.reduce(0) { $0 + ($1.report?.skippedSystemJunkCount ?? 0) }
+                let base = L("已解压 %lld 个压缩包", jobs.count)
+                let message = skippedJunk > 0 ? base + " · " + L("已跳过 %lld 个系统文件", skippedJunk) : base
+                app.notify("checkmark.circle.fill", message)
             }
         }
     }

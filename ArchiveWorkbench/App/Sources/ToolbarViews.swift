@@ -804,6 +804,13 @@ struct SplitExtractMenuButton: NSViewRepresentable {
             smartItem.state = AppPreferences.createContainingFolder ? .on : .off
             menu.addItem(smartItem)
 
+            let cleanItem = actionItem(L("干净解压")) {
+                AppPreferences.skipSystemJunk.toggle()
+                model.notifyPreferencesChanged()
+            }
+            cleanItem.state = AppPreferences.skipSystemJunk ? .on : .off
+            menu.addItem(cleanItem)
+
             let revealItem = actionItem(L("解压完成后在 Finder 中显示")) {
                 AppPreferences.revealAfterExtraction.toggle()
                 model.notifyPreferencesChanged()

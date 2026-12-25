@@ -7,22 +7,29 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     var body: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 14) {
-                VStack(spacing: 14) {
+            VStack(spacing: 12) {
+                HStack(alignment: .top, spacing: 14) {
                     ExtractionSettings()
-                    CreationSettings()
-                    CacheSettings()
-                }
-                VStack(spacing: 14) {
+                        .frame(maxWidth: .infinity, alignment: .top)
                     DefaultAppSettings()
+                        .frame(maxWidth: .infinity, alignment: .top)
+                }
+                PasswordBookSettings()
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(spacing: 12) {
+                        CreationSettings()
+                        CacheSettings()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .top)
                     AboutSettings()
+                        .frame(maxWidth: .infinity, alignment: .top)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            .padding(16)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(width: 820, height: 540)
+        .frame(width: 820, height: 616)
         .foregroundStyle(Theme.ink)
         .buttonStyle(SecondaryButtonStyle())
         .canvasWindow()
@@ -108,6 +115,7 @@ private struct Figure: View {
 
 private struct ExtractionSettings: View {
     @AppStorage(AppPreferences.Key.extractionDestination) private var rawDestination = "ask"
+    @AppStorage(AppPreferences.Key.skipSystemJunk) private var skipSystemJunk = true
     @AppStorage(AppPreferences.Key.revealAfterExtraction) private var revealAfterExtraction = false
     @AppStorage("extraction.container") private var createContainingFolder = true
     @AppStorage("extraction.conflict") private var rawConflictPolicy = AppPreferences.DefaultConflictPolicy.ask.rawValue
@@ -193,6 +201,29 @@ private struct ExtractionSettings: View {
                 ))
                 .toggleStyle(CheckboxStyle(showsLabel: false))
             }
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("干净解压"))
+                        .foregroundStyle(Theme.ink2)
+                    Text(L("自动跳过 __MACOSX、.DS_Store、Thumbs.db 等系统文件"))
+                        .font(Theme.micro)
+                        .foregroundStyle(Theme.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 12)
+                Toggle(L("干净解压"), isOn: Binding(
+                    get: { skipSystemJunk },
+                    set: {
+                        skipSystemJunk = $0
+                        AppModel.shared.notifyPreferencesChanged()
+                    }
+                ))
+                .toggleStyle(CheckboxStyle(showsLabel: false))
+                .background(ToolbarFrameAnchor(id: "settings.skipSystemJunk", value: skipSystemJunk ? "1" : "0"))
+                .accessibilityIdentifier("settings.skipSystemJunk")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
             Setting(L("解压完成后在 Finder 中显示")) {
                 Toggle(L("解压完成后在 Finder 中显示"), isOn: Binding(
                     get: { revealAfterExtraction },
@@ -238,6 +269,307 @@ private struct ExtractionSettings: View {
             AppPreferences.recordExtractionDestination(url)
             AppModel.shared.notifyPreferencesChanged()
         }
+    }
+}
+
+/// View model backing the Settings Password Book section; keeps revealed secrets transient and redacted.
+@MainActor
+@Observable
+final class PasswordBookViewModel: Redacted {
+    private let store: PasswordBookStore
+    var newPassword = ""
+    var newLabel = ""
+    private(set) var revealedID: UUID?
+    private(set) var revealedSecret: String?
+    var editingID: UUID?
+    var editingLabel = ""
+    private(set) var errorMessage: String?
+
+    init(store: PasswordBookStore) {
+        self.store = store
+    }
+
+    var entries: [PasswordBookEntry] { store.entries() }
+    var canAdd: Bool { !newPassword.isEmpty }
+
+    func addEntry() {
+        let candidate = newPassword
+        guard !candidate.isEmpty else {
+            errorMessage = L("请输入密码。")
+            return
+        }
+        let trimmedLabel = newLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try store.save(password: candidate, label: trimmedLabel)
+            newPassword = ""
+            newLabel = ""
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.describe(error)
+        }
+    }
+
+    func toggleReveal(for id: UUID) {
+        if revealedID == id {
+            clearRevealedSecret()
+            return
+        }
+        clearRevealedSecret()
+        do {
+            guard let secret = try store.password(for: id) else {
+                errorMessage = L("无法读取该密码，它可能已被删除。")
+                return
+            }
+            revealedID = id
+            revealedSecret = secret
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.describe(error)
+        }
+    }
+
+    func beginEdit(_ entry: PasswordBookEntry) {
+        editingID = entry.id
+        editingLabel = entry.label
+        errorMessage = nil
+    }
+
+    func cancelEdit() {
+        editingID = nil
+        editingLabel = ""
+    }
+
+    func commitEdit() {
+        guard let id = editingID else { return }
+        let trimmed = editingLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try store.updateLabel(id: id, label: trimmed)
+            cancelEdit()
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.describe(error)
+        }
+    }
+
+    func delete(id: UUID) {
+        if revealedID == id { clearRevealedSecret() }
+        if editingID == id { cancelEdit() }
+        do {
+            try store.delete(id: id)
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.describe(error)
+        }
+    }
+
+    func clearRevealedSecret() {
+        revealedID = nil
+        revealedSecret = nil
+    }
+
+    func clearTransientSecrets() {
+        clearRevealedSecret()
+        newPassword = ""
+        errorMessage = nil
+    }
+
+    private static func describe(_ error: Error) -> String {
+        switch error as? PasswordBookError {
+        case .emptyPassword: L("请输入密码。")
+        case .missingEntry: L("找不到该条目，可能已被删除。")
+        case .invalidData: L("钥匙串中的数据格式无效。")
+        case .keychain: L("无法访问系统钥匙串，请稍后重试。")
+        case nil: L("操作失败，请稍后重试。")
+        }
+    }
+}
+
+private struct PasswordBookSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        PasswordBookCard(store: app.passwordBook)
+    }
+}
+
+private struct PasswordBookCard: View {
+    @State private var viewModel: PasswordBookViewModel
+
+    init(store: PasswordBookStore) {
+        _viewModel = State(initialValue: PasswordBookViewModel(store: store))
+    }
+
+    var body: some View {
+        let entries = viewModel.entries
+        Card(
+            L("密码本"),
+            trailing: AnyView(
+                Badge(L("%lld 条", entries.count), tone: entries.isEmpty ? .plain : .accent)
+                    .monospacedDigit()
+            )
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L("密码仅保存在本机 macOS 钥匙串，不写入偏好或日志。"))
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.ink3)
+
+                HStack(spacing: 8) {
+                    FamilyField {
+                        SecureField(L("新密码"), text: $viewModel.newPassword)
+                            .onSubmit { viewModel.addEntry() }
+                    }
+                    .frame(maxWidth: 240)
+                    FamilyField {
+                        TextField(L("备注（可选）"), text: $viewModel.newLabel)
+                            .onSubmit { viewModel.addEntry() }
+                    }
+                    Button(L("添加")) { viewModel.addEntry() }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(!viewModel.canAdd)
+                }
+
+                if let errorMessage = viewModel.errorMessage {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.risk)
+                        Text(errorMessage)
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.risk)
+                    }
+                }
+
+                let listShape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
+                if entries.isEmpty {
+                    Text(L("还没有保存的密码。解锁加密压缩包时勾选保存，或在此直接添加。"))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 12)
+                        .background(Theme.dataSubtle, in: listShape)
+                        .overlay(listShape.strokeBorder(Theme.line, lineWidth: 0.75))
+                } else {
+                    let listContent = VStack(spacing: 0) {
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                            entryRow(entry)
+                            if index < entries.count - 1 {
+                                Rule()
+                            }
+                        }
+                    }
+                    Group {
+                        if entries.count > 4 {
+                            ScrollView { listContent }
+                                .frame(maxHeight: 196)
+                        } else {
+                            listContent
+                        }
+                    }
+                    .background(Theme.dataSubtle, in: listShape)
+                    .clipShape(listShape)
+                    .overlay(listShape.strokeBorder(Theme.line, lineWidth: 0.75))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 4)
+            .padding(.bottom, 12)
+        }
+        .background(ToolbarFrameAnchor(id: "settings.passwordBook", value: "\(entries.count)"))
+        .accessibilityIdentifier("settings.passwordBook")
+        .onDisappear { viewModel.clearTransientSecrets() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+            viewModel.clearTransientSecrets()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
+            viewModel.clearTransientSecrets()
+        }
+    }
+
+    @ViewBuilder
+    private func entryRow(_ entry: PasswordBookEntry) -> some View {
+        let isRevealed = viewModel.revealedID == entry.id
+        let isEditing = viewModel.editingID == entry.id
+
+        HStack(spacing: 10) {
+            if isEditing {
+                FamilyField(autofocus: true) {
+                    TextField(L("备注（可选）"), text: $viewModel.editingLabel)
+                        .onSubmit { viewModel.commitEdit() }
+                }
+                .frame(maxWidth: 260)
+                Spacer(minLength: 4)
+                Button(L("保存")) { viewModel.commitEdit() }
+                    .buttonStyle(SecondaryButtonStyle(small: true))
+                Button(L("取消")) { viewModel.cancelEdit() }
+                    .buttonStyle(SecondaryButtonStyle(small: true))
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.label.isEmpty ? L("未命名") : entry.label)
+                        .font(Theme.body.weight(.medium))
+                        .foregroundStyle(entry.label.isEmpty ? Theme.ink3 : Theme.ink)
+                        .lineLimit(1)
+                    Text(lastUsedText(for: entry))
+                        .font(Theme.micro)
+                        .foregroundStyle(Theme.ink3)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if isRevealed {
+                    Text(viewModel.revealedSecret ?? "")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: 220, alignment: .trailing)
+                } else {
+                    Text("••••••••")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Theme.ink3)
+                }
+
+                HStack(spacing: 5) {
+                    Button {
+                        viewModel.toggleReveal(for: entry.id)
+                    } label: {
+                        Image(systemName: isRevealed ? "eye.slash" : "eye")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(SecondaryButtonStyle(small: true, on: isRevealed))
+                    .help(isRevealed ? L("隐藏密码") : L("显示密码"))
+                    .accessibilityLabel(isRevealed ? L("隐藏密码") : L("显示密码"))
+
+                    Button {
+                        viewModel.beginEdit(entry)
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(SecondaryButtonStyle(small: true))
+                    .help(L("编辑备注"))
+                    .accessibilityLabel(L("编辑备注"))
+
+                    Button(role: .destructive) {
+                        viewModel.delete(id: entry.id)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(SecondaryButtonStyle(small: true, danger: true))
+                    .help(L("删除"))
+                    .accessibilityLabel(L("删除"))
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+    }
+
+    private func lastUsedText(for entry: PasswordBookEntry) -> String {
+        guard let date = entry.lastHitAt else { return L("尚未使用") }
+        return L("最近使用：%@", Format.date(Int64(date.timeIntervalSince1970)))
     }
 }
 

@@ -417,6 +417,15 @@ struct QueueView: View, Redacted {
         return parts.joined(separator: " · ")
     }
 
+    static func isAutoUnlocked(_ job: ExtractionQueue.Job) -> Bool {
+        job.autoUnlockedLabel != nil
+    }
+
+    static func skippedJunkNotice(for job: ExtractionQueue.Job) -> String? {
+        guard let count = job.report?.skippedSystemJunkCount, count > 0 else { return nil }
+        return L("已跳过 %lld 个系统文件", count)
+    }
+
     private var headerTitle: String { Self.headerTitle(for: queue) }
     private var countsSummary: String { Self.countsSummary(for: queue) }
 
@@ -489,6 +498,7 @@ struct QueueView: View, Redacted {
         }
         .frame(width: 600, height: 500)
         .interactiveDismissDisabled(!queue.canClose || queue.hasLockedItems)
+        .onDisappear { passwords.removeAll() }
         .alert(L("还有 %lld 个加密压缩包未解锁", queue.lockedCount), isPresented: $confirmingCloseLocked) {
             Button(L("返回解锁"), role: .cancel) {}
             Button(L("仍然关闭"), role: .destructive) {
@@ -567,8 +577,13 @@ struct QueueView: View, Redacted {
                     .foregroundStyle(symbolColor(job.state))
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(job.url.lastPathComponent)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(job.url.lastPathComponent)
+                            .lineLimit(1)
+                        if Self.isAutoUnlocked(job) {
+                            Badge(L("密码本解锁"), tone: .accent)
+                        }
+                    }
                     switch job.state {
                     case let .done(destination), let .partial(destination):
                         Text(L("落盘至：%@", Format.abbreviatedPath(destination)))
@@ -585,6 +600,12 @@ struct QueueView: View, Redacted {
                             .lineLimit(1)
                             .truncationMode(.head)
                             .help(target.path)
+                    }
+                    if let skippedJunk = Self.skippedJunkNotice(for: job) {
+                        Text(skippedJunk)
+                            .font(Theme.micro)
+                            .foregroundStyle(Theme.ink3)
+                            .monospacedDigit()
                     }
                 }
                 Spacer()

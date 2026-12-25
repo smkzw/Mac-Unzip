@@ -1,0 +1,394 @@
+import AppKit
+import ArchiveKit
+import SwiftUI
+import XCTest
+@testable import MacUnzip
+
+@MainActor
+final class V31UIAndInteractionTests: XCTestCase {
+    private var root: URL!
+    private var savedDefaults: [String: Any?] = [:]
+    private var savedAppearance: NSAppearance?
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("MacUnzipV31UI-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        for key in [
+            AppPreferences.Key.showPreview,
+            AppPreferences.Key.viewMode,
+            AppPreferences.Key.skipSystemJunk,
+            AppPreferences.Key.extractionDestination,
+            "extraction.container",
+            "extraction.conflict",
+            "recent.archives",
+        ] {
+            savedDefaults[key] = UserDefaults.standard.object(forKey: key)
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        AppPreferences.showPreview = false
+        AppPreferences.viewMode = .list
+        savedAppearance = NSApp.appearance
+    }
+
+    override func tearDown() async throws {
+        let model = AppModel.shared
+        for session in model.sessions {
+            model.close(session)
+        }
+        model.showWelcome()
+        NSApp.appearance = savedAppearance
+        for window in NSApp.windows { window.appearance = nil }
+        for (key, value) in savedDefaults {
+            if let value {
+                UserDefaults.standard.set(value, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        model.notifyPreferencesChanged()
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func settle(_ timeout: TimeInterval = 15, until condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
+        while !condition() {
+            if ContinuousClock.now > deadline {
+                XCTFail("Timed out waiting for condition")
+                return
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
+    private func pumpLayout(_ window: NSWindow, duration: TimeInterval = 0.25) {
+        let end = Date().addingTimeInterval(duration)
+        repeat {
+            window.toolbar?.validateVisibleItems()
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        } while Date() < end
+    }
+
+    private func findView(identifier: String, in view: NSView?) -> NSView? {
+        guard let view else { return nil }
+        if view.accessibilityIdentifier() == identifier, view.bounds.width > 0, view.bounds.height > 0 {
+            return view
+        }
+        for child in view.subviews {
+            if let found = findView(identifier: identifier, in: child) { return found }
+        }
+        return nil
+    }
+
+    private func screenFrame(of view: NSView, in window: NSWindow) -> CGRect {
+        window.convertToScreen(view.convert(view.bounds, to: nil))
+    }
+
+    private func makeRiskArchive() throws -> URL {
+        let source = root.appendingPathComponent("risk-bundle.zip")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = ["-c", """
+        import io, stat, sys, zipfile
+        nested = io.BytesIO()
+        with zipfile.ZipFile(nested, 'w') as z:
+            z.writestr('inner.txt', b'nested')
+        with zipfile.ZipFile(sys.argv[1], 'w') as z:
+            z.writestr('Report/', b'')
+            z.writestr('Report/doc.txt', b'hello world')
+            z.writestr('__MACOSX/Report/._doc.txt', b'fork')
+            z.writestr('Report/.DS_Store', b'ds')
+            z.writestr('Report/Thumbs.db', b'tb')
+            z.writestr('Report/sub.zip', nested.getvalue())
+            z.writestr('../escape.txt', b'bad')
+            s = zipfile.ZipInfo('Report/link')
+            s.create_system = 3
+            s.external_attr = (stat.S_IFLNK | 0o777) << 16
+            z.writestr(s, b'../outside')
+        """, source.path]
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        return source
+    }
+
+    func testLockDraftSubmissionClearingAndRedaction() {
+        var draft = LockDraft()
+        XCTAssertFalse(draft.saveToPasswordBook)
+        XCTAssertFalse(draft.canSubmit)
+        XCTAssertNil(draft.takeSubmission())
+
+        let secret = "s3cr3t-\(UUID().uuidString)"
+        draft.password = secret
+        draft.saveToPasswordBook = true
+        draft.label = "  Project Alpha  "
+        XCTAssertTrue(draft.canSubmit)
+        XCTAssertEqual(String(describing: draft), "<redacted>")
+        XCTAssertFalse(String(reflecting: draft).contains(secret))
+
+        let submission = draft.takeSubmission()
+        XCTAssertEqual(submission?.password, secret)
+        XCTAssertEqual(submission?.saveToPasswordBook, true)
+        XCTAssertEqual(submission?.label, "Project Alpha")
+        XCTAssertEqual(String(describing: submission!), "<redacted>")
+        XCTAssertFalse(String(reflecting: submission!).contains(secret))
+        XCTAssertEqual(draft.password, "")
+        XCTAssertFalse(draft.canSubmit)
+
+        draft.password = secret
+        draft.saveToPasswordBook = false
+        draft.label = "Ignored"
+        let nonSaved = draft.takeSubmission()
+        XCTAssertEqual(nonSaved?.saveToPasswordBook, false)
+        XCTAssertEqual(nonSaved?.label, "")
+        XCTAssertEqual(draft.password, "")
+
+        draft.password = secret
+        draft.saveToPasswordBook = true
+        draft.label = "ClearMe"
+        draft.clearAll()
+        XCTAssertEqual(draft.password, "")
+        XCTAssertFalse(draft.saveToPasswordBook)
+        XCTAssertEqual(draft.label, "")
+    }
+
+    func testSessionNoticeResolutionEmptyLabelAndSaveFailed() {
+        XCTAssertNil(SessionNoticeKind.resolve(autoUnlockedLabel: nil, passwordSaveFailed: false))
+        XCTAssertEqual(SessionNoticeKind.resolve(autoUnlockedLabel: "", passwordSaveFailed: false), .autoUnlocked)
+        XCTAssertEqual(SessionNoticeKind.resolve(autoUnlockedLabel: "Vendor", passwordSaveFailed: false), .autoUnlocked)
+        XCTAssertEqual(SessionNoticeKind.resolve(autoUnlockedLabel: nil, passwordSaveFailed: true), .passwordSaveFailed)
+        XCTAssertEqual(SessionNoticeKind.resolve(autoUnlockedLabel: "", passwordSaveFailed: true), .passwordSaveFailed)
+    }
+
+    func testPasswordBookViewModelCRUDRevealEditDeleteAndWipe() throws {
+        let store = PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        XCTAssertTrue(store.usesMemoryBackend)
+        let vm = PasswordBookViewModel(store: store)
+        let secretA = "pw-a-\(UUID().uuidString)"
+        let secretB = "pw-b-\(UUID().uuidString)"
+
+        // Reject empty password
+        vm.newPassword = ""
+        vm.addEntry()
+        XCTAssertNotNil(vm.errorMessage)
+        XCTAssertTrue(vm.entries.isEmpty)
+
+        // Add two entries and verify inputs clear + redaction
+        vm.newPassword = secretA
+        vm.newLabel = "  Alpha  "
+        vm.addEntry()
+        XCTAssertEqual(vm.newPassword, "")
+        XCTAssertEqual(vm.newLabel, "")
+        XCTAssertNil(vm.errorMessage)
+
+        vm.newPassword = secretB
+        vm.newLabel = ""
+        vm.addEntry()
+        XCTAssertEqual(vm.entries.count, 2)
+
+        let alpha = try XCTUnwrap(vm.entries.first { $0.label == "Alpha" })
+        let unnamed = try XCTUnwrap(vm.entries.first { $0.label.isEmpty })
+
+        // Reveal single entry, switch to another, then hide
+        vm.toggleReveal(for: alpha.id)
+        XCTAssertEqual(vm.revealedID, alpha.id)
+        XCTAssertEqual(vm.revealedSecret, secretA)
+        XCTAssertEqual(String(describing: vm), "<redacted>")
+        XCTAssertFalse(String(reflecting: vm).contains(secretA))
+
+        vm.toggleReveal(for: unnamed.id)
+        XCTAssertEqual(vm.revealedID, unnamed.id)
+        XCTAssertEqual(vm.revealedSecret, secretB)
+
+        vm.toggleReveal(for: unnamed.id)
+        XCTAssertNil(vm.revealedID)
+        XCTAssertNil(vm.revealedSecret)
+
+        // Edit label
+        vm.beginEdit(unnamed)
+        vm.editingLabel = "  CRO Beta  "
+        vm.commitEdit()
+        XCTAssertNil(vm.editingID)
+        XCTAssertEqual(vm.entries.first { $0.id == unnamed.id }?.label, "CRO Beta")
+
+        // Delete clears revealed secret
+        vm.toggleReveal(for: alpha.id)
+        vm.delete(id: alpha.id)
+        XCTAssertNil(vm.revealedID)
+        XCTAssertNil(vm.revealedSecret)
+        XCTAssertEqual(vm.entries.count, 1)
+
+        // Transient wipe clears revealed secret and draft password
+        vm.toggleReveal(for: unnamed.id)
+        vm.newPassword = "draft-secret"
+        vm.clearTransientSecrets()
+        XCTAssertNil(vm.revealedID)
+        XCTAssertNil(vm.revealedSecret)
+        XCTAssertEqual(vm.newPassword, "")
+    }
+
+    func testSettingsCleanExtractionToggleAndPasswordBookLiveRender() throws {
+        let model = AppModel.shared
+        XCTAssertTrue(AppPreferences.skipSystemJunk)
+        let hosting = NSHostingController(rootView: SettingsView().environment(model))
+        let window = NSWindow(contentViewController: hosting)
+        window.setContentSize(NSSize(width: 820, height: 616))
+        window.orderFront(nil)
+        defer { window.close() }
+        pumpLayout(window, duration: 0.35)
+
+        let junkAnchor = try XCTUnwrap(findView(identifier: "settings.skipSystemJunk", in: window.contentView))
+        XCTAssertEqual(junkAnchor.accessibilityValue() as? String, "1")
+        _ = try XCTUnwrap(findView(identifier: "settings.passwordBook", in: window.contentView))
+
+        AppPreferences.skipSystemJunk = false
+        model.notifyPreferencesChanged()
+        pumpLayout(window, duration: 0.25)
+        let updatedJunk = try XCTUnwrap(findView(identifier: "settings.skipSystemJunk", in: window.contentView))
+        XCTAssertEqual(updatedJunk.accessibilityValue() as? String, "0")
+    }
+
+    func testOpenPanelAccessorySkipSystemJunkCheckboxSyncAndManualOverride() async throws {
+        let archive = try makeRiskArchive()
+        let model = AppModel(
+            engine: ArchiveEngine(configuration: .ephemeral),
+            passwordBook: PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        )
+        model.open(archive)
+        let session = try XCTUnwrap(model.current)
+        try await settle { session.isReady && session.safetySummary != nil }
+        defer { model.close(session) }
+
+        AppPreferences.skipSystemJunk = true
+        let (_, accessory) = model.makeDestinationPanel(for: session, selection: [])
+        XCTAssertEqual(accessory.skipSystemJunkCheckbox.state, .on)
+        XCTAssertEqual(accessory.skipSystemJunkCheckbox.accessibilityIdentifier(), "openPanel.skipSystemJunk")
+        XCTAssertEqual(accessory.makeOverrides()?.skipSystemJunk, true)
+
+        // Programmatic change syncs checkbox state
+        accessory.skipSystemJunk = false
+        XCTAssertEqual(accessory.skipSystemJunkCheckbox.state, .off)
+        XCTAssertEqual(accessory.makeOverrides()?.skipSystemJunk, false)
+
+        // Clicking checkbox updates skipSystemJunk
+        accessory.skipSystemJunkCheckbox.state = .on
+        accessory.skipSystemJunkCheckbox.sendAction(accessory.skipSystemJunkCheckbox.action, to: accessory.skipSystemJunkCheckbox.target)
+        XCTAssertTrue(accessory.skipSystemJunk)
+        XCTAssertEqual(accessory.makeOverrides()?.skipSystemJunk, true)
+
+        // Manual folder edit prevents subsequent toggle from overwriting folder checkbox
+        accessory.createFolderCheckbox.state = .on
+        accessory.createFolderCheckbox.sendAction(accessory.createFolderCheckbox.action, to: accessory.createFolderCheckbox.target)
+        accessory.folderNameField.stringValue = "ManualName"
+        accessory.skipSystemJunkCheckbox.state = .off
+        accessory.skipSystemJunkCheckbox.sendAction(accessory.skipSystemJunkCheckbox.action, to: accessory.skipSystemJunkCheckbox.target)
+        XCTAssertEqual(accessory.createFolderCheckbox.state, .on)
+        XCTAssertEqual(accessory.folderNameField.stringValue, "ManualName")
+        XCTAssertEqual(accessory.makeOverrides()?.skipSystemJunk, false)
+    }
+
+    func testSafetySummaryPresentationInspectorJumpToastAndQueueBadges() async throws {
+        let archive = try makeRiskArchive()
+        let model = AppModel(
+            engine: ArchiveEngine(configuration: .ephemeral),
+            passwordBook: PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        )
+        model.open(archive)
+        let session = try XCTUnwrap(model.current)
+        try await settle { session.isReady && session.safetySummary != nil }
+        defer { model.close(session) }
+
+        let summary = try XCTUnwrap(session.safetySummary)
+        let riskPresentation = SafetySummaryPresentation(summary: summary, skipSystemJunk: true)
+        XCTAssertTrue(riskPresentation.hasBottomBadge)
+        XCTAssertEqual(riskPresentation.statusTone, .risk)
+        XCTAssertEqual(riskPresentation.pillTone, .risk)
+        XCTAssertTrue(riskPresentation.showsUnsafeRow)
+        XCTAssertTrue(riskPresentation.showsSymlinkRow)
+        XCTAssertTrue(riskPresentation.pillText.contains(L("风险 %lld", summary.unsafePathCount)))
+        XCTAssertTrue(riskPresentation.pillText.contains(L("嵌套 %lld", summary.nestedArchiveCount)))
+        XCTAssertTrue(riskPresentation.pillText.contains(L("系统文件 %lld", summary.systemJunkCount)))
+        XCTAssertEqual(riskPresentation.junkStatusText, L("解压时自动跳过"))
+
+        let cleanFile = root.appendingPathComponent("readme.txt")
+        try Data("clean".utf8).write(to: cleanFile)
+        let cleanZip = try await model.engine.create(CreationRequest(folder: root, name: "clean-only", format: .zip, inputs: [cleanFile])).archives[0]
+        let cleanArchive = try await model.engine.open(cleanZip)
+        let cleanSummary = ArchiveSafetySummary(entries: cleanArchive.info.entries)
+        let cleanPresentation = SafetySummaryPresentation(summary: cleanSummary, skipSystemJunk: false)
+        XCTAssertFalse(cleanPresentation.hasBottomBadge)
+        XCTAssertEqual(cleanPresentation.statusTone, .ok)
+        XCTAssertEqual(cleanPresentation.junkStatusText, L("干净解压已关闭"))
+
+        // Clicking bottom pill jumps directly to Inspector Info tab
+        session.showsPreview = false
+        session.inspectorTab = .preview
+        session.showSafetyInspector()
+        XCTAssertTrue(session.showsPreview)
+        XCTAssertEqual(session.inspectorTab, .info)
+
+        // Extraction toast reports skipped system junk and preserves clean zero-junk text
+        let out = root.appendingPathComponent("dest", isDirectory: true)
+        var junkReport = ExtractionReport()
+        junkReport.publishedFiles = 2
+        junkReport.skippedSystemJunkCount = 3
+        let junkToast = AppModel.extractionToast(for: junkReport, destination: out)
+        XCTAssertTrue(junkToast.showsReveal)
+        XCTAssertTrue(junkToast.text.contains(L("已跳过 %lld 个系统文件", 3)))
+
+        var allJunkReport = ExtractionReport()
+        allJunkReport.publishedFiles = 0
+        allJunkReport.skippedSystemJunkCount = 4
+        let allJunkToast = AppModel.extractionToast(for: allJunkReport, destination: out)
+        XCTAssertFalse(allJunkToast.showsReveal)
+        XCTAssertEqual(allJunkToast.text, L("已跳过 %lld 个系统文件", 4))
+
+        var plainReport = ExtractionReport()
+        plainReport.publishedFiles = 3
+        let plainToast = AppModel.extractionToast(for: plainReport, destination: out)
+        XCTAssertEqual(plainToast.text, L("已解压 %lld 个项目到“%@”", 3, "dest"))
+
+        // Queue badges: empty label "" still counts as auto-unlocked hit
+        var job = ExtractionQueue.Job(url: archive)
+        XCTAssertFalse(QueueView.isAutoUnlocked(job))
+        XCTAssertNil(QueueView.skippedJunkNotice(for: job))
+        job.autoUnlockedLabel = ""
+        job.report = junkReport
+        XCTAssertTrue(QueueView.isAutoUnlocked(job))
+        XCTAssertEqual(QueueView.skippedJunkNotice(for: job), L("已跳过 %lld 个系统文件", 3))
+    }
+
+    func testSafetyPillAt840x480KeepsTrafficLightsAndToolbarZeroRegression() async throws {
+        let archive = try makeRiskArchive()
+        let model = AppModel.shared
+        model.open(archive)
+        try await settle { model.current?.isReady == true && model.current?.safetySummary != nil }
+        model.current?.showsPreview = false
+
+        let window = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue != "macOS-settings" && $0.contentView != nil })
+        window.orderFront(nil)
+        let closeButton = try XCTUnwrap(window.standardWindowButton(.closeButton))
+
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(NSSize(width: 840, height: 480))
+            pumpLayout(window, duration: 0.35)
+
+            let rootView = window.contentView?.superview
+            let closeScreen = screenFrame(of: closeButton, in: window)
+            let ctaView = try XCTUnwrap(findView(identifier: "toolbar.extractSplit", in: rootView))
+            let ctaScreen = screenFrame(of: ctaView, in: window)
+            XCTAssertLessThanOrEqual(abs(closeScreen.midY - ctaScreen.midY), 1.0)
+            XCTAssertLessThanOrEqual(abs(ctaScreen.height - 32.0), 1.0)
+            XCTAssertLessThanOrEqual(ctaScreen.maxX, window.frame.maxX + 0.5)
+
+            let pillView = try XCTUnwrap(findView(identifier: "statusBar.safetyPill", in: window.contentView))
+            let pillScreen = screenFrame(of: pillView, in: window)
+            XCTAssertGreaterThanOrEqual(pillScreen.minX, window.frame.minX)
+            XCTAssertLessThanOrEqual(pillScreen.maxX, window.frame.maxX + 0.5)
+            XCTAssertLessThanOrEqual(pillScreen.height, 28.0)
+        }
+    }
+}
