@@ -102,6 +102,18 @@ enum Format {
         decimalCounter.string(from: NSNumber(value: value)) ?? String(value)
     }
 
+    static func groupedUInt64(_ value: UInt64) -> String {
+        decimalCounter.string(from: NSNumber(value: value)) ?? String(value)
+    }
+
+    /// Higher-precision size string (2 decimals for >= 1 KB) so near-equal file sizes are distinguishable.
+    static func detailedSize(_ bytes: UInt64) -> String {
+        if bytes < 1_000 { return L("%@ 字节", groupedUInt64(bytes)) }
+        if bytes < 1_000_000 { return String(format: "%.2f KB", Double(bytes) / 1_000) }
+        if bytes < 1_000_000_000 { return String(format: "%.2f MB", Double(bytes) / 1_000_000) }
+        return String(format: "%.2f GB", Double(bytes) / 1_000_000_000)
+    }
+
     static func abbreviatedPath(_ url: URL) -> String {
         let path = url.standardizedFileURL.path
         let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path

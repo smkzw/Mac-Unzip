@@ -28,7 +28,7 @@ struct Row: Sendable, Equatable, Identifiable {
     var kind: String { Format.kind(isDirectory: isDirectory, isSymlink: isSymlink, ext: name.pathExtensionLowercased) }
     var size: String {
         if isDirectory {
-            return rawSize > 0 ? L("%lld 项 · %@", count ?? 0, Format.size(rawSize)) : L("%lld 项", count ?? 0)
+            return rawSize > 0 ? L("%lld 个文件 · %@", count ?? 0, Format.size(rawSize)) : L("%lld 个文件", count ?? 0)
         }
         return isSymlink ? "—" : Format.size(rawSize)
     }

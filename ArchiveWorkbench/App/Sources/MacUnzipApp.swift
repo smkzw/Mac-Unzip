@@ -23,44 +23,64 @@ struct MacUnzipApp: App {
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("打开压缩包…") { AppModel.shared.chooseArchives() }
-                    .keyboardShortcut("o", modifiers: .command)
-                Button("新建压缩包…") { AppModel.shared.createArchive() }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
-            }
-            CommandGroup(after: .saveItem) {
-                Divider()
-                Button("快速解压到压缩包所在目录") { AppModel.shared.current?.extractBesideArchive() }
-                    .keyboardShortcut("e", modifiers: .command)
-                    .disabled(AppModel.shared.current?.isReady != true)
-                Button("解压到指定文件夹…") { AppModel.shared.current?.extractElsewhere() }
-                    .keyboardShortcut("e", modifiers: [.command, .shift])
-                    .disabled(AppModel.shared.current?.isReady != true)
-                Button("校验完整性…") { AppModel.shared.current?.verify() }
-                    .disabled(AppModel.shared.current?.isReady != true)
-                Button("添加到压缩包…") { AppModel.shared.current?.chooseFilesToAdd() }
-                    .disabled(AppModel.shared.current?.isEditable != true)
-            }
-            CommandGroup(after: .textEditing) {
-                Button("搜索") { NotificationCenter.default.post(name: .macUnzipFocusSearch, object: nil) }
-                    .keyboardShortcut("f", modifiers: .command)
-                    .disabled(AppModel.shared.current?.isReady != true)
-            }
-            CommandGroup(after: .toolbar) {
-                Button("显示或隐藏预览面板") { AppModel.shared.current?.showsPreview.toggle() }
-                    .keyboardShortcut("p", modifiers: [.command, .option])
-                    .disabled(AppModel.shared.current == nil)
-                Divider()
-                Button("下一个标签页") { AppModel.shared.step(1) }
-                    .keyboardShortcut("]", modifiers: [.command, .shift])
-                Button("上一个标签页") { AppModel.shared.step(-1) }
-                    .keyboardShortcut("[", modifiers: [.command, .shift])
-            }
+            MacUnzipCommands()
         }
         Settings {
             SettingsView()
                 .environment(AppModel.shared)
+        }
+    }
+}
+
+private struct MacUnzipCommands: Commands {
+    let model = AppModel.shared
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("打开压缩包…") { model.chooseArchives() }
+                .keyboardShortcut("o", modifiers: .command)
+            Button("新建压缩包…") { model.createArchive() }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+        }
+        CommandGroup(replacing: .saveItem) {
+            Button(model.current != nil ? L("关闭标签页") : L("关闭窗口")) {
+                model.handleCloseCommand()
+            }
+            .keyboardShortcut("w", modifiers: .command)
+        }
+        CommandGroup(after: .saveItem) {
+            Divider()
+            Button("快速解压到压缩包所在目录") {
+                guard !AppModel.shouldSuppressArchiveShortcut() else { return }
+                model.current?.extractBesideArchive()
+            }
+            .keyboardShortcut("e", modifiers: [.command, .option])
+            .disabled(model.current?.isReady != true)
+            Button("解压到指定文件夹…") {
+                guard !AppModel.shouldSuppressArchiveShortcut() else { return }
+                model.current?.extractElsewhere()
+            }
+            .keyboardShortcut("e", modifiers: [.command, .shift])
+            .disabled(model.current?.isReady != true)
+            Button("校验完整性…") { model.current?.verify() }
+                .disabled(model.current?.isReady != true)
+            Button("添加到压缩包…") { model.current?.chooseFilesToAdd() }
+                .disabled(model.current?.isEditable != true)
+        }
+        CommandGroup(after: .textEditing) {
+            Button("搜索") { NotificationCenter.default.post(name: .macUnzipFocusSearch, object: nil) }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(model.current?.isReady != true)
+        }
+        CommandGroup(after: .toolbar) {
+            Button("显示或隐藏预览面板") { model.current?.showsPreview.toggle() }
+                .keyboardShortcut("p", modifiers: [.command, .option])
+                .disabled(model.current == nil)
+            Divider()
+            Button("下一个标签页") { model.step(1) }
+                .keyboardShortcut("]", modifiers: [.command, .shift])
+            Button("上一个标签页") { model.step(-1) }
+                .keyboardShortcut("[", modifiers: [.command, .shift])
         }
     }
 }
@@ -89,6 +109,8 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     /// Asked for at launch, to run once the window is there to show what it asks.
     private var pending: LaunchRequest?
     private var contentAppeared = false
+    var allowImmediateTermination = false
+    var closeGuard: MainWindowCloseGuard?
 
     override init() {
         super.init()
@@ -120,6 +142,42 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
 
     /// One window is the whole app: with it closed there is nothing to come back to.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if allowImmediateTermination {
+            allowImmediateTermination = false
+            return .terminateNow
+        }
+        guard AppModel.shared.hasActiveTasks else { return .terminateNow }
+        if Self.confirmDiscardActiveTasks(forQuit: true, window: MainAppWindow.document) {
+            AppModel.shared.cancelAllActiveTasks()
+            return .terminateNow
+        }
+        return .terminateCancel
+    }
+
+    func installCloseGuard(on window: NSWindow) {
+        if window.delegate is MainWindowCloseGuard { return }
+        let guardProxy = MainWindowCloseGuard(wrapping: window.delegate, for: window)
+        closeGuard = guardProxy
+        window.delegate = guardProxy
+    }
+
+    static func confirmDiscardActiveTasks(forQuit: Bool, window: NSWindow?) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L("仍有任务正在进行")
+        alert.informativeText = forQuit
+            ? L("现在退出会中断正在进行的任务，并清理未完成的临时文件。")
+            : L("关闭窗口会中断正在进行的任务，并清理未完成的临时文件。")
+        alert.addButton(withTitle: L("继续运行"))
+        let confirmButton = alert.addButton(withTitle: forQuit ? L("仍然退出") : L("仍然关闭"))
+        confirmButton.hasDestructiveAction = true
+        if let window, window.isVisible {
+            window.makeKeyAndOrderFront(nil)
+        }
+        return alert.runModal() == .alertSecondButtonReturn
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { MainAppWindow.show() }
@@ -261,11 +319,98 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
                         destinationModified: Date(timeIntervalSince1970: 1_796_134_800),
                         isDirectory: false
                     )
+                } else if flag == "conflict-mixed" {
+                    model.debugShowcaseConflict = ConflictDisplay(
+                        sourceName: "01_Clinical_Protocol_V5.2",
+                        sourceSize: 5_033_164,
+                        sourceModified: Date(timeIntervalSince1970: 1_796_636_100),
+                        destination: FileManager.default.homeDirectoryForCurrentUser
+                            .appendingPathComponent("Downloads/MG-K10/01_Clinical_Protocol_V5.2"),
+                        destinationSize: 4_823_449,
+                        destinationModified: Date(timeIntervalSince1970: 1_796_134_800),
+                        isDirectory: true,
+                        sourceIsDirectory: false,
+                        sourceItemCount: nil,
+                        destinationItemCount: 12
+                    )
+                } else if flag.hasPrefix("fixed-folder=") {
+                    let path = String(flag.dropFirst(13))
+                    AppPreferences.defaultExtractAction = .fixedFolder(URL(fileURLWithPath: path, isDirectory: true))
+                    model.notifyPreferencesChanged()
+                } else if flag == "select-multi", let session = model.current {
+                    if session.rows.count == 1, session.rows[0].isDirectory {
+                        session.enter(session.rows[0].id)
+                        for _ in 0..<40 where session.rows.count < 2 {
+                            try? await Task.sleep(for: .milliseconds(25))
+                        }
+                    }
+                    session.selection = Set(session.rows.prefix(2).map(\.id))
+                } else if flag == "open-panel" {
+                    Task { @MainActor in
+                        MainAppWindow.show()
+                        try? await Task.sleep(for: .milliseconds(350))
+                        model.current?.extractElsewhere()
+                    }
                 }
             }
         }
     }
     #endif
+}
+
+@MainActor
+final class MainWindowCloseGuard: NSObject, NSWindowDelegate {
+    private let lock = NSLock()
+    private nonisolated(unsafe) var originalDelegate: (any NSWindowDelegate)?
+    weak var guardedWindow: NSWindow?
+
+    init(wrapping original: (any NSWindowDelegate)?, for window: NSWindow) {
+        self.originalDelegate = original
+        self.guardedWindow = window
+        super.init()
+    }
+
+    private nonisolated func delegate() -> (any NSWindowDelegate)? {
+        lock.lock()
+        defer { lock.unlock() }
+        return originalDelegate
+    }
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        if super.responds(to: aSelector) { return true }
+        return delegate()?.responds(to: aSelector) == true
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        if aSelector != #selector(NSWindowDelegate.windowShouldClose(_:)),
+           aSelector != #selector(NSWindowDelegate.windowWillClose(_:)),
+           let target = delegate(), target.responds(to: aSelector) {
+            return target
+        }
+        return super.forwardingTarget(for: aSelector)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if AppModel.shared.hasActiveTasks {
+            guard MacUnzipAppDelegate.confirmDiscardActiveTasks(forQuit: false, window: sender) else {
+                return false
+            }
+            AppModel.shared.cancelAllActiveTasks()
+            MacUnzipAppDelegate.shared?.allowImmediateTermination = true
+        }
+        return delegate()?.windowShouldClose?(sender) ?? true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        let current = delegate()
+        current?.windowWillClose?(notification)
+        lock.lock()
+        originalDelegate = nil
+        lock.unlock()
+        if MacUnzipAppDelegate.shared?.closeGuard === self {
+            MacUnzipAppDelegate.shared?.closeGuard = nil
+        }
+    }
 }
 
 /// What the Finder extension asked for when it started the app.

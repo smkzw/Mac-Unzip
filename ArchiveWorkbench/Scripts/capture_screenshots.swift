@@ -497,9 +497,47 @@ enum Capture {
             quit()
         }
 
+        // 11b. V3 Narrow 840x480 with long Chinese fixed folder name & multi-selection
+        let longFolder = work.appendingPathComponent("临床试验项目归档最终汇总目录_超长名称", isDirectory: true)
+        try! FileManager.default.createDirectory(at: longFolder, withIntermediateDirectories: true)
+        launch([
+            "-browse.viewMode", "list", "--ui-showcase",
+            "open=\(singleFolderArchive.path)", "no-preview",
+            "fixed-folder=\(longFolder.path)", "select-multi", "size=840x480",
+        ], dark: true, foreground: true)
+        pause(2.4)
+        shoot("narrow_840x480_long_folder_dark.png", to: v3Out)
+        quit()
+        sh("/usr/bin/defaults", ["delete", preferences, "extraction.destination"], tolerant: true)
+
+        // 11c. V3 Mixed file-vs-folder conflict sheet (Dark)
+        launch([
+            "-browse.viewMode", "list", "-extraction.destination", "ask",
+            "--ui-showcase", "open=\(singleFolderArchive.path)", "no-preview", "size=1120x720", "conflict-mixed",
+        ], dark: true, foreground: true)
+        pause(2.0)
+        shoot("conflict_mixed_dark.png", to: v3Out)
+        quit()
+
+        // 11d. V3 Enhanced NSOpenPanel with isAccessoryViewDisclosed = true (Light)
+        launch([
+            "-browse.viewMode", "list", "-extraction.destination", "ask",
+            "--ui-showcase", "open=\(singleFolderArchive.path)", "no-preview", "size=1120x720", "open-panel",
+        ], dark: false, foreground: true)
+        pause(3.0)
+        if let mainWin = windows().sorted(by: { $0.area < $1.area }).last {
+            shootRegion(windowBounds: mainWin.bounds, name: "open_panel_disclosed_light.png", to: v3Out)
+        } else {
+            shoot("open_panel_disclosed_light.png", to: v3Out)
+        }
+        if pid != 0 { kill(pid, SIGTERM); pause(0.5) }
+        quit()
+
         // 12. V3 Gallery view (Dark)
-        launch(["-browse.viewMode", "gallery", "--ui-showcase", "open=\(archive.path)", "no-preview", "gallery"], dark: true, foreground: true)
-        sizeWindow(1120, 720)
+        launch([
+            "-browse.viewMode", "gallery", "-extraction.destination", "ask",
+            "--ui-showcase", "open=\(archive.path)", "no-preview", "size=1120x720", "gallery",
+        ], dark: true, foreground: true)
         pause(2.2)
         shoot("gallery_dark.png", to: v3Out)
         quit()

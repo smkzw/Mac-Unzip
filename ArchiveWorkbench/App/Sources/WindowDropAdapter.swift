@@ -69,7 +69,10 @@ final class WindowDropCatcherView: NSView {
     required init?(coder: NSCoder) { nil }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if let newWindow, model === AppModel.shared { MainAppWindow.document = newWindow }
+        if let newWindow, model === AppModel.shared {
+            MainAppWindow.document = newWindow
+            MacUnzipAppDelegate.shared?.installCloseGuard(on: newWindow)
+        }
         if newWindow == nil {
             removeFlagsMonitor()
             model?.dropOverlay.reset()

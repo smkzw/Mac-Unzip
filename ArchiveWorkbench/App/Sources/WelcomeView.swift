@@ -51,12 +51,14 @@ struct WelcomeView: View {
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(targeted ? Theme.accent : Theme.ink3)
                 .padding(.bottom, 2)
-            Text(L("将压缩包拖到这里"))
+            Text(L("拖入压缩包以浏览或解压"))
                 .font(Theme.title)
                 .foregroundStyle(Theme.ink)
-            Text(L("拖入文件或文件夹，则用它们创建压缩包"))
+            Text(L("拖入普通文件或文件夹可新建压缩包 · 多选压缩包按住 Option 直接批量解压"))
                 .font(Theme.caption)
                 .foregroundStyle(Theme.ink3)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button(L("打开压缩包…")) { model.chooseArchives() }
                     .buttonStyle(PrimaryButtonStyle())
@@ -67,7 +69,7 @@ struct WelcomeView: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 32)
-        .frame(maxWidth: 480)
+        .frame(maxWidth: 500)
         .glassCard(radius: Theme.radiusLG, tint: targeted ? Theme.accentSoft : nil)
         .overlay(
             innerShape
@@ -94,7 +96,7 @@ struct WelcomeView: View {
                 }
                 .buttonStyle(.plain)
                 .font(Theme.micro.weight(.medium))
-                .foregroundStyle(Theme.ink4)
+                .foregroundStyle(Theme.ink3)
             }
             .padding(.horizontal, 4)
 
@@ -184,9 +186,9 @@ struct PromptView: View {
                         prompt = nil
                     } cancel: { prompt = nil }
                 }
-            case let .rename(name, apply):
+            case let .rename(name, isDirectory, apply):
                 dialog {
-                    RenameView(name: name) { renamed in
+                    RenameView(originalName: name, isDirectory: isDirectory) { renamed in
                         apply(renamed)
                         prompt = nil
                     } cancel: { prompt = nil }
@@ -197,8 +199,6 @@ struct PromptView: View {
             case let .queue(queue):
                 QueueView(queue: queue) { prompt = nil }
                     .canvasWindow()
-            case let .severalArchives(urls):
-                dialog { SeveralArchivesView(urls: urls) { prompt = nil } }
             case nil:
                 EmptyView()
             }
@@ -308,25 +308,113 @@ struct ConfirmDeleteView: View {
     }
 }
 
+enum RenameValidator {
+    struct Resolution: Equatable {
+        let resolvedName: String
+        let preservedExtension: Bool
+    }
+
+    enum Outcome: Equatable {
+        case valid(Resolution)
+        case invalid(String)
+    }
+
+    static func originalExtension(of name: String, isDirectory: Bool) -> String? {
+        guard !isDirectory else { return nil }
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex, dot != name.index(before: name.endIndex) else {
+            return nil
+        }
+        return String(name[name.index(after: dot)...])
+    }
+
+    static func stemUTF16Length(of name: String, isDirectory: Bool) -> Int {
+        guard let ext = originalExtension(of: name, isDirectory: isDirectory) else {
+            return name.utf16.count
+        }
+        return name.utf16.count - ext.utf16.count - 1
+    }
+
+    static func validate(_ input: String, originalName: String, isDirectory: Bool) -> Outcome {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return .invalid(L("名称不能为空。")) }
+        if trimmed == "." || trimmed == ".." { return .invalid(L("名称不能为“.”或“..”。")) }
+        if input.contains("/") || input.contains(":") { return .invalid(L("名称不能包含“/”或“:”。")) }
+        if input.rangeOfCharacter(from: .controlCharacters) != nil { return .invalid(L("名称里有不能用的字符。")) }
+        let candidate: String
+        let preserved: Bool
+        if !trimmed.contains("."), let ext = originalExtension(of: originalName, isDirectory: isDirectory) {
+            candidate = "\(trimmed).\(ext)"
+            preserved = true
+        } else {
+            candidate = trimmed
+            preserved = false
+        }
+        guard let valid = EditOperation.renameComponent(candidate) else {
+            return .invalid(L("名称过长或包含不支持的字符。"))
+        }
+        return .valid(Resolution(resolvedName: valid, preservedExtension: preserved))
+    }
+}
+
 struct RenameView: View {
+    let originalName: String
+    let isDirectory: Bool
     @State private var name: String
     @State private var typing = false
     let apply: (String) -> Void
     let cancel: () -> Void
 
-    init(name: String, apply: @escaping (String) -> Void, cancel: @escaping () -> Void) {
-        _name = State(initialValue: name)
+    init(originalName: String, isDirectory: Bool, apply: @escaping (String) -> Void, cancel: @escaping () -> Void) {
+        self.originalName = originalName
+        self.isDirectory = isDirectory
+        _name = State(initialValue: originalName)
         self.apply = apply
         self.cancel = cancel
     }
 
+    private var outcome: RenameValidator.Outcome {
+        RenameValidator.validate(name, originalName: originalName, isDirectory: isDirectory)
+    }
+
+    private var isInvalid: Bool {
+        if case .invalid = outcome { return true }
+        return false
+    }
+
+    private func submit() {
+        switch outcome {
+        case .invalid:
+            NSSound.beep()
+        case let .valid(resolution):
+            if resolution.resolvedName == originalName {
+                cancel()
+            } else {
+                apply(resolution.resolvedName)
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 Text(L("重新命名"))
                     .font(Theme.title)
                 FieldChrome(focused: typing) {
-                    NameField(text: $name, typing: $typing) { apply(name) }
+                    NameField(text: $name, typing: $typing, isDirectory: isDirectory, submit: submit)
+                }
+                switch outcome {
+                case let .invalid(message):
+                    Text(message)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.risk)
+                        .fixedSize(horizontal: false, vertical: true)
+                case let .valid(resolution) where resolution.preservedExtension:
+                    Text(L("将保留扩展名：%@", resolution.resolvedName))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .valid:
+                    EmptyView()
                 }
             }
             .padding(18)
@@ -334,10 +422,10 @@ struct RenameView: View {
                 Button(L("取消"), action: cancel)
                     .keyboardShortcut(.cancelAction)
                 Gap()
-                Button(L("好")) { apply(name) }
+                Button(L("好"), action: submit)
                     .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(isInvalid)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .dialogFoot()
@@ -349,6 +437,7 @@ struct RenameView: View {
 struct NameField: NSViewRepresentable {
     @Binding var text: String
     @Binding var typing: Bool
+    let isDirectory: Bool
     let submit: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -365,11 +454,11 @@ struct NameField: NSViewRepresentable {
         field.usesSingleLineMode = true
         field.delegate = context.coordinator
         field.lineBreakMode = .byTruncatingMiddle
+        let stemLength = RenameValidator.stemUTF16Length(of: text, isDirectory: isDirectory)
         DispatchQueue.main.async {
             guard let window = field.window else { return }
             window.makeFirstResponder(field)
-            let stem = text.lastIndex(of: ".").map { text.distance(from: text.startIndex, to: $0) } ?? text.count
-            (field.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: 0, length: stem)
+            (field.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: 0, length: stemLength)
         }
         return field
     }
@@ -405,44 +494,5 @@ struct NameField: NSViewRepresentable {
             }
             return false
         }
-    }
-}
-
-struct SeveralArchivesView: View {
-    @Environment(AppModel.self) private var model
-    let urls: [URL]
-    let close: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                Label(L("打开了 %lld 个压缩包", urls.count), systemImage: "doc.on.doc")
-                    .font(Theme.title)
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(urls.prefix(6), id: \.absoluteString) { Text($0.lastPathComponent).lineLimit(1) }
-                    if urls.count > 6 { Text(L("以及另外 %lld 个", urls.count - 6)).foregroundStyle(Theme.ink3) }
-                }
-                .foregroundStyle(Theme.ink2)
-            }
-            .padding(18)
-            HStack {
-                Button(L("取消")) { close() }
-                    .keyboardShortcut(.cancelAction)
-                Gap()
-                Button(L("全部解压到各自的文件夹")) {
-                    close()
-                    model.extractAll(urls)
-                }
-                Button(L("在标签页中打开")) {
-                    close()
-                    urls.forEach { model.open($0) }
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .keyboardShortcut(.defaultAction)
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .dialogFoot()
-        }
-        .frame(width: 460)
     }
 }

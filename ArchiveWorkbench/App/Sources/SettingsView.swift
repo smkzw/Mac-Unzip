@@ -7,33 +7,22 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 9) {
-                    Image(nsImage: Icons.appIcon)
-                        .resizable()
-                        .frame(width: 22, height: 22)
-                        .clipShape(.rect(cornerRadius: 5))
-                    Text(L("设置"))
-                        .font(Theme.hero)
+            HStack(alignment: .top, spacing: 14) {
+                VStack(spacing: 14) {
+                    ExtractionSettings()
+                    CreationSettings()
+                    CacheSettings()
                 }
-                .padding(.bottom, 2)
-                HStack(alignment: .top, spacing: 14) {
-                    VStack(spacing: 14) {
-                        ExtractionSettings()
-                        CreationSettings()
-                        DefaultAppSettings()
-                    }
-                    VStack(spacing: 14) {
-                        CacheSettings()
-                        AboutSettings()
-                    }
+                VStack(spacing: 14) {
+                    DefaultAppSettings()
+                    AboutSettings()
                 }
-                .fixedSize(horizontal: false, vertical: true)
             }
+            .fixedSize(horizontal: false, vertical: true)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(width: 820, height: 610)
+        .frame(width: 820, height: 540)
         .foregroundStyle(Theme.ink)
         .buttonStyle(SecondaryButtonStyle())
         .canvasWindow()
@@ -332,13 +321,21 @@ private struct DefaultAppSettings: View {
 
 private struct CacheSettings: View {
     @State private var cacheSize = Format.size(0)
+    @State private var cleared = false
+    @State private var clearTask: Task<Void, Never>?
 
     var body: some View {
         Card(L("缓存"), note: L("打开过的压缩包会记下内容清单，下次打开时直接显示。压缩包一旦改变就会重新读取。")) {
             Setting(L("压缩包内容的索引")) {
                 HStack(spacing: 8) {
-                    Figure(cacheSize)
-                    Button(L("清除…")) { clearCache() }
+                    if cleared {
+                        Label(L("已清除"), systemImage: "checkmark.circle.fill")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ok)
+                    } else {
+                        Figure(cacheSize)
+                    }
+                    Button(L("清除")) { clearCache() }
                         .buttonStyle(SecondaryButtonStyle())
                 }
             }
@@ -363,6 +360,13 @@ private struct CacheSettings: View {
     private func clearCache() {
         try? FileManager.default.removeItem(at: Self.cache)
         cacheSize = Format.size(0)
+        cleared = true
+        clearTask?.cancel()
+        clearTask = Task {
+            try? await Task.sleep(for: .milliseconds(2500))
+            guard !Task.isCancelled else { return }
+            cleared = false
+        }
     }
 }
 
@@ -404,7 +408,7 @@ private struct AboutSettings: View {
         }
         .sheet(isPresented: $confirmingReset) {
             ResetDefaultsConfirmView {
-                AppPreferences.resetAll()
+                AppModel.shared.resetAllPreferences()
                 confirmingReset = false
             } cancel: {
                 confirmingReset = false

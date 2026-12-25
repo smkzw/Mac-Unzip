@@ -25,7 +25,7 @@ final class DocumentSessionTests: XCTestCase {
         let keys = [
             AppPreferences.Key.extractionDestination, AppPreferences.Key.revealAfterExtraction, AppPreferences.Key.createFormat,
             AppPreferences.Key.createLevel, AppPreferences.Key.createEncryptNames, AppPreferences.Key.showPreview,
-            AppPreferences.Key.viewMode, AppPreferences.Key.sort, "recent.archives",
+            AppPreferences.Key.viewMode, AppPreferences.Key.sort, AppPreferences.Key.kindColumnVisibility, "recent.archives",
             "extraction.conflict", "extraction.container", "extraction.recent",
         ]
         for key in keys {
@@ -1204,5 +1204,261 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertFalse(AppPreferences.showPreview)
         XCTAssertEqual(AppPreferences.viewMode, .list)
         XCTAssertEqual(AppPreferences.sort, SortRule())
+    }
+
+    func testDestinationPanelDisclosesAccessoryAndPrepositionsAtOrigin() async throws {
+        let regular = try await opened(try await fixture("panel-origin"))
+        let config = app.destinationPanelConfig(for: regular)
+        XCTAssertTrue(config.isAccessoryViewDisclosed)
+        XCTAssertEqual(config.directoryURL.standardizedFileURL.path, root.standardizedFileURL.path)
+        XCTAssertTrue(config.canChooseDirectories)
+        XCTAssertFalse(config.canChooseFiles)
+        XCTAssertTrue(config.canCreateDirectories)
+        XCTAssertFalse(config.allowsMultipleSelection)
+        let accessory = OpenPanelAccessoryController(archiveName: regular.url.lastPathComponent, selectionEmpty: true)
+        XCTAssertEqual(accessory.createFolderCheckbox.state, .on)
+
+        let innerInput = root.appendingPathComponent("inside.txt")
+        try Data("nested".utf8).write(to: innerInput)
+        let inner = try await app.engine.create(CreationRequest(folder: root, name: "inner-panel", format: .zip, inputs: [innerInput])).archives[0]
+        let outer = try await app.engine.create(CreationRequest(folder: root, name: "outer-panel", format: .zip, inputs: [inner])).archives[0]
+        let parent = try await opened(outer)
+        let nestedEntry = try XCTUnwrap(parent.info?.entries.first)
+        app.openNested(nestedEntry, from: parent)
+        try await settle("nested ready for panel") { self.app.current?.isNested == true && self.app.current?.isReady == true }
+        let child = try XCTUnwrap(app.current)
+        let nestedConfig = app.destinationPanelConfig(for: child)
+        XCTAssertTrue(nestedConfig.isAccessoryViewDisclosed)
+        XCTAssertEqual(nestedConfig.directoryURL.standardizedFileURL.path, root.standardizedFileURL.path)
+        app.close(child)
+        app.close(parent)
+    }
+
+    func testResetAllPreferencesNotifiesToolbarAndRestoresAskDestination() {
+        let target = root.appendingPathComponent("custom-out", isDirectory: true)
+        AppPreferences.defaultExtractAction = .fixedFolder(target)
+        AppPreferences.kindColumnVisibility = .hide
+        AppPreferences.revealAfterExtraction = true
+        let beforeVersion = app.preferencesVersion
+
+        app.resetAllPreferences()
+
+        XCTAssertGreaterThan(app.preferencesVersion, beforeVersion)
+        XCTAssertEqual(AppPreferences.defaultExtractAction, .askDestination)
+        XCTAssertEqual(AppPreferences.kindColumnVisibility, .auto)
+        XCTAssertFalse(AppPreferences.revealAfterExtraction)
+    }
+
+    func testCloseCommandClosesCurrentTabBeforeMainWindow() async throws {
+        let firstURL = try await fixture("tab-one")
+        let secondURL = try await fixture("tab-two")
+        let thirdURL = try await fixture("tab-three")
+        let docWin = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: .titled, backing: .buffered, defer: false)
+        let otherWin = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: .titled, backing: .buffered, defer: false)
+        docWin.isReleasedWhenClosed = false
+        otherWin.isReleasedWhenClosed = false
+        let previousDoc = MainAppWindow.document
+        MainAppWindow.document = docWin
+        defer {
+            MainAppWindow.document = previousDoc
+            docWin.close()
+            otherWin.close()
+        }
+
+        app.open(firstURL)
+        app.open(secondURL)
+        app.open(thirdURL)
+        let s1 = app.sessions[0]
+        let s2 = app.sessions[1]
+        let s3 = app.sessions[2]
+        app.current = s2
+
+        var closedWindows: [NSWindow] = []
+        let otherOutcome = app.handleCloseCommand(keyWindow: otherWin) { closedWindows.append($0) }
+        XCTAssertEqual(otherOutcome, .closedOtherWindow)
+        XCTAssertEqual(closedWindows, [otherWin])
+        XCTAssertEqual(app.sessions.count, 3)
+
+        let tabOutcome1 = app.handleCloseCommand(keyWindow: docWin) { closedWindows.append($0) }
+        XCTAssertEqual(tabOutcome1, .closedTab)
+        XCTAssertEqual(app.sessions.count, 2)
+        XCTAssertTrue(app.current === s3, "Closing middle tab should select adjacent next tab")
+
+        let tabOutcome2 = app.handleCloseCommand(keyWindow: docWin) { closedWindows.append($0) }
+        XCTAssertEqual(tabOutcome2, .closedTab)
+        XCTAssertTrue(app.current === s1)
+
+        let tabOutcome3 = app.handleCloseCommand(keyWindow: docWin) { closedWindows.append($0) }
+        XCTAssertEqual(tabOutcome3, .closedTab)
+        XCTAssertNil(app.current)
+        XCTAssertTrue(app.sessions.isEmpty)
+        XCTAssertEqual(closedWindows, [otherWin], "Closing last tab returns to Welcome without closing main window")
+
+        let winOutcome = app.handleCloseCommand(keyWindow: docWin) { closedWindows.append($0) }
+        XCTAssertEqual(winOutcome, .closedMainWindow)
+        XCTAssertEqual(closedWindows, [otherWin, docWin])
+    }
+
+    func testArchiveShortcutSuppressedWhenTextFieldIsFirstResponder() {
+        let textField = NSTextField(string: "query")
+        let textView = NSTextView()
+        let plainView = NSView()
+        let keyDown = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command, .option],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "e",
+            charactersIgnoringModifiers: "e", isARepeat: false, keyCode: 14
+        )
+        XCTAssertTrue(AppModel.isTextInputResponder(textField))
+        XCTAssertTrue(AppModel.isTextInputResponder(textView))
+        XCTAssertFalse(AppModel.isTextInputResponder(plainView))
+        XCTAssertTrue(AppModel.shouldSuppressArchiveShortcut(firstResponder: textField, event: keyDown))
+        XCTAssertTrue(AppModel.shouldSuppressArchiveShortcut(firstResponder: textView, event: keyDown))
+        XCTAssertFalse(AppModel.shouldSuppressArchiveShortcut(firstResponder: plainView, event: keyDown))
+    }
+
+    func testRenameValidatorRejectsBadNamesAndPreservesExtension() {
+        for bad in ["", "   ", ".", "..", "dir/file", "a:b", "line\nbreak"] {
+            if case .invalid = RenameValidator.validate(bad, originalName: "report.pdf", isDirectory: false) {
+                continue
+            }
+            XCTFail("Expected invalid outcome for '\(bad)'")
+        }
+        XCTAssertEqual(
+            RenameValidator.validate("final", originalName: "report.pdf", isDirectory: false),
+            .valid(.init(resolvedName: "final.pdf", preservedExtension: true))
+        )
+        XCTAssertEqual(
+            RenameValidator.validate("final.txt", originalName: "report.pdf", isDirectory: false),
+            .valid(.init(resolvedName: "final.txt", preservedExtension: false))
+        )
+        XCTAssertEqual(
+            RenameValidator.validate("FolderTwo", originalName: "Folder.One", isDirectory: true),
+            .valid(.init(resolvedName: "FolderTwo", preservedExtension: false))
+        )
+        XCTAssertEqual(
+            RenameValidator.validate("  trimmed ", originalName: "report.pdf", isDirectory: false),
+            .valid(.init(resolvedName: "trimmed.pdf", preservedExtension: true))
+        )
+        XCTAssertEqual(RenameValidator.stemUTF16Length(of: "报告.pdf", isDirectory: false), 2)
+        XCTAssertEqual(RenameValidator.stemUTF16Length(of: "v1.0目录", isDirectory: true), 6)
+    }
+
+    func testGalleryStatesKeyboardNavigationAndEditableContextMenu() async throws {
+        XCTAssertEqual(GalleryThumbnailState.from(error: ThumbnailFailure.locked)?.isRetryableFailure, false)
+        if case .locked = GalleryThumbnailState.from(error: ThumbnailFailure.locked) {} else {
+            XCTFail("Expected .locked state")
+        }
+        if case .failed(retryable: false) = GalleryThumbnailState.from(error: ThumbnailFailure.unsupported) {} else {
+            XCTFail("Expected non-retryable failed state for .unsupported")
+        }
+        if case .failed(retryable: true) = GalleryThumbnailState.from(error: ThumbnailFailure.failed) {} else {
+            XCTFail("Expected retryable failed state for .failed")
+        }
+        XCTAssertNil(GalleryThumbnailState.from(error: CancellationError()))
+
+        let session = try await opened(try await fixture("gallery-kbd"))
+        let top = session.rows[0].id
+        session.enter(top)
+        try await settle("entering folder") { session.rows.count == 2 }
+        let view = GalleryDragSourceView()
+        view.session = session
+        view.row = session.rows[0]
+        view.columnsPerRow = 2
+        XCTAssertTrue(view.acceptsFirstResponder)
+
+        var focusedIDs: [Int] = []
+        view.onNavigateFocus = { focusedIDs.append($0) }
+
+        XCTAssertTrue(view.handleKey(keyCode: 124, modifiers: [])) // Right from row 0 -> row 1
+        XCTAssertEqual(session.selection, [session.rows[1].id])
+        XCTAssertTrue(view.handleKey(keyCode: 123, modifiers: [])) // Left from row 1 -> row 0
+        XCTAssertEqual(session.selection, [session.rows[0].id])
+        XCTAssertEqual(focusedIDs, [session.rows[1].id, session.rows[0].id])
+
+        XCTAssertTrue(view.handleKey(keyCode: 53, modifiers: [])) // Esc clears selection
+        XCTAssertTrue(session.selection.isEmpty)
+
+        // Editable context menu exposes rename & remove
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        let menu = try XCTUnwrap(view.menu(for: event))
+        let titles = menu.items.map(\.title)
+        XCTAssertTrue(titles.contains(L("重新命名…")), "titles=\(titles)")
+        XCTAssertTrue(titles.contains(L("从压缩包移除…")), "titles=\(titles)")
+
+        // Delete opens confirmation prompt
+        session.selection = [session.rows[1].id]
+        XCTAssertTrue(view.handleKey(keyCode: 51, modifiers: []))
+        guard case .delete = app.prompt else { return XCTFail("Expected delete confirmation prompt") }
+        app.prompt = nil
+    }
+
+    func testRootDisablesGoUpAndFolderRowShowsFileCount() async throws {
+        let session = try await opened(try await fixture("root-up"))
+        XCTAssertFalse(session.canGoUp)
+        XCTAssertTrue(session.rows[0].isDirectory)
+        XCTAssertTrue(session.rows[0].size.contains(L("%lld 个文件", 3)) || session.rows[0].size.contains("·"), "got: \(session.rows[0].size)")
+        XCTAssertTrue(session.rows[0].size.contains("3"), "Expected file count 3 in '\(session.rows[0].size)'")
+
+        session.enter(session.rows[0].id)
+        try await settle("entered top folder") { session.folder != nil }
+        XCTAssertTrue(session.canGoUp)
+        session.searchText = "guide"
+        try await settle("searching") { session.isSearching }
+        XCTAssertFalse(session.canGoUp)
+    }
+
+    func testBackgroundSessionRemainsInActiveTasksAcrossTabSwitchAndWelcome() async throws {
+        let firstURL = try await fixture("bg-one")
+        let secondURL = try await fixture("bg-two")
+        app.open(firstURL)
+        app.open(secondURL)
+        let first = app.sessions[0]
+        let second = app.sessions[1]
+        try await settle("both ready") { first.isReady && second.isReady }
+
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 340), styleMask: .titled, backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.orderFront(nil)
+        defer { first.close(); second.close(); parent.close() }
+
+        let overrides = ExtractionOverrides(conflictPolicy: .ask { await ConflictPrompt.decide($0, parent: parent) }, revealAfterExtraction: false)
+        first.extract(to: .besideArchive, overrides: overrides)
+        try await settle("first paused on conflict", timeout: 5) { parent.attachedSheet != nil }
+
+        app.current = second
+        XCTAssertTrue(app.activeSessionTasks.contains { $0 === first })
+        XCTAssertTrue(app.hasActiveTasks)
+
+        app.showWelcome()
+        XCTAssertNil(app.current)
+        XCTAssertTrue(app.activeSessionTasks.contains { $0 === first })
+        XCTAssertTrue(app.hasActiveTasks)
+
+        first.cancel()
+        try await settle("cancelled background task", timeout: 5) { !first.busy && parent.attachedSheet == nil }
+        XCTAssertFalse(app.hasActiveTasks)
+    }
+
+    func testQueueSummaryCountsAndLockedItemsFlag() async throws {
+        let plain = try await fixture("q-plain")
+        let locked = try await fixture("q-locked", password: "secret", format: .sevenZip)
+        let queue = ExtractionQueue(urls: [plain, locked], in: app)
+        XCTAssertFalse(queue.hasLockedItems)
+        queue.start()
+        try await settle("reached locked item") { queue.needsAttention == [1] && !queue.isRunning }
+        XCTAssertEqual(queue.doneCount, 1)
+        XCTAssertEqual(queue.skippedCount, 0)
+        XCTAssertEqual(queue.failedCount, 0)
+        XCTAssertEqual(queue.lockedCount, 1)
+        XCTAssertTrue(queue.hasLockedItems)
+
+        queue.skip(1)
+        XCTAssertEqual(queue.skippedCount, 1)
+        XCTAssertEqual(queue.failedCount, 0)
+        XCTAssertEqual(queue.lockedCount, 0)
+        XCTAssertFalse(queue.hasLockedItems)
     }
 }

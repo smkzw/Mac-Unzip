@@ -195,6 +195,16 @@ struct BottomStatusBar: View {
             }
             return L("已选 %lld 项 · 共 %@ · %@", session.selection.count, Format.size(selectedBytes), info.formatName)
         }
+        if session.viewMode == .gallery {
+            let mediaCount = session.rows.filter { !$0.isDirectory }.count
+            let folderCount = session.rows.filter(\.isDirectory).count
+            if folderCount > 0 && mediaCount == 0 {
+                return L("画廊 · 显示 %lld 个媒体文件夹 · %@", folderCount, info.formatName)
+            } else if folderCount > 0 {
+                return L("画廊 · 显示 %lld 个媒体项目，%lld 个文件夹 · %@", mediaCount, folderCount, info.formatName)
+            }
+            return L("画廊 · 显示 %lld 个媒体项目 · %@", mediaCount, info.formatName)
+        }
         if session.folder == nil {
             return L("%lld 个项目 · 共 %@ · %@", info.fileCount + info.directoryCount, Format.size(info.totalSize), info.formatName)
         }

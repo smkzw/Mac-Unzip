@@ -96,8 +96,9 @@ struct PreviewPane: View {
                         }
                         .disabled(file == nil)
                         Button(L("打开")) {
-                            session.unpack([id], for: .open) { files in files.forEach { _ = NSWorkspace.shared.open($0) } }
+                            session.unpack([id], for: .open) { files in session.openExternally(files) }
                         }
+                        .help(L("打开临时副本（修改不会写回压缩包）"))
                         Spacer(minLength: 4)
                         Button(L("解压此文件到…")) {
                             session.extractSingleElsewhere(id)
@@ -247,7 +248,7 @@ struct InfoPane: View {
                     }
                     Detail(L("种类"), value: kind(of: node))
                 } else {
-                    Detail(L("内容"), value: L("%lld 项 · %@", session.tree?.fileCount(of: ids.first!) ?? 0, Format.size(node.size)))
+                    Detail(L("内容"), value: L("%lld 个文件 · %@", session.tree?.fileCount(of: ids.first!) ?? 0, Format.size(node.size)))
                 }
                 Detail(L("修改日期"), value: Format.date(node.modified), last: true)
                 if let entry = session.entry(ids.first!) {
@@ -419,28 +420,82 @@ struct QuickLookPreview: NSViewRepresentable {
 
 struct GalleryView: View {
     @Bindable var session: DocumentSession
+    @State private var gridWidth: CGFloat = 0
+    @State private var focusRequestID: Int?
+
+    private var columnsPerRow: Int {
+        max(1, Int(floor((max(152, gridWidth - 28) + 12) / (152 + 12))))
+    }
 
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 152, maximum: 224), spacing: 12)], spacing: 12) {
-                ForEach(session.rows) { row in
-                    GalleryCell(session: session, row: row)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 152, maximum: 224), spacing: 12)], spacing: 12) {
+                    ForEach(session.rows) { row in
+                        GalleryCell(
+                            session: session,
+                            row: row,
+                            columnsPerRow: columnsPerRow,
+                            focusRequestID: focusRequestID,
+                            onNavigateFocus: { nextID in focusRequestID = nextID }
+                        )
+                        .id(row.id)
+                    }
+                }
+                .padding(14)
+            }
+            .background(Theme.dataSurface)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
+            .onChange(of: focusRequestID) { _, nextID in
+                if let nextID {
+                    withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(nextID) }
                 }
             }
-            .padding(14)
         }
-        .background(Theme.dataSurface)
+    }
+}
+
+enum GalleryThumbnailState {
+    case loading
+    case loaded(NSImage)
+    case failed(retryable: Bool)
+    case locked
+
+    static func from(error: Error) -> GalleryThumbnailState? {
+        if error is CancellationError { return nil }
+        switch error as? ThumbnailFailure {
+        case .locked: return .locked
+        case .unsupported: return .failed(retryable: false)
+        case .cancelled: return nil
+        case .failed, nil: return .failed(retryable: true)
+        }
+    }
+
+    var image: NSImage? {
+        if case let .loaded(image) = self { return image }
+        return nil
+    }
+
+    var isRetryableFailure: Bool {
+        if case .failed(retryable: true) = self { return true }
+        return false
     }
 }
 
 struct GalleryCell: View {
     let session: DocumentSession
     let row: Row
-    @State private var thumbnail: NSImage?
-    @State private var locked = false
+    let columnsPerRow: Int
+    let focusRequestID: Int?
+    let onNavigateFocus: (Int) -> Void
+    @State private var state: GalleryThumbnailState = .loading
+    @State private var retryNonce = 0
     @State private var hovering = false
 
     private var selected: Bool { session.selection.contains(row.id) }
+    private var retryAction: (() -> Void)? {
+        state.isRetryableFailure ? { retryNonce += 1 } : nil
+    }
 
     var body: some View {
         let outerShape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
@@ -451,15 +506,7 @@ struct GalleryCell: View {
                 .frame(height: 128)
                 .frame(maxWidth: .infinity)
                 .overlay {
-                    if let thumbnail {
-                        Image(nsImage: thumbnail)
-                            .resizable()
-                            .scaledToFill()
-                    } else if locked {
-                        Image(systemName: "lock.fill")
-                            .font(.title)
-                            .foregroundStyle(Theme.ink3)
-                    } else if row.isDirectory {
+                    if row.isDirectory {
                         VStack(spacing: 4) {
                             Image(systemName: "folder.fill")
                                 .font(.system(size: 42))
@@ -470,8 +517,42 @@ struct GalleryCell: View {
                                 .monospacedDigit()
                         }
                     } else {
-                        ProgressView()
-                            .controlSize(.small)
+                        switch state {
+                        case let .loaded(thumbnail):
+                            Image(nsImage: thumbnail)
+                                .resizable()
+                                .scaledToFill()
+                        case .locked:
+                            Image(systemName: "lock.fill")
+                                .font(.title)
+                                .foregroundStyle(Theme.ink3)
+                        case let .failed(retryable):
+                            if retryable {
+                                VStack(spacing: 6) {
+                                    Image(systemName: "photo.badge.exclamationmark")
+                                        .font(.system(size: 26, weight: .light))
+                                        .foregroundStyle(Theme.ink3)
+                                    Text(L("无法生成缩略图"))
+                                        .font(Theme.micro)
+                                        .foregroundStyle(Theme.ink3)
+                                }
+                                .padding(.bottom, 22)
+                            } else {
+                                VStack(spacing: 6) {
+                                    Image(nsImage: Icons.icon(row.icon))
+                                        .resizable()
+                                        .frame(width: 36, height: 36)
+                                    Text(L("文件过大，点击打开查看"))
+                                        .font(Theme.micro)
+                                        .foregroundStyle(Theme.ink3)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.horizontal, 8)
+                                }
+                            }
+                        case .loading:
+                            ProgressView()
+                                .controlSize(.small)
+                        }
                     }
                 }
                 .background(Theme.dataSubtle, in: innerShape)
@@ -488,16 +569,36 @@ struct GalleryCell: View {
         .overlay(outerShape.strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: selected ? 1.5 : 1))
         .onHover { hovering = $0 }
         .overlay {
-            GalleryDragSourceOverlay(session: session, row: row, thumbnail: thumbnail)
+            GalleryDragSourceOverlay(
+                session: session,
+                row: row,
+                thumbnail: state.image,
+                columnsPerRow: columnsPerRow,
+                shouldFocus: focusRequestID == row.id,
+                onRetry: retryAction,
+                onNavigateFocus: onNavigateFocus
+            )
         }
-        .task(id: row.id) {
+        .overlay(alignment: .bottom) {
+            if state.isRetryableFailure {
+                Button(L("重试")) { retryNonce += 1 }
+                    .buttonStyle(SecondaryButtonStyle(small: true))
+                    .padding(.bottom, 34)
+            }
+        }
+        .task(id: "\(row.id)-\(retryNonce)-\(session.archiveVersion)-\(session.canDragOut)") {
             guard !row.isDirectory else { return }
+            state = .loading
             do {
-                thumbnail = try await Thumbnail.of(row.id, in: session)
-            } catch ThumbnailFailure.locked {
-                locked = true
+                if let image = try await Thumbnail.of(row.id, in: session) {
+                    state = .loaded(image)
+                } else {
+                    state = .failed(retryable: true)
+                }
             } catch {
-                locked = false
+                if let mapped = GalleryThumbnailState.from(error: error) {
+                    state = mapped
+                }
             }
         }
     }
@@ -505,11 +606,16 @@ struct GalleryCell: View {
 
 /// AppKit bridge overlaid on each gallery cell giving Gallery full parity with Table:
 /// single/multi/folder drag-out via `DragExportSession` / `EntryPromise`, `.pile` preview
-/// with cobalt count badge, locked-archive unlock prompt, selection, double-click open, and context menu.
+/// with cobalt count badge, locked-archive unlock prompt, selection, double-click open,
+/// keyboard navigation, and editable context menu.
 struct GalleryDragSourceOverlay: NSViewRepresentable {
     let session: DocumentSession
     let row: Row
     let thumbnail: NSImage?
+    let columnsPerRow: Int
+    let shouldFocus: Bool
+    let onRetry: (() -> Void)?
+    let onNavigateFocus: (Int) -> Void
 
     func makeNSView(context: Context) -> GalleryDragSourceView {
         GalleryDragSourceView()
@@ -519,6 +625,14 @@ struct GalleryDragSourceOverlay: NSViewRepresentable {
         view.session = session
         view.row = row
         view.thumbnail = thumbnail
+        view.columnsPerRow = columnsPerRow
+        view.onRetry = onRetry
+        view.onNavigateFocus = onNavigateFocus
+        if shouldFocus {
+            DispatchQueue.main.async {
+                view.window?.makeFirstResponder(view)
+            }
+        }
     }
 }
 
@@ -526,6 +640,9 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
     weak var session: DocumentSession?
     var row: Row?
     var thumbnail: NSImage?
+    var columnsPerRow: Int = 1
+    var onRetry: (() -> Void)?
+    var onNavigateFocus: ((Int) -> Void)?
     private var mouseDownEvent: NSEvent?
 
     override init(frame: NSRect) {
@@ -534,6 +651,8 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override var acceptsFirstResponder: Bool { true }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -550,6 +669,7 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
         mouseDownEvent = event
         guard let session, let row else { return }
         if event.clickCount == 2 {
@@ -560,6 +680,78 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
             session.selection = session.selection.symmetricDifference([row.id])
         } else if !session.selection.contains(row.id) {
             session.selection = [row.id]
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if !handleKey(keyCode: event.keyCode, modifiers: modifiers) {
+            super.keyDown(with: event)
+        }
+    }
+
+    @discardableResult
+    func handleKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard let session else { return false }
+        let rows = session.rows
+        let selectedIDs = rows.map(\.id).filter { session.selection.contains($0) }
+        let currentIndex = selectedIDs.first.flatMap { id in rows.firstIndex { $0.id == id } }
+            ?? row.flatMap { item in rows.firstIndex { $0.id == item.id } }
+
+        func moveSelection(to index: Int) {
+            guard rows.indices.contains(index) else { return }
+            let targetID = rows[index].id
+            session.selection = [targetID]
+            onNavigateFocus?(targetID)
+        }
+
+        switch keyCode {
+        case 123 where modifiers.isEmpty: // Left
+            guard !rows.isEmpty else { return true }
+            moveSelection(to: currentIndex.map { max(0, $0 - 1) } ?? 0)
+            return true
+        case 124 where modifiers.isEmpty: // Right
+            guard !rows.isEmpty else { return true }
+            moveSelection(to: currentIndex.map { min(rows.count - 1, $0 + 1) } ?? 0)
+            return true
+        case 126 where modifiers == .command: // Cmd+Up
+            if session.canGoUp { session.goUp() }
+            return true
+        case 126 where modifiers.isEmpty: // Up
+            guard !rows.isEmpty else { return true }
+            let step = max(1, columnsPerRow)
+            moveSelection(to: currentIndex.map { max(0, $0 - step) } ?? 0)
+            return true
+        case 125 where modifiers == .command: // Cmd+Down
+            openSelected(selectedIDs, in: session)
+            return true
+        case 125 where modifiers.isEmpty: // Down
+            guard !rows.isEmpty else { return true }
+            let step = max(1, columnsPerRow)
+            moveSelection(to: currentIndex.map { min(rows.count - 1, $0 + step) } ?? 0)
+            return true
+        case 49 where modifiers.isEmpty: // Space
+            let files = selectedIDs.filter { session.tree?.node($0)?.isDirectory == false }
+            guard !files.isEmpty else { return true }
+            session.unpack(files, for: .quickLook) { QuickLookPanel.shared.show($0) }
+            return true
+        case 36 where modifiers.isEmpty, 76 where modifiers.isEmpty: // Return / Enter
+            openSelected(selectedIDs, in: session)
+            return true
+        case 51 where modifiers.isEmpty, 117 where modifiers.isEmpty: // Delete / Forward Delete
+            if session.isEditable, !selectedIDs.isEmpty {
+                session.delete(selectedIDs)
+            }
+            return true
+        case 53 where modifiers.isEmpty: // Esc
+            if !session.selection.isEmpty {
+                session.selection = []
+            } else if session.isSearching {
+                session.searchText = ""
+            }
+            return true
+        default:
+            return false
         }
     }
 
@@ -695,43 +887,98 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let session, let row else { return nil }
         if !session.selection.contains(row.id) { session.selection = [row.id] }
+        let selectedIDs = session.rows.map(\.id).filter { session.selection.contains($0) }
+        let ids = selectedIDs.isEmpty ? [row.id] : selectedIDs
+        let singleNode = ids.count == 1 ? session.tree?.node(ids[0]) : nil
         let menu = NSMenu()
-        menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "").target = self
-        if !row.isDirectory, !row.isSymlink {
-            menu.addItem(withTitle: L("快速查看"), action: #selector(quickLookAction), keyEquivalent: " ").target = self
+        if ids.count == 1, singleNode?.isDirectory == true {
+            menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
+        } else if ids.contains(where: { session.tree?.node($0)?.isDirectory == false && session.tree?.node($0)?.isSymlink == false }) {
+            let isNestedArchive = ids.count == 1 && ArchiveFileTypes.isArchive(path: singleNode?.path ?? "")
+            menu.addItem(withTitle: isNestedArchive ? L("打开") : L("打开（临时副本）"), action: #selector(openAction), keyEquivalent: "")
+            menu.addItem(withTitle: L("快速查看"), action: #selector(quickLookAction), keyEquivalent: " ")
+        }
+        if onRetry != nil {
+            menu.addItem(withTitle: L("重新加载缩略图"), action: #selector(retryAction), keyEquivalent: "")
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: L("解压到…"), action: #selector(extractAction), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("解压到…"), action: #selector(extractAction), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: L("拷贝项目名称"), action: #selector(copyNameAction), keyEquivalent: "").target = self
+        if session.isEditable {
+            if let singleNode, !singleNode.isImplied {
+                menu.addItem(withTitle: L("重新命名…"), action: #selector(renameAction), keyEquivalent: "")
+            }
+            menu.addItem(withTitle: L("从压缩包移除…"), action: #selector(deleteAction), keyEquivalent: "")
+            menu.addItem(.separator())
+        }
+        menu.addItem(withTitle: L("拷贝项目名称"), action: #selector(copyNameAction), keyEquivalent: "")
+        for item in menu.items { item.target = self }
         return menu
     }
 
     @objc private func openAction() {
         guard let session, let row else { return }
-        openRow(row, in: session)
+        let selectedIDs = session.rows.map(\.id).filter { session.selection.contains($0) }
+        openSelected(selectedIDs.isEmpty ? [row.id] : selectedIDs, in: session)
     }
 
     @objc private func quickLookAction() {
         guard let session, let row else { return }
-        session.unpack([row.id], for: .quickLook) { QuickLookPanel.shared.show($0) }
+        let files = session.rows.map(\.id).filter { session.selection.contains($0) && session.tree?.node($0)?.isDirectory == false }
+        let targets = files.isEmpty ? (row.isDirectory ? [] : [row.id]) : files
+        guard !targets.isEmpty else { return }
+        session.unpack(targets, for: .quickLook) { QuickLookPanel.shared.show($0) }
+    }
+
+    @objc private func retryAction() {
+        onRetry?()
     }
 
     @objc private func extractAction() {
         session?.extractElsewhere()
     }
 
+    @objc private func renameAction() {
+        guard let session else { return }
+        let selectedIDs = session.rows.map(\.id).filter { session.selection.contains($0) }
+        if let id = selectedIDs.first ?? row?.id {
+            session.askRename(id)
+        }
+    }
+
+    @objc private func deleteAction() {
+        guard let session else { return }
+        let selectedIDs = session.rows.map(\.id).filter { session.selection.contains($0) }
+        let targets = selectedIDs.isEmpty ? row.map { [$0.id] } ?? [] : selectedIDs
+        if !targets.isEmpty, session.isEditable {
+            session.delete(targets)
+        }
+    }
+
     @objc private func copyNameAction() {
-        guard let row else { return }
+        guard let session else { return }
+        let selectedNames = session.rows.filter { session.selection.contains($0.id) }.map(\.name)
+        let text = selectedNames.isEmpty ? (row?.name ?? "") : selectedNames.joined(separator: "\n")
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(row.name, forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     private func openRow(_ row: Row, in session: DocumentSession) {
-        if row.isDirectory {
-            session.enter(row.id)
-        } else {
-            session.unpack([row.id], for: .open) { $0.forEach { _ = NSWorkspace.shared.open($0) } }
+        openSelected([row.id], in: session)
+    }
+
+    private func openSelected(_ ids: [Int], in session: DocumentSession) {
+        switch session.resolveOpenAction(for: ids) {
+        case let .enterFolder(id):
+            session.enter(id)
+        case let .openNested(id):
+            if let entry = session.entry(id) { session.openNested(entry) }
+        case let .unpackFiles(files):
+            session.unpack(files, for: .open) { [weak session] unpacked in
+                session?.openExternally(unpacked)
+            }
+        case .none:
+            break
         }
     }
 }

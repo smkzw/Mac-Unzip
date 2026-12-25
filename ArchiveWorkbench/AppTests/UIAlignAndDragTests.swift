@@ -13,7 +13,7 @@ final class UIAlignAndDragTests: XCTestCase {
     override func setUp() async throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("MacUnzipUIAlign-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        for key in [AppPreferences.Key.showPreview, AppPreferences.Key.viewMode, AppPreferences.Key.extractionDestination, "recent.archives"] {
+        for key in [AppPreferences.Key.showPreview, AppPreferences.Key.viewMode, AppPreferences.Key.extractionDestination, AppPreferences.Key.kindColumnVisibility, "recent.archives"] {
             savedDefaults[key] = UserDefaults.standard.object(forKey: key)
             UserDefaults.standard.removeObject(forKey: key)
         }
@@ -213,5 +213,73 @@ final class UIAlignAndDragTests: XCTestCase {
         let gallerySource = GalleryDragSourceView()
         XCTAssertTrue(gallerySource.registeredDraggedTypes.contains(.fileURL))
         XCTAssertEqual(gallerySource.sourceOperationMask(for: .outsideApplication), .copy)
+        XCTAssertTrue(gallerySource.acceptsFirstResponder)
+    }
+
+    func testNarrowWindowLongFixedFolderNameDoesNotCollapsePrimaryCTA() async throws {
+        let longFolder = root.appendingPathComponent("临床试验项目归档最终汇总目录_超长文件夹名称测试", isDirectory: true)
+        try FileManager.default.createDirectory(at: longFolder, withIntermediateDirectories: true)
+        AppPreferences.defaultExtractAction = .fixedFolder(longFolder)
+        let model = AppModel.shared
+        model.notifyPreferencesChanged()
+
+        let archive = try await makeFixtureArchive()
+        model.open(archive)
+        try await settle { model.current?.isReady == true && !(model.current?.rows.isEmpty ?? true) }
+        if let first = model.current?.rows.first, first.isDirectory {
+            model.current?.enter(first.id)
+            try await settle { (model.current?.rows.count ?? 0) >= 2 }
+        }
+        model.current?.selection = Set(model.current?.rows.prefix(2).map(\.id) ?? [])
+
+        let window = try mainWindow()
+        let closeButton = try XCTUnwrap(window.standardWindowButton(.closeButton))
+
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(NSSize(width: 840, height: 480))
+            pumpLayout(window, duration: 0.35)
+
+            let rootView = window.contentView?.superview
+            let closeScreen = screenFrame(of: closeButton, in: window)
+            let ctaView = try XCTUnwrap(
+                findView(identifier: "toolbar.extractSplit", in: rootView),
+                "toolbar.extractSplit must stay visible at 840x480 with long fixed folder"
+            )
+            let ctaScreen = screenFrame(of: ctaView, in: window)
+            let deltaY = abs(closeScreen.midY - ctaScreen.midY)
+            print("NARROW-LONG-CTA [\(appearance.rawValue)] cta=\(ctaScreen) deltaY=\(deltaY)")
+            XCTAssertGreaterThanOrEqual(ctaScreen.width, 100, "CTA collapsed too narrow: \(ctaScreen.width)")
+            XCTAssertLessThanOrEqual(ctaScreen.width, 240, "CTA grew too wide: \(ctaScreen.width)")
+            XCTAssertLessThanOrEqual(abs(ctaScreen.height - 32.0), 1.0)
+            XCTAssertLessThanOrEqual(deltaY, 1.0)
+            XCTAssertLessThanOrEqual(ctaScreen.maxX, window.frame.maxX + 0.5)
+            XCTAssertGreaterThanOrEqual(ctaScreen.minX, closeScreen.maxX)
+        }
+    }
+
+    func testKindColumnVisibilityPersistsAcrossTableRebuilds() {
+        func makeFittedTable(width: CGFloat) -> EntryTableRepresentable.EntryTable {
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: 400))
+            let table = EntryTableRepresentable.EntryTable(frame: NSRect(x: 0, y: 0, width: width, height: 400))
+            EntryTableRepresentable.configure(table)
+            scroll.documentView = table
+            table.fitColumns()
+            return table
+        }
+        let kindID = NSUserInterfaceItemIdentifier(EntryTableRepresentable.ColumnID.kind)
+
+        AppPreferences.kindColumnVisibility = .auto
+        XCTAssertTrue(makeFittedTable(width: 500).tableColumn(withIdentifier: kindID)!.isHidden)
+        XCTAssertFalse(makeFittedTable(width: 1000).tableColumn(withIdentifier: kindID)!.isHidden)
+
+        AppPreferences.kindColumnVisibility = .show
+        XCTAssertFalse(makeFittedTable(width: 500).tableColumn(withIdentifier: kindID)!.isHidden)
+
+        AppPreferences.kindColumnVisibility = .hide
+        XCTAssertTrue(makeFittedTable(width: 1000).tableColumn(withIdentifier: kindID)!.isHidden)
+
+        AppPreferences.resetAll()
+        XCTAssertEqual(AppPreferences.kindColumnVisibility, .auto)
     }
 }

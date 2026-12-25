@@ -45,25 +45,13 @@ enum Theme {
 
     // MARK: Glass
 
-    static let chromeBg = color("chromeBg")
-    static let glassCardTop = color("glassCardTop")
-    static let glassCardMid = color("glassCardMid")
-    static let glassCardBottom = color("glassCardBottom")
-    static let glassThin = color("glassThin")
     static let rimBorder = color("rimBorder")
     static let specularHighlight = color("specularHighlight")
-
-    static let glassCardGradient = LinearGradient(
-        colors: [glassCardTop, glassCardMid, glassCardBottom],
-        startPoint: .top,
-        endPoint: .bottom
-    )
 
     // MARK: Borders
 
     static let line = color("line")
     static let lineStrong = color("lineStrong")
-    static let divider = color("divider")
 
     // MARK: Ink
 
@@ -104,22 +92,17 @@ enum Theme {
 
     // MARK: Ambient & Track
 
-    static let shadow = color("shadow")
-    static let brandAnchor = color("brandAnchor")
     static let well = color("well")
 
     // MARK: Typography (Modern Sans-Serif + Tabular Mono)
 
     static let hero = Font.system(size: 22, weight: .semibold)
-    static let display = Font.system(size: 20, weight: .semibold)
-    static let detailTitle = Font.system(size: 18, weight: .semibold)
     static let title = Font.system(size: 16, weight: .semibold)
     static let section = Font.system(size: 15, weight: .semibold)
     static let cardTitle = Font.system(size: 15, weight: .semibold)
     static let body = Font.system(size: 13)
     static let caption = Font.system(size: 12)
     static let micro = Font.system(size: 11)
-    static let mono = Font.system(size: 12, design: .monospaced)
 
     // MARK: 4-Step Continuous Radius Scale & Chrome Measures
 
@@ -132,7 +115,6 @@ enum Theme {
     static let tabStripHeight: CGFloat = 32
     static let statusBarHeight: CGFloat = 28
     static let buttonHeight: CGFloat = 30
-    static let outerPadding: CGFloat = 12
 
     static let bodyLineSpacing: CGFloat = 2.5
     static let dialogLineSpacing: CGFloat = 4.0

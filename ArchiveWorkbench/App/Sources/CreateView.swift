@@ -10,6 +10,7 @@ struct CreateView: View {
     @Bindable var model: CreateModel
     let close: () -> Void
     @State private var targeted = false
+    @State private var showFailureDetails = false
 
     private static let levels: [(value: Int, name: String)] = [
         (0, L("不压缩")), (3, L("快速")), (5, L("标准")), (7, L("高")), (9, L("最高")),
@@ -23,8 +24,11 @@ struct CreateView: View {
                 form
             }
         }
-        .frame(width: 740, height: 540)
+        .frame(width: 740, height: 600)
         .interactiveDismissDisabled(model.isRunning)
+        .onChange(of: model.failure) { _, next in
+            if next == nil { showFailureDetails = false }
+        }
     }
 
     // MARK: Done
@@ -198,6 +202,10 @@ struct CreateView: View {
                             SecureField(L("确认密码"), text: $model.confirmation)
                         }
                         if model.format == .zip {
+                            Text(L("ZIP 仅支持英文、数字和符号密码"))
+                                .font(Theme.micro)
+                                .foregroundStyle(Theme.ink3)
+                                .fixedSize(horizontal: false, vertical: true)
                             OptionRow(L("加密方式")) {
                                 DropDown(selection: $model.encryption, options: [CreationRequest.Encryption.aes256, .zipCrypto]) { way in
                                     way == .aes256 ? L("AES-256（推荐）") : L("ZipCrypto（旧软件兼容）")
@@ -241,9 +249,47 @@ struct CreateView: View {
     private var bar: some View {
         HStack {
             if let failure = model.failure {
-                Label(failure.title, systemImage: "exclamationmark.circle")
-                    .foregroundStyle(Theme.risk)
-                    .help(failure.message)
+                HStack(spacing: 6) {
+                    Label(failure.title, systemImage: "exclamationmark.circle")
+                        .foregroundStyle(Theme.risk)
+                        .lineLimit(1)
+                    if !failure.message.isEmpty || !failure.details.isEmpty {
+                        Button(L("详情")) { showFailureDetails.toggle() }
+                            .buttonStyle(SecondaryButtonStyle(small: true))
+                            .popover(isPresented: $showFailureDetails, arrowEdge: .top) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(failure.title)
+                                        .font(Theme.section)
+                                        .foregroundStyle(Theme.ink)
+                                    if !failure.message.isEmpty {
+                                        Text(failure.message)
+                                            .font(Theme.caption)
+                                            .foregroundStyle(Theme.ink2)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    if !failure.details.isEmpty {
+                                        ScrollView {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                ForEach(Array(failure.details.enumerated()), id: \.offset) { _, line in
+                                                    Text(line)
+                                                        .font(.system(size: 11.5, design: .monospaced))
+                                                        .foregroundStyle(Theme.ink2)
+                                                        .textSelection(.enabled)
+                                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                                }
+                                            }
+                                            .padding(8)
+                                        }
+                                        .frame(maxHeight: 160)
+                                        .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusSM, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous).strokeBorder(Theme.line))
+                                    }
+                                }
+                                .padding(14)
+                                .frame(width: 360, alignment: .leading)
+                            }
+                    }
+                }
             } else if let problem = model.problem {
                 Text(problem)
                     .foregroundStyle(Theme.ink3)
@@ -322,6 +368,8 @@ struct QueueView: View {
     @Bindable var queue: ExtractionQueue
     let close: () -> Void
     @State private var passwords: [Int: String] = [:]
+    @State private var expandedRows: Set<Int> = []
+    @State private var confirmingCloseLocked = false
 
     private enum Mode: Hashable { case beside, unified }
 
@@ -339,10 +387,35 @@ struct QueueView: View {
         }
     }
 
+    private var headerTitle: String {
+        if queue.isRunning {
+            return L("正在解压 %lld 个压缩包", queue.jobs.count)
+        }
+        if queue.isCancelled {
+            return L("批量解压已停止")
+        }
+        if !queue.isStarted {
+            return L("准备解压 %lld 个压缩包", queue.jobs.count)
+        }
+        if !queue.needsAttention.isEmpty {
+            return L("等待密码")
+        }
+        return L("解压完成")
+    }
+
+    private var countsSummary: String {
+        let base = L("已完成 %lld · 跳过 %lld · 失败 %lld · 待解锁 %lld",
+                     queue.doneCount, queue.skippedCount, queue.failedCount, queue.lockedCount)
+        if queue.partialCount > 0 {
+            return base + " · " + L("部分完成 %lld", queue.partialCount)
+        }
+        return base
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
-                Text(queue.isRunning ? L("正在解压 %lld 个压缩包", queue.jobs.count) : L("批量解压"))
+                Text(headerTitle)
                     .font(Theme.title)
                 if let fraction = queue.fraction {
                     Meter(value: fraction)
@@ -366,12 +439,21 @@ struct QueueView: View {
             .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous).strokeBorder(Theme.line))
             .padding(.horizontal, 14)
 
-            HStack {
-                Text(footerSummary)
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.ink3)
-                    .lineLimit(1)
-                    .truncationMode(.head)
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(footerSummary)
+                        .font(Theme.micro)
+                        .foregroundStyle(Theme.ink3)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                    if queue.isStarted || queue.isCancelled {
+                        Text(countsSummary)
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink2)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                }
                 Spacer()
                 if !queue.canClose {
                     Button(L("停止")) {
@@ -383,16 +465,31 @@ struct QueueView: View {
                     Button(L("开始解压")) { queue.start() }
                         .buttonStyle(PrimaryButtonStyle())
                 } else {
-                    Button(L("完成")) { close() }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(!queue.canClose)
+                    Button(L("完成")) {
+                        if queue.hasLockedItems {
+                            confirmingCloseLocked = true
+                        } else {
+                            close()
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(!queue.canClose)
                 }
             }
             .padding(.top, 14)
             .dialogFoot()
         }
         .frame(width: 600, height: 500)
-        .interactiveDismissDisabled(!queue.canClose)
+        .interactiveDismissDisabled(!queue.canClose || queue.hasLockedItems)
+        .alert(L("还有 %lld 个加密压缩包未解锁", queue.lockedCount), isPresented: $confirmingCloseLocked) {
+            Button(L("返回解锁"), role: .cancel) {}
+            Button(L("仍然关闭"), role: .destructive) {
+                queue.cancel()
+                close()
+            }
+        } message: {
+            Text(L("现在关闭会放弃这些尚未解锁的压缩包，已完成的项目不受影响。"))
+        }
     }
 
     private var destinationBar: some View {
@@ -464,11 +561,23 @@ struct QueueView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(job.url.lastPathComponent)
                         .lineLimit(1)
-                    Text(job.url.deletingLastPathComponent().path)
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.ink3)
-                        .lineLimit(1)
-                        .truncationMode(.head)
+                    switch job.state {
+                    case let .done(destination), let .partial(destination):
+                        Text(L("落盘至：%@", Format.abbreviatedPath(destination)))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink3)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                            .help(destination.path)
+                    default:
+                        let target = unifiedFolder ?? job.url.deletingLastPathComponent()
+                        Text(L("将解压至：%@", Format.abbreviatedPath(target)))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink3)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                            .help(target.path)
+                    }
                 }
                 Spacer()
                 switch job.state {
@@ -479,12 +588,25 @@ struct QueueView: View {
                 case .skipped: Text(L("已跳过全部同名文件"))
                 case let .partial(destination):
                     if let report = job.report {
-                        Text(L("已解压 %lld，跳过 %lld，失败 %lld", report.publishedFiles,
-                               report.skippedConflicts + report.skippedLinks + report.skippedUnsafe, report.problems.count))
-                            .help(report.problems.map { "\($0.path) · \($0.reason)" }.joined(separator: "\n"))
-                        if report.publishedFiles > 0 {
-                            Button(L("显示")) { app.reveal(destination) }
+                        HStack(spacing: 6) {
+                            Text(L("已解压 %lld，跳过 %lld，失败 %lld", report.publishedFiles,
+                                   report.skippedConflicts + report.skippedLinks + report.skippedUnsafe, report.problems.count))
+                                .font(Theme.caption)
+                                .monospacedDigit()
+                            if !report.problems.isEmpty {
+                                Button(expandedRows.contains(index) ? L("收起明细") : L("查看 %lld 条明细", report.problems.count)) {
+                                    if expandedRows.contains(index) {
+                                        expandedRows.remove(index)
+                                    } else {
+                                        expandedRows.insert(index)
+                                    }
+                                }
                                 .buttonStyle(SecondaryButtonStyle(small: true))
+                            }
+                            if report.publishedFiles > 0 {
+                                Button(L("显示")) { app.reveal(destination) }
+                                    .buttonStyle(SecondaryButtonStyle(small: true))
+                            }
                         }
                     }
                 case let .done(destination):
@@ -494,12 +616,35 @@ struct QueueView: View {
                     Text(reason)
                         .font(Theme.caption)
                         .foregroundStyle(Theme.risk)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.trailing)
+                        .help(reason)
                 case .waiting:
                     EmptyView()
                 case .locked:
                     EmptyView()
                 }
+            }
+            if case .partial = job.state,
+               let report = job.report,
+               !report.problems.isEmpty,
+               expandedRows.contains(index) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(report.problems.enumerated()), id: \.offset) { _, problem in
+                            Text(problem.path.isEmpty ? problem.reason : "\(problem.path) · \(problem.reason)")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(Theme.ink2)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(8)
+                }
+                .frame(maxHeight: 110)
+                .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusSM, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous).strokeBorder(Theme.line))
+                .padding(.leading, 28)
             }
             if case let .locked(attempts) = job.state {
                 HStack(spacing: 8) {

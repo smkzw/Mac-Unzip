@@ -12,6 +12,17 @@
         }
       }
     },
+    "%@ 字节": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bytes"
+          }
+        }
+      }
+    },
     "%lld × %lld 像素": {
       "extractionState": "manual",
       "localizations": {
@@ -52,6 +63,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld files"
+          }
+        }
+      }
+    },
+    "%lld 个文件 · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld files · %2$@"
           }
         }
       }
@@ -111,28 +133,6 @@
         }
       }
     },
-    "%lld 项": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld items"
-          }
-        }
-      }
-    },
-    "%lld 项 · %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld items · %2$@"
-          }
-        }
-      }
-    },
     "3.7 · Tim Kientzle 等 · BSD": {
       "extractionState": "manual",
       "localizations": {
@@ -184,6 +184,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Opens directly on Windows, macOS and Linux."
+          }
+        }
+      }
+    },
+    "ZIP 仅支持英文、数字和符号密码": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP passwords support ASCII letters, numbers, and symbols only."
           }
         }
       }
@@ -342,6 +353,17 @@
         }
       }
     },
+    "两侧分别为文件与文件夹，无法覆盖；可选择“保留两者”或“跳过”。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One side is a file and the other is a folder, so overwriting is disabled. Choose Keep Both or Skip."
+          }
+        }
+      }
+    },
     "两次输入的密码不一致。": {
       "extractionState": "manual",
       "localizations": {
@@ -364,6 +386,28 @@
         }
       }
     },
+    "仍有任务正在进行": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks Are Still Running"
+          }
+        }
+      }
+    },
+    "仍然关闭": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Anyway"
+          }
+        }
+      }
+    },
     "仍然解压": {
       "extractionState": "manual",
       "localizations": {
@@ -371,6 +415,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extract Anyway"
+          }
+        }
+      }
+    },
+    "仍然退出": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit Anyway"
           }
         }
       }
@@ -518,17 +573,6 @@
         }
       }
     },
-    "全部解压到各自的文件夹": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Extract All to Their Own Folders"
-          }
-        }
-      }
-    },
     "共 %@": {
       "extractionState": "manual",
       "localizations": {
@@ -569,6 +613,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Close Tab"
+          }
+        }
+      }
+    },
+    "关闭窗口": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Window"
+          }
+        }
+      }
+    },
+    "关闭窗口会中断正在进行的任务，并清理未完成的临时文件。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closing this window will interrupt active tasks and clean up incomplete temporary files."
           }
         }
       }
@@ -617,6 +683,17 @@
         }
       }
     },
+    "准备解压 %lld 个压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready to Extract %lld Archives"
+          }
+        }
+      }
+    },
     "分卷": {
       "extractionState": "manual",
       "localizations": {
@@ -635,6 +712,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Split (.001)"
+          }
+        }
+      }
+    },
+    "切回标签": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Tab"
           }
         }
       }
@@ -727,13 +815,24 @@
         }
       }
     },
-    "压缩包中即将解压": {
+    "压缩包中的文件": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Item from Archive"
+            "value": "File in Archive"
+          }
+        }
+      }
+    },
+    "压缩包中的文件夹": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder in Archive"
           }
         }
       }
@@ -991,6 +1090,17 @@
         }
       }
     },
+    "名称不能为“.”或“..”。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name cannot be “.” or “..”."
+          }
+        }
+      }
+    },
     "名称不能为空。": {
       "extractionState": "manual",
       "localizations": {
@@ -998,6 +1108,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "The name can’t be empty."
+          }
+        }
+      }
+    },
+    "名称不能包含“/”或“:”。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name cannot contain “/” or “:”."
+          }
+        }
+      }
+    },
+    "名称过长或包含不支持的字符。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name is too long or contains unsupported characters."
           }
         }
       }
@@ -1064,17 +1196,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show Archive in Finder"
-          }
-        }
-      }
-    },
-    "在标签页中打开": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open in Tabs"
           }
         }
       }
@@ -1200,6 +1321,17 @@
         }
       }
     },
+    "将保留扩展名：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extension preserved: %@"
+          }
+        }
+      }
+    },
     "将创建：%@": {
       "extractionState": "manual",
       "localizations": {
@@ -1211,13 +1343,13 @@
         }
       }
     },
-    "将压缩包拖到这里": {
+    "将解压至：%@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Drop an Archive Here"
+            "value": "Extracts to: %@"
           }
         }
       }
@@ -1277,6 +1409,39 @@
         }
       }
     },
+    "已完成 %lld · 跳过 %lld · 失败 %lld · 待解锁 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done %1$lld · Skipped %2$lld · Failed %3$lld · Locked %4$lld"
+          }
+        }
+      }
+    },
+    "已打开临时副本，修改不会写回压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opened temporary copy. Changes will not be saved back to the archive."
+          }
+        }
+      }
+    },
+    "已清除": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared"
+          }
+        }
+      }
+    },
     "已解压 %@，其中 %lld 个不安全的项目已跳过": {
       "extractionState": "manual",
       "localizations": {
@@ -1332,6 +1497,17 @@
         }
       }
     },
+    "已解压 %lld，跳过 %lld，失败 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld extracted, %2$lld skipped, %3$lld failed"
+          }
+        }
+      }
+    },
     "已跳过": {
       "extractionState": "manual",
       "localizations": {
@@ -1339,6 +1515,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Skipped"
+          }
+        }
+      }
+    },
+    "已跳过全部同名文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All conflicting files skipped"
           }
         }
       }
@@ -1361,6 +1548,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Common Destinations"
+          }
+        }
+      }
+    },
+    "开始解压": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Extraction"
           }
         }
       }
@@ -1541,13 +1739,13 @@
         }
       }
     },
-    "打开了 %lld 个压缩包": {
+    "打开临时副本（修改不会写回压缩包）": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld Archives Opened"
+            "value": "Open temporary copy (changes will not be saved back to the archive)"
           }
         }
       }
@@ -1574,6 +1772,17 @@
         }
       }
     },
+    "打开（临时副本）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open (Temporary Copy)"
+          }
+        }
+      }
+    },
     "批量解压…": {
       "extractionState": "manual",
       "localizations": {
@@ -1581,6 +1790,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extract Several…"
+          }
+        }
+      }
+    },
+    "批量解压已停止": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batch Extraction Stopped"
           }
         }
       }
@@ -1618,13 +1838,24 @@
         }
       }
     },
-    "拖入文件或文件夹，则用它们创建压缩包": {
+    "拖入压缩包以浏览或解压": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Drop files or folders to make an archive of them"
+            "value": "Drop Archives to Browse or Extract"
+          }
+        }
+      }
+    },
+    "拖入普通文件或文件夹可新建压缩包 · 多选压缩包按住 Option 直接批量解压": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop files or folders to create a new archive · Hold Option while dropping multiple archives to extract them"
           }
         }
       }
@@ -1717,6 +1948,17 @@
         }
       }
     },
+    "收起明细": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Details"
+          }
+        }
+      }
+    },
     "收起详情": {
       "extractionState": "manual",
       "localizations": {
@@ -1783,6 +2025,39 @@
         }
       }
     },
+    "文件夹 · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder · %@"
+          }
+        }
+      }
+    },
+    "文件夹 · %lld 项": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder · %lld items"
+          }
+        }
+      }
+    },
+    "文件夹 · %lld 项 · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder · %1$lld items · %2$@"
+          }
+        }
+      }
+    },
     "文件夹名称": {
       "extractionState": "manual",
       "localizations": {
@@ -1801,6 +2076,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Folders are nested more than %lld deep."
+          }
+        }
+      }
+    },
+    "文件过大，点击打开查看": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File too large to preview; click to open"
           }
         }
       }
@@ -1856,6 +2142,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn’t Open"
+          }
+        }
+      }
+    },
+    "无法生成缩略图": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thumbnail unavailable"
           }
         }
       }
@@ -1999,6 +2296,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Some Items Couldn’t Be Written"
+          }
+        }
+      }
+    },
+    "查看 %lld 条明细": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View %lld Details"
           }
         }
       }
@@ -2366,17 +2674,6 @@
         }
       }
     },
-    "清除…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear…"
-          }
-        }
-      }
-    },
     "清除搜索": {
       "extractionState": "manual",
       "localizations": {
@@ -2421,6 +2718,28 @@
         }
       }
     },
+    "现在关闭会放弃这些尚未解锁的压缩包，已完成的项目不受影响。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closing now will skip the locked archives. Completed items will not be affected."
+          }
+        }
+      }
+    },
+    "现在退出会中断正在进行的任务，并清理未完成的临时文件。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitting now will interrupt active tasks and clean up incomplete temporary files."
+          }
+        }
+      }
+    },
     "用密码保护": {
       "extractionState": "manual",
       "localizations": {
@@ -2439,6 +2758,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gallery"
+          }
+        }
+      }
+    },
+    "画廊 · 显示 %lld 个媒体文件夹 · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gallery · Showing %1$lld media folders · %2$@"
+          }
+        }
+      }
+    },
+    "画廊 · 显示 %lld 个媒体项目 · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gallery · Showing %1$lld media items · %2$@"
+          }
+        }
+      }
+    },
+    "画廊 · 显示 %lld 个媒体项目，%lld 个文件夹 · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gallery · Showing %1$lld media items, %2$lld folders · %3$@"
           }
         }
       }
@@ -2564,6 +2916,17 @@
         }
       }
     },
+    "等待密码": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for Password"
+          }
+        }
+      }
+    },
     "简体中文（GBK）": {
       "extractionState": "manual",
       "localizations": {
@@ -2630,6 +2993,17 @@
         }
       }
     },
+    "继续运行": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Running"
+          }
+        }
+      }
+    },
     "缓存": {
       "extractionState": "manual",
       "localizations": {
@@ -2670,6 +3044,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Create folder"
+          }
+        }
+      }
+    },
+    "落盘至：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to: %@"
           }
         }
       }
@@ -2850,6 +3235,17 @@
         }
       }
     },
+    "解压完成": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extraction Complete"
+          }
+        }
+      }
+    },
     "解压完成后在 Finder 中显示": {
       "extractionState": "manual",
       "localizations": {
@@ -2938,13 +3334,13 @@
         }
       }
     },
-    "设置": {
+    "详情": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Settings"
+            "value": "Details"
           }
         }
       }
@@ -2989,6 +3385,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enter a password."
+          }
+        }
+      }
+    },
+    "请输入有效的文件夹名称，不能使用 /、. 或 ..。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a folder name without /. The names . and .. are not allowed."
           }
         }
       }
@@ -3066,6 +3473,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Newer"
+          }
+        }
+      }
+    },
+    "返回解锁": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to Unlock"
+          }
+        }
+      }
+    },
+    "还有 %lld 个加密压缩包未解锁": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Encrypted Archives Are Still Locked"
           }
         }
       }
@@ -3224,6 +3653,17 @@
         }
       }
     },
+    "部分完成 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial %lld"
+          }
+        }
+      }
+    },
     "部分项目未能解压": {
       "extractionState": "manual",
       "localizations": {
@@ -3323,6 +3763,17 @@
         }
       }
     },
+    "重新加载缩略图": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload Thumbnail"
+          }
+        }
+      }
+    },
     "重新命名": {
       "extractionState": "manual",
       "localizations": {
@@ -3341,6 +3792,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rename…"
+          }
+        }
+      }
+    },
+    "重试": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
           }
         }
       }
@@ -3406,7 +3868,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Home Page and New Versions"
+            "value": "Project Home & Releases"
           }
         }
       }
@@ -3473,61 +3935,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "; skipped %lld conflicting files"
-          }
-        }
-      }
-    },
-    "已解压 %lld，跳过 %lld，失败 %lld": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld extracted, %2$lld skipped, %3$lld failed"
-          }
-        }
-      }
-    },
-    "已跳过全部同名文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All conflicting files skipped"
-          }
-        }
-      }
-    },
-    "开始解压": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start Extraction"
-          }
-        }
-      }
-    },
-    "批量解压": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Batch Extraction"
-          }
-        }
-      }
-    },
-    "请输入有效的文件夹名称，不能使用 /、. 或 ..。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enter a folder name without /. The names . and .. are not allowed."
           }
         }
       }

@@ -65,6 +65,33 @@ final class ExtractionQueue: Identifiable {
         }.count
     }
 
+    var partialCount: Int {
+        jobs.filter {
+            if case .partial = $0.state { return true }
+            return false
+        }.count
+    }
+
+    var skippedCount: Int {
+        jobs.filter {
+            switch $0.state {
+            case .skipped: return true
+            case let .failed(reason): return reason == L("已跳过")
+            default: return false
+            }
+        }.count
+    }
+
+    var failedCount: Int {
+        jobs.filter {
+            if case let .failed(reason) = $0.state { return reason != L("已跳过") }
+            return false
+        }.count
+    }
+
+    var lockedCount: Int { needsAttention.count }
+    var hasLockedItems: Bool { !needsAttention.isEmpty && !isCancelled }
+
     /// Nil until everything that will finish has finished.
     var fraction: Double? {
         guard isRunning else { return nil }

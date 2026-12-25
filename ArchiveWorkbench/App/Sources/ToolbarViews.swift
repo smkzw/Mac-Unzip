@@ -45,7 +45,7 @@ struct RootToolbar: ToolbarContent {
             .sharedBackgroundVisibility(.hidden)
 
             ToolbarItem(placement: .primaryAction) {
-                SplitExtractCTA(session: session)
+                SplitExtractCTA(session: session, windowWidth: windowWidth)
             }
             .sharedBackgroundVisibility(.hidden)
         } else {
@@ -119,12 +119,12 @@ private struct NavPillGroup: View {
             .help(L("前进"))
 
             Button {
-                if !session.goUp() { NSWorkspace.shared.activateFileViewerSelecting([session.url]) }
+                session.goUp()
             } label: {
                 Image(systemName: "chevron.up")
             }
             .buttonStyle(ToolbarIconButtonStyle())
-            .disabled(session.isSearching)
+            .disabled(!session.canGoUp)
             .accessibilityLabel(L("上一层"))
             .help(L("上一层"))
         }
@@ -414,9 +414,16 @@ struct SplitExtractCTA: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Bindable var session: DocumentSession
+    var windowWidth: CGFloat = 1120
     @State private var mainHover = false
     @State private var menuHover = false
     @State private var pressingMain = false
+
+    private var maxLabelWidth: CGFloat {
+        if windowWidth > 0, windowWidth < 960 { return 132 }
+        if windowWidth > 0, windowWidth < 1080 { return 168 }
+        return 220
+    }
 
     private var defaultAction: AppPreferences.DefaultExtractAction {
         _ = model.preferencesVersion
@@ -470,6 +477,8 @@ struct SplitExtractCTA: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .monospacedDigit()
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: maxLabelWidth, alignment: .leading)
                 }
                 .foregroundStyle(Theme.inkOnAccent)
                 .padding(.leading, 13)
@@ -494,12 +503,19 @@ struct SplitExtractCTA: View {
                 .fill(Theme.inkOnAccent.opacity(0.24))
                 .frame(width: 1, height: 15)
 
-            SplitExtractMenuButton(session: session, model: model, isDisabled: isDisabled)
-                .frame(width: 28, height: Theme.toolbarControlHeight)
-                .background(menuHover && !isDisabled ? Theme.inkOnAccent.opacity(scheme == .dark ? 0.14 : 0.10) : .clear)
-                .onHover { menuHover = $0 }
-                .accessibilityLabel(L("选择解压位置"))
-                .accessibilityIdentifier("toolbar.extractMenu")
+            SplitExtractMenuButton(
+                session: session,
+                model: model,
+                isDisabled: isDisabled,
+                onHoverChanged: { menuHover = $0 },
+                onWillPopMenu: {
+                    menuHover = false
+                    mainHover = false
+                }
+            )
+            .frame(width: 28, height: Theme.toolbarControlHeight)
+            .accessibilityLabel(L("选择解压位置"))
+            .accessibilityIdentifier("toolbar.extractMenu")
         }
         .frame(height: Theme.toolbarControlHeight)
         .background {
@@ -546,12 +562,16 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
     let session: DocumentSession
     let model: AppModel
     let isDisabled: Bool
+    let onHoverChanged: (Bool) -> Void
+    let onWillPopMenu: () -> Void
 
     func makeNSView(context: Context) -> MenuTriggerView {
         let view = MenuTriggerView()
         view.session = session
         view.model = model
         view.isDisabled = isDisabled
+        view.onHoverChanged = onHoverChanged
+        view.onWillPopMenu = onWillPopMenu
         return view
     }
 
@@ -559,6 +579,8 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
         view.session = session
         view.model = model
         view.isDisabled = isDisabled
+        view.onHoverChanged = onHoverChanged
+        view.onWillPopMenu = onWillPopMenu
         view.needsDisplay = true
     }
 
@@ -567,7 +589,11 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
         weak var session: DocumentSession?
         weak var model: AppModel?
         var isDisabled = false
+        var onHoverChanged: ((Bool) -> Void)?
+        var onWillPopMenu: (() -> Void)?
         private var observer: NSObjectProtocol?
+        private var tracking: NSTrackingArea?
+        private var isHovered = false
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -588,7 +614,32 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
             super.viewWillMove(toWindow: newWindow)
         }
 
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            guard tracking == nil else { return }
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+            addTrackingArea(area)
+            tracking = area
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            isHovered = true
+            onHoverChanged?(true)
+            needsDisplay = true
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            isHovered = false
+            onHoverChanged?(false)
+            needsDisplay = true
+        }
+
         override func draw(_ dirtyRect: NSRect) {
+            if isHovered && !isDisabled {
+                let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                Theme.ns("inkOnAccent").withAlphaComponent(isDark ? 0.14 : 0.10).setFill()
+                bounds.fill()
+            }
             guard let symbol = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: 9, weight: .bold)) else { return }
             let tint = Theme.ns("inkOnAccent")
@@ -610,8 +661,13 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
 
         func popMenu() {
             guard let session, let model, !isDisabled else { return }
+            isHovered = false
+            onWillPopMenu?()
+            display()
             let menu = buildMenu(session: session, model: model)
-            menu.popUp(positioning: nil, at: NSPoint(x: bounds.maxX - 240, y: bounds.minY - 6), in: self)
+            menu.update()
+            let menuWidth = menu.size.width > 0 ? menu.size.width : 240
+            menu.popUp(positioning: nil, at: NSPoint(x: bounds.maxX - menuWidth, y: bounds.minY - 6), in: self)
         }
 
         private func buildMenu(session: DocumentSession, model: AppModel) -> NSMenu {
@@ -631,7 +687,7 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
                 symbol: "bolt",
                 keyEquivalent: "e"
             ) { session.extractBesideArchive() }
-            besideItem.keyEquivalentModifierMask = [.command]
+            besideItem.keyEquivalentModifierMask = [.command, .option]
             menu.addItem(besideItem)
 
             menu.addItem(.separator())

@@ -323,7 +323,7 @@ struct EntryTableRepresentable: NSViewRepresentable {
             guard let table, let col = table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(id)) else { return }
             col.isHidden.toggle()
             if id == ColumnID.kind {
-                table.userOverrodeKindColumn = true
+                AppPreferences.kindColumnVisibility = col.isHidden ? .hide : .show
             }
             table.fitColumns()
         }
@@ -343,7 +343,7 @@ struct EntryTableRepresentable: NSViewRepresentable {
     static func configure(_ table: EntryTable) {
         let specs: [(id: String, title: String, width: CGFloat, minWidth: CGFloat, alignment: NSTextAlignment, hidden: Bool)] = [
             (ColumnID.name, L("名称"), 440, 220, .left, false),
-            (ColumnID.kind, L("种类"), 112, 84, .left, false),
+            (ColumnID.kind, L("种类"), 112, 84, .left, AppPreferences.kindColumnVisibility == .hide),
             (ColumnID.size, L("大小"), 144, 96, .right, false),
             (ColumnID.modified, L("修改日期"), 148, 118, .left, false),
             (ColumnID.packedSize, L("压缩后大小"), 100, 76, .right, true),
@@ -387,7 +387,6 @@ struct EntryTableRepresentable: NSViewRepresentable {
     final class EntryTable: NSTableView {
         weak var coordinator: Coordinator?
         var applying = false
-        var userOverrodeKindColumn = false
         private var fittedWidth: CGFloat = 0
 
         override func menu(for event: NSEvent) -> NSMenu? {
@@ -451,9 +450,13 @@ struct EntryTableRepresentable: NSViewRepresentable {
             let width = clip.bounds.width
             guard width > 0 else { return }
 
-            if !userOverrodeKindColumn,
-               let kindCol = tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(ColumnID.kind)) {
-                let shouldHide = width < 620
+            if let kindCol = tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(ColumnID.kind)) {
+                let shouldHide: Bool
+                switch AppPreferences.kindColumnVisibility {
+                case .auto: shouldHide = width < 620
+                case .show: shouldHide = false
+                case .hide: shouldHide = true
+                }
                 if kindCol.isHidden != shouldHide {
                     kindCol.isHidden = shouldHide
                 }
@@ -814,10 +817,8 @@ struct EntryTableRepresentable: NSViewRepresentable {
             case let .openNested(id):
                 if let entry = session.entry(id) { session.openNested(entry) }
             case let .unpackFiles(files):
-                session.unpack(files, for: .open) { unpacked in
-                    for file in unpacked where !NSWorkspace.shared.open(file) {
-                        self.session.notify("exclamationmark.circle", L("没有能打开“%@”的应用", file.lastPathComponent))
-                    }
+                session.unpack(files, for: .open) { [weak self] unpacked in
+                    self?.session.openExternally(unpacked)
                 }
             case .none:
                 break
@@ -831,7 +832,8 @@ struct EntryTableRepresentable: NSViewRepresentable {
         }
 
         func goUp() {
-            if !session.goUp() { NSWorkspace.shared.activateFileViewerSelecting([session.url]) }
+            guard session.canGoUp else { return }
+            session.goUp()
         }
 
         func delete() {
@@ -850,7 +852,8 @@ struct EntryTableRepresentable: NSViewRepresentable {
             if ids.count == 1, node?.isDirectory == true {
                 menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
             } else if ids.contains(where: { tree.node($0)?.isDirectory == false && tree.node($0)?.isSymlink == false }) {
-                menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
+                let isNestedArchive = ids.count == 1 && ArchiveFileTypes.isArchive(path: node?.path ?? "")
+                menu.addItem(withTitle: isNestedArchive ? L("打开") : L("打开（临时副本）"), action: #selector(openAction), keyEquivalent: "")
                 menu.addItem(withTitle: L("快速查看"), action: #selector(quickLookAction), keyEquivalent: " ")
             }
             menu.addItem(.separator())

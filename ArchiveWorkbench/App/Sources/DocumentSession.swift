@@ -373,7 +373,9 @@ final class DocumentSession {
     }
 
     /// One folder up, to the archive's top level included; false when already
-    /// there, where the caller reveals the archive.
+    /// there.
+    var canGoUp: Bool { !isSearching && folder != nil }
+
     @discardableResult
     func goUp() -> Bool {
         guard let folder else { return false }
@@ -402,7 +404,7 @@ final class DocumentSession {
     /// The same, after asking where.
     func extractElsewhere() { app.extract(self, selection: selection, askingWhere: true) }
 
-    /// Quick extract directly beside the archive (`⌘E`).
+    /// Quick extract directly beside the archive (`⌥⌘E`).
     func extractBesideArchive() { extract(selection: selection, to: .besideArchive) }
 
     /// Extract a single item via the enhanced directory picker (used by Inspector).
@@ -418,7 +420,22 @@ final class DocumentSession {
 
     func askRename(_ id: Int) {
         guard let node = tree?.node(id), !node.isImplied else { return }
-        app.prompt = .rename(node.name) { [weak self] name in self?.rename(id, to: name) }
+        app.prompt = .rename(node.name, isDirectory: node.isDirectory) { [weak self] name in self?.rename(id, to: name) }
+    }
+
+    func openExternally(_ files: [URL]) {
+        var openedAny = false
+        for file in files {
+            if NSWorkspace.shared.open(file) {
+                openedAny = true
+            } else {
+                notify("exclamationmark.circle", L("没有能打开“%@”的应用", file.lastPathComponent))
+            }
+        }
+        if openedAny, !app.didShowTempOpenHint {
+            app.didShowTempOpenHint = true
+            app.notify("info.circle", L("已打开临时副本，修改不会写回压缩包"))
+        }
     }
 
     func notify(_ symbol: String, _ text: String) { app.notify(symbol, text) }

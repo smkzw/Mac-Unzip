@@ -86,6 +86,10 @@ struct ConflictSheetView: View {
         return src > dest
     }
 
+    private var isTypeMismatch: Bool {
+        item.isDirectory != item.sourceIsDirectory
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
@@ -107,16 +111,28 @@ struct ConflictSheetView: View {
                 HStack(spacing: 12) {
                     compareCard(
                         heading: item.isDirectory ? L("目标中已有文件夹") : L("目标中已有文件"),
-                        isDirectory: item.isDirectory, size: item.destinationSize,
+                        isDirectory: item.isDirectory,
+                        size: item.destinationSize,
+                        itemCount: item.destinationItemCount,
                         modified: item.destinationModified,
                         isNewer: destinationIsNewer
                     )
                     compareCard(
-                        heading: L("压缩包中即将解压"),
-                        isDirectory: item.sourceIsDirectory, size: item.sourceSize,
+                        heading: item.sourceIsDirectory ? L("压缩包中的文件夹") : L("压缩包中的文件"),
+                        isDirectory: item.sourceIsDirectory,
+                        size: item.sourceSize,
+                        itemCount: item.sourceItemCount,
                         modified: item.sourceModified,
                         isNewer: sourceIsNewer
                     )
+                }
+                .fixedSize(horizontal: false, vertical: true)
+
+                if isTypeMismatch {
+                    Text(L("两侧分别为文件与文件夹，无法覆盖；可选择“保留两者”或“跳过”。"))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.warn)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Toggle(L("全部应用到本次剩余冲突"), isOn: $applyToRemaining)
@@ -137,8 +153,10 @@ struct ConflictSheetView: View {
                 Button(L("跳过")) {
                     decide(ConflictDecision(.skip, applyToRemaining: applyToRemaining))
                 }
-                Button(L("覆盖")) {
-                    decide(ConflictDecision(.overwrite, applyToRemaining: applyToRemaining))
+                if !isTypeMismatch {
+                    Button(L("覆盖")) {
+                        decide(ConflictDecision(.overwrite, applyToRemaining: applyToRemaining))
+                    }
                 }
                 Button(L("保留两者")) {
                     decide(ConflictDecision(.keepBoth, applyToRemaining: applyToRemaining))
@@ -153,10 +171,19 @@ struct ConflictSheetView: View {
         .dialogSheet()
     }
 
-    private func compareCard(heading: String, isDirectory: Bool, size: UInt64, modified: Date?, isNewer: Bool) -> some View {
+    private func compareCard(heading: String, isDirectory: Bool, size: UInt64, itemCount: Int?, modified: Date?, isNewer: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
         let ext = item.sourceName.pathExtensionLowercased
         let icon = Icons.icon(isDirectory ? "folder" : ext)
+        let primaryText: String = {
+            if isDirectory {
+                if let count = itemCount {
+                    return size > 0 ? L("文件夹 · %lld 项 · %@", count, Format.size(size)) : L("文件夹 · %lld 项", count)
+                }
+                return size > 0 ? L("文件夹 · %@", Format.size(size)) : L("文件夹")
+            }
+            return Format.detailedSize(size)
+        }()
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
@@ -175,10 +202,17 @@ struct ConflictSheetView: View {
                     .resizable()
                     .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(isDirectory ? L("文件夹") : Format.size(size))
+                    Text(primaryText)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.ink)
                         .monospacedDigit()
+                        .lineLimit(1)
+                    if !isDirectory, size >= 1_000 {
+                        Text(L("%@ 字节", Format.groupedUInt64(size)))
+                            .font(Theme.micro)
+                            .foregroundStyle(Theme.ink3)
+                            .monospacedDigit()
+                    }
                     Text(modified.map { Format.date(Int64($0.timeIntervalSince1970)) } ?? "—")
                         .font(Theme.micro)
                         .foregroundStyle(Theme.ink3)
@@ -187,7 +221,7 @@ struct ConflictSheetView: View {
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.dataSubtle, in: shape)
         .overlay(shape.strokeBorder(isNewer ? Theme.infoLine : Theme.line, lineWidth: 1))
     }

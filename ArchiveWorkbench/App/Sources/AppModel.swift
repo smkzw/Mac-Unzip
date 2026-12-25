@@ -14,6 +14,19 @@ enum AppPreferences {
         static let showPreview = "browse.showPreview"
         static let viewMode = "browse.viewMode"
         static let sort = "browse.sort"
+        static let kindColumnVisibility = "browse.kindColumnVisibility"
+    }
+
+    enum KindColumnVisibility: String, Sendable {
+        case auto, show, hide
+    }
+
+    static var kindColumnVisibility: KindColumnVisibility {
+        get {
+            UserDefaults.standard.string(forKey: Key.kindColumnVisibility)
+                .flatMap(KindColumnVisibility.init(rawValue:)) ?? .auto
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: Key.kindColumnVisibility) }
     }
 
     /// Where the Extract button puts things: next to the archive, in a folder
@@ -68,7 +81,7 @@ enum AppPreferences {
     static func resetAll() {
         for key in [
             Key.extractionDestination, Key.revealAfterExtraction, Key.createFormat, Key.createLevel,
-            Key.createEncryptNames, Key.showPreview, Key.viewMode, Key.sort,
+            Key.createEncryptNames, Key.showPreview, Key.viewMode, Key.sort, Key.kindColumnVisibility,
             "extraction.recent", "extraction.conflict", "extraction.container",
         ] {
             UserDefaults.standard.removeObject(forKey: key)
@@ -156,11 +169,9 @@ final class Toast: Identifiable {
 enum Prompt: Identifiable {
     case failure(Failure, recovery: ((Failure.Recovery) -> Void)?)
     case delete([String], totalCount: Int, confirm: () -> Void)
-    case rename(String, apply: (String) -> Void)
+    case rename(String, isDirectory: Bool = false, apply: (String) -> Void)
     case create(CreateModel)
     case queue(ExtractionQueue)
-    /// Several archives arrived: open them, or extract them all.
-    case severalArchives([URL])
 
     nonisolated var id: String {
         switch self {
@@ -169,7 +180,6 @@ enum Prompt: Identifiable {
         case .rename: "rename"
         case .create: "create"
         case .queue: "queue"
-        case .severalArchives: "several"
         }
     }
 }
@@ -327,6 +337,11 @@ final class AppModel {
     /// Incremented whenever preferences read by toolbar menus/buttons mutate.
     private(set) var preferencesVersion = 0
     func notifyPreferencesChanged() { preferencesVersion += 1 }
+    func resetAllPreferences() {
+        AppPreferences.resetAll()
+        notifyPreferencesChanged()
+    }
+    @ObservationIgnored var didShowTempOpenHint = false
     @ObservationIgnored private var pendingPrompts: [Prompt] = []
     var prompt: Prompt? {
         didSet {
@@ -380,10 +395,85 @@ final class AppModel {
     }
 
     func close(_ session: DocumentSession) {
+        let oldIndex = sessions.firstIndex { $0 === session }
         session.close()
         sessions.removeAll { $0 === session }
-        if current === session { current = sessions.last }
+        if current === session {
+            if let oldIndex, !sessions.isEmpty {
+                current = sessions[min(oldIndex, sessions.count - 1)]
+            } else {
+                current = sessions.last
+            }
+        }
         if sessions.isEmpty { current = nil }
+    }
+
+    enum CloseCommandOutcome: Equatable {
+        case closedOtherWindow
+        case closedTab
+        case closedMainWindow
+    }
+
+    @discardableResult
+    func handleCloseCommand(
+        keyWindow: NSWindow? = NSApp.keyWindow,
+        closeWindow: ((NSWindow) -> Void)? = nil
+    ) -> CloseCommandOutcome {
+        let performClose = closeWindow ?? { $0.performClose(nil) }
+        if let keyWindow, let docWindow = MainAppWindow.document, keyWindow !== docWindow {
+            performClose(keyWindow)
+            return .closedOtherWindow
+        }
+        if let current {
+            close(current)
+            return .closedTab
+        }
+        if let target = keyWindow ?? MainAppWindow.document {
+            performClose(target)
+        }
+        return .closedMainWindow
+    }
+
+    /// All sessions currently executing a foreground operation (across both active and background tabs).
+    var activeSessionTasks: [DocumentSession] {
+        sessions.filter { $0.activity != nil }
+    }
+
+    var hasActiveTasks: Bool {
+        if sessions.contains(where: \.busy) { return true }
+        if dragExports.contains(where: \.isCancellable) { return true }
+        switch prompt {
+        case let .queue(queue): return queue.isRunning && !queue.isCancelled
+        case let .create(create): return create.isRunning
+        default: return false
+        }
+    }
+
+    func cancelAllActiveTasks() {
+        for session in sessions where session.busy {
+            session.cancel()
+        }
+        for export in dragExports where export.isCancellable {
+            export.cancel()
+        }
+        switch prompt {
+        case let .queue(queue): queue.cancel()
+        case let .create(create): create.cancel()
+        default: break
+        }
+    }
+
+    static func isTextInputResponder(_ responder: NSResponder?) -> Bool {
+        responder is NSTextView || responder is NSTextField
+    }
+
+    static func shouldSuppressArchiveShortcut(
+        firstResponder: NSResponder? = NSApp.keyWindow?.firstResponder,
+        event: NSEvent? = NSApp.currentEvent
+    ) -> Bool {
+        guard isTextInputResponder(firstResponder) else { return false }
+        guard let event else { return true }
+        return event.type == .keyDown && event.modifierFlags.contains(.command)
     }
 
     /// Something dropped on the window: archives open, anything else is to be archived.
@@ -474,19 +564,54 @@ final class AppModel {
         session.extract(selection: selection, to: .folder(folder), overrides: overrides)
     }
 
-    /// Enhanced directory picker pre-positioned at the archive's parent folder with inline container, reveal, and conflict controls.
-    private func askDestination(for session: DocumentSession, selection: Set<Int>) {
+    struct DestinationPanelConfig: Equatable {
+        let title: String
+        let prompt: String
+        let canChooseDirectories: Bool
+        let canChooseFiles: Bool
+        let canCreateDirectories: Bool
+        let allowsMultipleSelection: Bool
+        let directoryURL: URL
+        let isAccessoryViewDisclosed: Bool
+    }
+
+    func destinationPanelConfig(for session: DocumentSession) -> DestinationPanelConfig {
+        let directory = FileManager.default.fileExists(atPath: session.originDirectoryURL.path)
+            ? session.originDirectoryURL
+            : FileManager.default.homeDirectoryForCurrentUser
+        return DestinationPanelConfig(
+            title: L("解压到…"),
+            prompt: L("解压"),
+            canChooseDirectories: true,
+            canChooseFiles: false,
+            canCreateDirectories: true,
+            allowsMultipleSelection: false,
+            directoryURL: directory,
+            isAccessoryViewDisclosed: true
+        )
+    }
+
+    func makeDestinationPanel(for session: DocumentSession, selection: Set<Int>) -> (panel: NSOpenPanel, accessory: OpenPanelAccessoryController) {
+        let config = destinationPanelConfig(for: session)
         let panel = NSOpenPanel()
-        panel.title = L("解压到…")
-        panel.prompt = L("解压")
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.directoryURL = session.originDirectoryURL
+        panel.title = config.title
+        panel.prompt = config.prompt
+        panel.canChooseDirectories = config.canChooseDirectories
+        panel.canChooseFiles = config.canChooseFiles
+        panel.canCreateDirectories = config.canCreateDirectories
+        panel.allowsMultipleSelection = config.allowsMultipleSelection
+        panel.directoryURL = config.directoryURL
 
         let accessory = OpenPanelAccessoryController(archiveName: session.url.lastPathComponent, selectionEmpty: selection.isEmpty)
         panel.accessoryView = accessory.view
+        panel.isAccessoryViewDisclosed = config.isAccessoryViewDisclosed
         panel.delegate = accessory
+        return (panel, accessory)
+    }
+
+    /// Enhanced directory picker pre-positioned at the archive's parent folder with inline container, reveal, and conflict controls.
+    private func askDestination(for session: DocumentSession, selection: Set<Int>) {
+        let (panel, accessory) = makeDestinationPanel(for: session, selection: selection)
 
         Task { @MainActor in
             let response: NSApplication.ModalResponse

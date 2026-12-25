@@ -23,14 +23,13 @@ struct ShowcaseCapsuleState: Equatable {
 /// `AppModel.dragExports` (debounced 250ms, surviving tab close).
 struct FloatingTaskOverlay: View {
     @Environment(AppModel.self) private var model
-    @State private var expanded = false
-    @State private var visibleSessionTaskID: UUID?
+    @State private var expandedTaskIDs: Set<UUID> = []
+    @State private var visibleSessionTaskIDs: Set<UUID> = []
     @State private var visibleDragTaskIDs: Set<UUID> = []
 
     var body: some View {
-        let session = model.current
-        let activeSessionID = (session?.activity != nil) ? session?.operationID : nil
-        let showSession = activeSessionID != nil && activeSessionID == visibleSessionTaskID
+        let runningSessions = model.activeSessionTasks
+        let activeSessions = runningSessions.filter { visibleSessionTaskIDs.contains($0.operationID) }
 
         let activeDragExports = model.dragExports.filter { task in
             task.isCancellable && visibleDragTaskIDs.contains(task.id)
@@ -60,31 +59,48 @@ struct FloatingTaskOverlay: View {
             }
             #endif
 
-            if showSession, let session, let activity = session.activity {
-                let update = session.operationUpdate
-                TaskCapsuleCard(
-                    title: activity.label,
-                    subtitle: update?.currentEntry,
-                    fraction: activity.progress,
-                    completedItems: update?.completedItems ?? 0,
-                    totalItems: update?.totalItems ?? 0,
-                    completedBytes: update?.completedBytes ?? 0,
-                    totalBytes: update?.totalBytes ?? 0,
-                    bytesPerSecond: update?.bytesPerSecond,
-                    remainingSeconds: update?.remainingSeconds,
-                    destination: session.activeDestination,
-                    isEstimated: update?.isEstimated ?? false,
-                    expanded: expanded,
-                    onToggleExpand: { withAnimation(.snappy(duration: 0.2)) { expanded.toggle() } },
-                    onCancel: { session.cancel() },
-                    onRevealDestination: {
-                        if let dest = session.activeDestination { model.reveal(dest) }
-                    }
-                )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            ForEach(activeSessions) { session in
+                if let activity = session.activity {
+                    let update = session.operationUpdate
+                    let opID = session.operationID
+                    let isBackground = session !== model.current
+                    let isExpanded = expandedTaskIDs.contains(opID)
+                    TaskCapsuleCard(
+                        title: activity.label,
+                        subtitle: update?.currentEntry,
+                        fraction: activity.progress,
+                        completedItems: update?.completedItems ?? 0,
+                        totalItems: update?.totalItems ?? 0,
+                        completedBytes: update?.completedBytes ?? 0,
+                        totalBytes: update?.totalBytes ?? 0,
+                        bytesPerSecond: update?.bytesPerSecond,
+                        remainingSeconds: update?.remainingSeconds,
+                        destination: session.activeDestination,
+                        isEstimated: update?.isEstimated ?? false,
+                        expanded: isExpanded,
+                        archiveName: session.name,
+                        isBackgroundSession: isBackground,
+                        onSwitchToSession: isBackground ? { model.current = session } : nil,
+                        onToggleExpand: {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                if expandedTaskIDs.contains(opID) {
+                                    expandedTaskIDs.remove(opID)
+                                } else {
+                                    expandedTaskIDs.insert(opID)
+                                }
+                            }
+                        },
+                        onCancel: { session.cancel() },
+                        onRevealDestination: {
+                            if let dest = session.activeDestination { model.reveal(dest) }
+                        }
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
 
             ForEach(activeDragExports) { exportTask in
+                let isExpanded = expandedTaskIDs.contains(exportTask.id)
                 TaskCapsuleCard(
                     title: L("正在拖出「%@」", exportTask.title),
                     subtitle: exportTask.state == .extracting ? L("正在准备拖出内容…") : L("正在写入目标位置…"),
@@ -97,8 +113,16 @@ struct FloatingTaskOverlay: View {
                     remainingSeconds: exportTask.remainingSeconds,
                     destination: nil,
                     isEstimated: exportTask.isEstimated,
-                    expanded: expanded,
-                    onToggleExpand: { withAnimation(.snappy(duration: 0.2)) { expanded.toggle() } },
+                    expanded: isExpanded,
+                    onToggleExpand: {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            if expandedTaskIDs.contains(exportTask.id) {
+                                expandedTaskIDs.remove(exportTask.id)
+                            } else {
+                                expandedTaskIDs.insert(exportTask.id)
+                            }
+                        }
+                    },
                     onCancel: { exportTask.cancel() },
                     onRevealDestination: nil
                 )
@@ -110,22 +134,26 @@ struct FloatingTaskOverlay: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.snappy(duration: 0.22), value: showSession)
+        .animation(.snappy(duration: 0.22), value: activeSessions.map(\.operationID))
         .animation(.snappy(duration: 0.22), value: activeDragExports.map(\.id))
         .animation(.snappy(duration: 0.22), value: model.toast?.id)
-        .task(id: activeSessionID) {
-            guard let id = activeSessionID else {
-                visibleSessionTaskID = nil
-                expanded = false
-                return
-            }
+        .task(id: runningSessions.map(\.operationID)) {
+            let running = Set(runningSessions.map(\.operationID))
+            visibleSessionTaskIDs = visibleSessionTaskIDs.intersection(running)
+            let runningDrag = Set(model.dragExports.filter(\.isCancellable).map(\.id))
+            expandedTaskIDs = expandedTaskIDs.intersection(running.union(runningDrag))
+            let pending = running.subtracting(visibleSessionTaskIDs)
+            guard !pending.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(200))
             guard !Task.isCancelled else { return }
-            visibleSessionTaskID = id
+            let stillRunning = Set(model.activeSessionTasks.map(\.operationID))
+            visibleSessionTaskIDs.formUnion(pending.intersection(stillRunning))
         }
         .task(id: model.dragExports.filter(\.isCancellable).map(\.id)) {
             let running = Set(model.dragExports.filter(\.isCancellable).map(\.id))
             visibleDragTaskIDs = visibleDragTaskIDs.intersection(running)
+            let runningSessionsIDs = Set(model.activeSessionTasks.map(\.operationID))
+            expandedTaskIDs = expandedTaskIDs.intersection(running.union(runningSessionsIDs))
             let pending = running.subtracting(visibleDragTaskIDs)
             guard !pending.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(250))
@@ -149,6 +177,9 @@ private struct TaskCapsuleCard: View {
     let destination: URL?
     let isEstimated: Bool
     let expanded: Bool
+    var archiveName: String? = nil
+    var isBackgroundSession: Bool = false
+    var onSwitchToSession: (() -> Void)? = nil
     let onToggleExpand: () -> Void
     let onCancel: () -> Void
     let onRevealDestination: (() -> Void)?
@@ -193,6 +224,26 @@ private struct TaskCapsuleCard: View {
                     .frame(width: 22, height: 22)
 
                 VStack(alignment: .leading, spacing: 2) {
+                    if isBackgroundSession, let archiveName {
+                        HStack(spacing: 6) {
+                            Image(systemName: "doc.zipper")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Theme.accent)
+                            Text(archiveName)
+                                .font(Theme.micro.weight(.medium))
+                                .foregroundStyle(Theme.ink2)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer(minLength: 4)
+                            Text(L("切回标签"))
+                                .font(Theme.micro.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                                .padding(.horizontal, 6)
+                                .frame(height: 16)
+                                .background(Theme.accentSoft, in: .capsule)
+                        }
+                    }
+
                     HStack(spacing: 8) {
                         Text(headerText)
                             .font(.system(size: 12.5, weight: .semibold))
@@ -219,7 +270,13 @@ private struct TaskCapsuleCard: View {
                     }
                 }
                 .contentShape(.rect)
-                .onTapGesture(perform: onToggleExpand)
+                .onTapGesture {
+                    if let onSwitchToSession {
+                        onSwitchToSession()
+                    } else {
+                        onToggleExpand()
+                    }
+                }
 
                 HStack(spacing: 4) {
                     Button(action: onToggleExpand) {
@@ -250,6 +307,21 @@ private struct TaskCapsuleCard: View {
             if expanded {
                 Rule()
                 VStack(alignment: .leading, spacing: 7) {
+                    if isBackgroundSession, let archiveName {
+                        HStack(spacing: 8) {
+                            Text(L("压缩包"))
+                                .font(Theme.micro)
+                                .foregroundStyle(Theme.ink3)
+                                .frame(width: 56, alignment: .leading)
+                            Text(archiveName)
+                                .font(Theme.micro.weight(.medium))
+                                .foregroundStyle(Theme.ink2)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer(minLength: 0)
+                        }
+                    }
+
                     if let destination, let onRevealDestination {
                         HStack(spacing: 8) {
                             Text(L("目标位置"))
@@ -367,7 +439,10 @@ struct ToastView: View {
         ["exclamationmark", "xmark", "triangle"].contains(where: toast.symbol.hasPrefix)
     }
 
-    private var accentColor: Color { isWarning ? Theme.risk : Theme.ok }
+    private var accentColor: Color {
+        if toast.symbol.hasPrefix("info") { return Theme.info }
+        return isWarning ? Theme.risk : Theme.ok
+    }
 
     var body: some View {
         HStack(spacing: 10) {
