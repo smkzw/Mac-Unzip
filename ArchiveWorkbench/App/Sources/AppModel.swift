@@ -7,6 +7,7 @@ import Observation
 enum AppPreferences {
     enum Key {
         static let extractionDestination = "extraction.destination"
+        static let skipSystemJunk = "extraction.skipSystemJunk"
         static let revealAfterExtraction = "extraction.reveal"
         static let createFormat = "create.format"
         static let createLevel = "create.level"
@@ -54,6 +55,11 @@ enum AppPreferences {
         }
     }
 
+    static var skipSystemJunk: Bool {
+        get { UserDefaults.standard.object(forKey: Key.skipSystemJunk) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Key.skipSystemJunk) }
+    }
+
     static var revealAfterExtraction: Bool {
         get { UserDefaults.standard.bool(forKey: Key.revealAfterExtraction) }
         set { UserDefaults.standard.set(newValue, forKey: Key.revealAfterExtraction) }
@@ -80,7 +86,7 @@ enum AppPreferences {
     /// Removes all configurable preference keys, returning every control to its default value.
     static func resetAll() {
         for key in [
-            Key.extractionDestination, Key.revealAfterExtraction, Key.createFormat, Key.createLevel,
+            Key.extractionDestination, Key.skipSystemJunk, Key.revealAfterExtraction, Key.createFormat, Key.createLevel,
             Key.createEncryptNames, Key.showPreview, Key.viewMode, Key.sort, Key.kindColumnVisibility,
             "extraction.recent", "extraction.conflict", "extraction.container",
         ] {
@@ -93,15 +99,18 @@ enum AppPreferences {
 struct ExtractionOverrides: Sendable {
     var folderPolicy: ContainingFolderPolicy?
     var conflictPolicy: ConflictPolicy?
+    var skipSystemJunk: Bool?
     var revealAfterExtraction: Bool?
 
     init(
         folderPolicy: ContainingFolderPolicy? = nil,
         conflictPolicy: ConflictPolicy? = nil,
+        skipSystemJunk: Bool? = nil,
         revealAfterExtraction: Bool? = nil
     ) {
         self.folderPolicy = folderPolicy
         self.conflictPolicy = conflictPolicy
+        self.skipSystemJunk = skipSystemJunk
         self.revealAfterExtraction = revealAfterExtraction
     }
 }
@@ -187,6 +196,17 @@ enum Prompt: Identifiable {
 /// Target helper for the enhanced `NSOpenPanel` accessory view.
 @MainActor
 final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NSTextFieldDelegate {
+    private var smartDefault: ((Bool) -> Bool)?
+    private var folderChoiceEdited = false
+    var skipSystemJunk = AppPreferences.skipSystemJunk {
+        didSet {
+            guard !folderChoiceEdited, let smartDefault else { return }
+            let create = smartDefault(skipSystemJunk)
+            createFolderCheckbox.state = create ? .on : .off
+            folderNameField.isEnabled = create
+            validateName()
+        }
+    }
     let createFolderCheckbox: NSButton
     let folderNameField: NSTextField
     let revealCheckbox: NSButton
@@ -293,9 +313,15 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
                 defaultFolderName: stem
             )
         }
+        smartDefault = { [weak session] skip in
+            guard let session else { return false }
+            if case .alwaysCreate = AppModel.smartFolderPolicy(for: session, selection: selection, skipSystemJunk: skip) { return true }
+            return false
+        }
     }
 
     @objc private func toggleFolderField() {
+        folderChoiceEdited = true
         folderNameField.isEnabled = createFolderCheckbox.state == .on
         validateName()
         if folderNameField.isEnabled {
@@ -307,7 +333,10 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
         createFolderCheckbox.state == .on && ContainingFolderPolicy.validName(folderNameField.stringValue) == nil
     }
 
-    func controlTextDidChange(_ notification: Notification) { validateName() }
+    func controlTextDidChange(_ notification: Notification) {
+        folderChoiceEdited = true
+        validateName()
+    }
 
     private func validateName() {
         (view.window as? NSOpenPanel)?.message = invalidName ? L("请输入有效的文件夹名称，不能使用 /、. 或 ..。") : ""
@@ -340,6 +369,7 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
         return ExtractionOverrides(
             folderPolicy: folderPolicy,
             conflictPolicy: conflictPolicy,
+            skipSystemJunk: skipSystemJunk,
             revealAfterExtraction: revealCheckbox.state == .on
         )
     }
@@ -352,6 +382,7 @@ final class AppModel {
 
     private let dropRouter = DropRouter()
     let dropOverlay = DropOverlayState()
+    let passwordBook: PasswordBookStore
     let engine: ArchiveEngine
     private(set) var dragExports: [DragExportTaskView] = []
     func trackDragExport(_ session: DragExportSession, title: String, isEstimated: Bool) {
@@ -409,7 +440,8 @@ final class AppModel {
     var debugShowcaseConflict: ConflictDisplay?
     #endif
 
-    init(engine: ArchiveEngine = ArchiveEngine()) {
+    init(engine: ArchiveEngine = ArchiveEngine(), passwordBook: PasswordBookStore = PasswordBookStore()) {
+        self.passwordBook = passwordBook
         self.engine = engine
         engine.recoverInterruptedEdits()
     }
@@ -577,11 +609,11 @@ final class AppModel {
 
     /// Smart containing folder policy for explicit folder targets (`folder:`):
     /// avoids double-folder nesting when an archive already has a single top-level directory.
-    static func smartFolderPolicy(for session: DocumentSession, selection: Set<Int>) -> ContainingFolderPolicy {
+    static func smartFolderPolicy(for session: DocumentSession, selection: Set<Int>, skipSystemJunk: Bool = AppPreferences.skipSystemJunk) -> ContainingFolderPolicy {
         guard selection.isEmpty, AppPreferences.createContainingFolder, let info = session.info else {
             return .extractLoose
         }
-        if info.topLevelItems.count == 1 {
+        if info.topLevelItems(skippingSystemJunk: skipSystemJunk).count <= 1 {
             return .extractLoose
         }
         return .alwaysCreate(named: Naming.stem(of: session.url.lastPathComponent))

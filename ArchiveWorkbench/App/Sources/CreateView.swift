@@ -363,7 +363,7 @@ private struct OptionRow<Control: View>: View {
 }
 
 /// Several archives, one after another.
-struct QueueView: View {
+struct QueueView: View, Redacted {
     @Environment(AppModel.self) private var app
     @Bindable var queue: ExtractionQueue
     let close: () -> Void

@@ -402,7 +402,7 @@ struct StateView: View {
 }
 
 /// Password unlock dialog using cool Liquid Glass.
-struct LockView: View {
+struct LockView: View, Redacted {
     @Bindable var session: DocumentSession
     @State private var password = ""
 

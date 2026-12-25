@@ -23,7 +23,7 @@ final class DocumentSessionTests: XCTestCase {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("MacUnzipTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let keys = [
-            AppPreferences.Key.extractionDestination, AppPreferences.Key.revealAfterExtraction, AppPreferences.Key.createFormat,
+            AppPreferences.Key.extractionDestination, AppPreferences.Key.skipSystemJunk, AppPreferences.Key.revealAfterExtraction, AppPreferences.Key.createFormat,
             AppPreferences.Key.createLevel, AppPreferences.Key.createEncryptNames, AppPreferences.Key.showPreview,
             AppPreferences.Key.viewMode, AppPreferences.Key.sort, AppPreferences.Key.kindColumnVisibility, "recent.archives",
             "extraction.conflict", "extraction.container", "extraction.recent",

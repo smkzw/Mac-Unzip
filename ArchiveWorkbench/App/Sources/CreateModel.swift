@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// A new archive being defined and written.
 @MainActor
 @Observable
-final class CreateModel: Identifiable {
+final class CreateModel: Identifiable, Redacted {
     let id = UUID()
     var inputs: [URL]
     private(set) var nameEdited = false

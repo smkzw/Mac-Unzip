@@ -17,7 +17,8 @@ final class ExtractionQueue: Identifiable {
         case failed(String)
     }
 
-    struct Job: Identifiable {
+    struct Job: Identifiable, Redacted {
+        var autoUnlockedLabel: String?
         let id = UUID()
         let url: URL
         var state = State.waiting
@@ -144,8 +145,11 @@ final class ExtractionQueue: Identifiable {
         let url = jobs[index].url
         jobs[index].state = .running(0)
         let state = updateState(index)
+        defer { jobs[index].password = nil }
         do {
-            let opened = try await app.engine.open(url, password: jobs[index].password)
+            let (opened, label) = try await app.passwordBook.open(url, engine: app.engine, password: jobs[index].password)
+            try Task.checkCancellation()
+            jobs[index].autoUnlockedLabel = label
             let outcome = try await opened.extract(to: destination, options: AppPreferences.extractionOptions) { progress in
                 state(progress.fraction)
             }

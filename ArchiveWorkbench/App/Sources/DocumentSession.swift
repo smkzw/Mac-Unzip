@@ -12,7 +12,12 @@ import UniformTypeIdentifiers
 /// own once the password arrives.
 @MainActor
 @Observable
-final class DocumentSession {
+final class DocumentSession: Redacted {
+    private(set) var safetySummary: ArchiveSafetySummary?
+    private(set) var autoUnlockedLabel: String?
+    private(set) var lastExtractionReport: ExtractionReport?
+    private(set) var passwordSaveFailed = false
+
     enum Phase: Equatable {
         case loading
         case ready
@@ -160,6 +165,7 @@ final class DocumentSession {
     @ObservationIgnored private var wrongPasswords = 0
     /// Counted up with every password given; the archive's own count tells
     /// whether it was read with the one given now.
+    @ObservationIgnored private var triedBookRevision = 0
     @ObservationIgnored private var passwordVersion = 0
     @ObservationIgnored private var archivePasswordVersion = 0
     @ObservationIgnored private var afterUnpack: (([URL]) -> Void)?
@@ -251,13 +257,30 @@ final class DocumentSession {
         load(encoding: encoding)
     }
 
-    private func load(_ encoding: LegacyEncodingPreference) async {
+    /// Register the read with the same cancellation controls as extraction.
+    private func openWithBook(encoding: LegacyEncodingPreference, expected: FileVersion? = nil) async throws -> OpenArchive {
+        let token = operationID
+        activity = Activity(label: L("正在读取…"), progress: nil)
+        activityStartedAt = .now
+        defer {
+            if operationID == token { activity = nil; activityStartedAt = nil }
+        }
+        triedBookRevision = app.passwordBook.revision
+        let (opened, label) = try await app.passwordBook.open(url, engine: app.engine, password: password, encoding: encoding)
+        guard operationID == token, !Task.isCancelled else { throw ArchiveError.cancelled }
+        if let expected, expected != opened.info.version { throw ArchiveError.sourceChanged }
+        password = opened.password
+        autoUnlockedLabel = label
+        return opened
+    }
+
+    private func load(_ encoding: LegacyEncodingPreference, saveLabel: String?) async {
         let token = operationID
         phase = .loading
         do {
-            let opened = try await app.engine.open(url, password: password, encoding: encoding)
+            let opened = try await openWithBook(encoding: encoding)
+            await saveIfRequested(opened, label: saveLabel)
             guard operationID == token, !Task.isCancelled else { return }
-            if password != nil { try await opened.validateZIPPassword() }
             await adopt(opened)
         } catch {
             guard operationID == token, !Task.isCancelled else { return }
@@ -292,13 +315,13 @@ final class DocumentSession {
         }
         let folderPath = folder.flatMap(updatedPath)
         let paths = Set(selection.compactMap(updatedPath))
-        let (built, restoredFolder, restoredSelection) = await Task.detached(priority: .userInitiated) {
+        let (built, restoredFolder, restoredSelection, summary) = await Task.detached(priority: .userInitiated) {
             let built = EntryTree(entries: entries)
             let folder = folderPath.flatMap { path in
                 built.nodes.firstIndex { $0.isDirectory && $0.path == path }
             }
             let selected = paths.isEmpty ? Set<Int>() : Set(built.nodes.indices.filter { paths.contains(built.nodes[$0].path) })
-            return (built, folder, selected)
+            return (built, folder, selected, ArchiveSafetySummary(entries: entries))
         }.value
         guard operationID == token, !Task.isCancelled else { return }
         archiveVersion += 1
@@ -306,6 +329,7 @@ final class DocumentSession {
         unpacking.removeAll()
         archive = opened
         passwordVerified = opened.password != nil
+        safetySummary = summary
         tree = built
         unpacked.removeAll()
         history = ([], [])
@@ -525,7 +549,7 @@ final class DocumentSession {
         run()
     }
 
-    private func run() {
+    private func run(saveLabel: String? = nil) {
         guard let operation else { return }
         task?.cancel()
         operationID = UUID()
@@ -537,13 +561,32 @@ final class DocumentSession {
         operationUpdate = nil
         let token = operationID
         task = Task { [self] in
+            guard operationID == token, !Task.isCancelled else { return }
+            // The user may have saved a password in another tab since this
+            // visible listing opened. Never repeat an unchanged failed batch.
+            if !Self.reads(operation), let current = archive, current.info.needsPassword,
+               password == nil, triedBookRevision != app.passwordBook.revision {
+                do {
+                    let opened = try await openWithBook(encoding: encoding, expected: current.info.version)
+                    guard operationID == token, !Task.isCancelled else { return }
+                    archive = opened
+                    passwordVerified = password != nil
+                    archivePasswordVersion = passwordVersion
+                } catch {
+                    handle(error)
+                    return
+                }
+            }
             // An archive whose listing needed no password was read without one:
             // before anything is taken out of it, it is read again with the password.
             if let password, let current = archive, archivePasswordVersion != passwordVersion, !Self.reads(operation) {
                 do {
                     let reopened = try await current.reopened(password: password)
                     guard operationID == token, !Task.isCancelled else { return }
-                    try await reopened.validateZIPPassword()
+                    guard reopened.info.version == current.info.version else { throw ArchiveError.sourceChanged }
+                    try await reopened.validatePassword()
+                    guard operationID == token, !Task.isCancelled else { return }
+                    await saveIfRequested(reopened, label: saveLabel)
                     guard operationID == token, !Task.isCancelled else { return }
                     archive = reopened
                     passwordVerified = true
@@ -555,7 +598,7 @@ final class DocumentSession {
             }
             switch operation {
             case let .load(encoding):
-                await load(encoding)
+                await load(encoding, saveLabel: saveLabel)
             case let .extract(selection, target, overrideLimits, overrides):
                 await extract(selection, to: target, overrideLimits: overrideLimits, overrides: overrides)
             case let .unpack(ids, purpose):
@@ -575,6 +618,10 @@ final class DocumentSession {
     }
 
     func cancel() {
+        if phase == .loading {
+            lock = nil
+            phase = archive == nil ? .failed(Failure(title: L("已取消"), message: name)) : .ready
+        }
         if activity != nil { app.notify("xmark.circle", L("已取消")) }
         stopOperation()
     }
@@ -638,13 +685,23 @@ final class DocumentSession {
     }
 
     /// The answer to the lock. A wrong one is told apart by the archive.
-    func unlock(with text: String) {
-        guard !text.isEmpty else { return }
+    func unlock(with text: String) { unlock(password: text) }
+
+    func unlock(password text: String, saveToPasswordBook: Bool = false, label: String = "") {
+        guard !text.isEmpty, lock != nil else { return }
+        passwordSaveFailed = false
+        autoUnlockedLabel = nil
         passwordVerified = false
         password = SecurePassword(text)
         passwordVersion += 1
         lock = nil
-        run()
+        run(saveLabel: saveToPasswordBook ? label : nil)
+    }
+
+    private func saveIfRequested(_ opened: OpenArchive, label: String?) async {
+        guard let label, let password = opened.password, opened.info.needsPassword else { return }
+        do { try await app.passwordBook.saveVerified(password, label: label) }
+        catch { if !Task.isCancelled { passwordSaveFailed = true } }
     }
 
     /// Gives up waiting for a password.
@@ -701,6 +758,8 @@ final class DocumentSession {
             }
         }
         var options = AppPreferences.extractionOptions
+        lastExtractionReport = nil
+        if let skip = overrides?.skipSystemJunk { options.skipSystemJunk = skip }
         options.originDirectoryURL = originDirectoryURL
         if let folderPolicy = overrides?.folderPolicy { options.folderPolicy = folderPolicy }
         if let conflictPolicy = overrides?.conflictPolicy { options.conflictPolicy = conflictPolicy }
@@ -718,6 +777,7 @@ final class DocumentSession {
                 to: destination, selection: whole ? ExtractSelection.all : .entries(ids), options: options, progress: progress
             )
             guard operationID == token, !Task.isCancelled else { return }
+            lastExtractionReport = outcome.report
             app.extracted(outcome, revealOverride: overrides?.revealAfterExtraction)
         } catch ArchiveError.cancelled {
             guard operationID == token, !Task.isCancelled else { return }

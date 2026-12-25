@@ -14,6 +14,9 @@ extension AppPreferences {
     }
     static var extractionOptions: ExtractOptions {
         var options = ExtractOptions()
+        options.skipSystemJunk = skipSystemJunk
+        // When clean extraction is off, preserve even valid AppleDouble files verbatim.
+        options.restoreMacMetadata = false
         options.folderPolicy = createContainingFolder ? .automaticSmart : .extractLoose
         switch defaultConflictPolicy {
         case .ask: options.conflictPolicy = .ask { await ConflictPrompt.decide($0) }
