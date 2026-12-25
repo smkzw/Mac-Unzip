@@ -187,13 +187,28 @@
 			</array>
 		</dict>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).finder</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>macunzip</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSServices</key>
 	<array>
 		<dict>
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>用 Mac 解霸 打开</string>
+				<string>用 Mac 解霸打开</string>
+				<key>en</key>
+				<string>Open with MacUnzip</string>
+				<key>zh-Hans</key>
+				<string>用 Mac 解霸打开</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>openArchiveFromService</string>
@@ -204,13 +219,51 @@
 			</dict>
 			<key>NSSendFileTypes</key>
 			<array>
-				<string>public.zip-archive</string>
-				<string>org.7-zip.7-zip-archive</string>
-				<string>com.rarlab.rar-archive</string>
-				<string>public.tar-archive</string>
-				<string>org.gnu.gnu-zip-archive</string>
-				<string>com.facebook.zstd-archive</string>
-				<string>org.tukaani.xz-archive</string>
+				<string>public.item</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>用 Mac 解霸解压到当前文件夹</string>
+				<key>en</key>
+				<string>Extract Here with MacUnzip</string>
+				<key>zh-Hans</key>
+				<string>用 Mac 解霸解压到当前文件夹</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>extractHereFromService</string>
+			<key>NSRequiredContext</key>
+			<dict>
+				<key>NSApplicationIdentifier</key>
+				<string>com.apple.finder</string>
+			</dict>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>用 Mac 解霸快速压缩为 ZIP</string>
+				<key>en</key>
+				<string>Quick ZIP with MacUnzip</string>
+				<key>zh-Hans</key>
+				<string>用 Mac 解霸快速压缩为 ZIP</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>compressZipFromService</string>
+			<key>NSRequiredContext</key>
+			<dict>
+				<key>NSApplicationIdentifier</key>
+				<string>com.apple.finder</string>
+			</dict>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.item</string>
 			</array>
 		</dict>
 	</array>

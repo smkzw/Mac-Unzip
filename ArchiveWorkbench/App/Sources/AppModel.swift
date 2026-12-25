@@ -2,6 +2,15 @@ import ArchiveKit
 import AppKit
 import Foundation
 import Observation
+import FinderSync
+
+struct FinderExtensionStatus {
+    static let lastRequestKey = "finder.lastRequestAt"
+    let isExtensionEnabled = FIFinderSyncController.isExtensionEnabled
+    let lastFinderRequestAt = UserDefaults.standard.object(forKey: lastRequestKey) as? Date
+    let currentAppPath = Bundle.main.bundleURL.path
+    var isInstalledInApplications: Bool { currentAppPath.hasPrefix("/Applications/") }
+}
 
 /// What the user chose, kept in `UserDefaults`.
 enum AppPreferences {
@@ -653,7 +662,7 @@ final class AppModel {
     }
 
     var hasActiveTasks: Bool {
-        if sessions.contains(where: \.busy) { return true }
+        if zipTask != nil || sessions.contains(where: \.busy) { return true }
         if dragExports.contains(where: \.isCancellable) { return true }
         switch prompt {
         case let .queue(queue): return queue.isRunning && !queue.isCancelled
@@ -663,6 +672,7 @@ final class AppModel {
     }
 
     func cancelAllActiveTasks() {
+        cancelQuickZip()
         for session in sessions where session.busy {
             session.cancel()
         }
@@ -928,17 +938,131 @@ final class AppModel {
         enqueuePrompt(.create(CreateModel(inputs: inputs, in: self, format: format)))
     }
 
-    /// What the Finder's menu asked for.
-    func performFinderAction(_ action: String, on urls: [URL]) {
-        let archives = urls.filter { ArchiveFileTypes.isArchive($0) }
+    private(set) var finderExtensionStatus = FinderExtensionStatus()
+    func refreshFinderExtensionStatus() { finderExtensionStatus = FinderExtensionStatus() }
+    func openFinderExtensionSettings() { FIFinderSyncController.showExtensionManagementInterface() }
+
+    func receiveFinderRequest(_ request: FinderActionPayload) async {
+        let selection = await Task.detached(priority: .userInitiated) { () -> [URL]? in
+            guard let urls = request.validatedURLs() else { return nil }
+            switch request.action {
+            case .compress, .compressZip: return urls
+            case .open, .extractHere, .extractTo:
+                let archives = ArchiveFileTypes.archives(in: urls)
+                return archives.isEmpty ? nil : archives
+            }
+        }.value
+        guard let selection else { show(MacUnzipAppDelegate.invalidSelection); return }
+        UserDefaults.standard.set(Date(), forKey: FinderExtensionStatus.lastRequestKey)
+        refreshFinderExtensionStatus()
+        await performFinderAction(request.action, on: selection)
+    }
+
+    // The delegate serializes actions. A second sheet is never presented
+    // underneath the first. Keep the session's own password retry and cancel UI.
+    func performFinderAction(_ action: FinderAction, on urls: [URL]) async {
+        guard let first = urls.first else { return }
         switch action {
-        case "extract":
-            extractAll(archives)
-        case "compress", "compress-zip":
-            createArchive(inputs: urls, format: action == "compress-zip" ? .zip : nil)
-        default:
-            archives.forEach { open($0) }
+        case .compress:
+            createArchive(inputs: urls)
+        case .compressZip:
+            await quickZip(urls, folder: first.deletingLastPathComponent())
+        case .open:
+            urls.forEach { open($0) }
+        case .extractHere, .extractTo:
+            if urls.count == 1 {
+                open(first)
+                guard let session = current else { return }
+                await waitForSession(session)
+                guard sessions.contains(where: { $0 === session }), session.canOperate else { return }
+                if action == .extractTo {
+                    let target = session.snapshot([])
+                    let (panel, accessory) = makeDestinationPanel(for: session, selection: [])
+                    if AppPreferences.defaultConflictPolicy == .overwrite { accessory.conflictPopup.selectItem(at: 0) }
+                    guard let folder = await chooseFinderDestination(panel),
+                          let overrides = accessory.makeOverrides(), session.validate(target) else { return }
+                    AppPreferences.recordExtractionDestination(folder)
+                    notifyPreferencesChanged()
+                    session.extract(scope: .all, to: .folder(folder), overrides: overrides)
+                } else {
+                    session.extract(scope: .all, to: .besideArchive,
+                                    overrides: ExtractionOverrides(conflictPolicy: AppPreferences.finderConflictPolicy))
+                }
+                await waitForSession(session)
+            } else {
+                var destination = ExtractionDestination.besideArchive
+                if action == .extractTo {
+                    let panel = NSOpenPanel()
+                    panel.title = L("统一解压到…")
+                    panel.prompt = L("解压")
+                    panel.canChooseFiles = false
+                    panel.canChooseDirectories = true
+                    panel.canCreateDirectories = true
+                    panel.allowsMultipleSelection = false
+                    panel.directoryURL = first.deletingLastPathComponent()
+                    guard let folder = await chooseFinderDestination(panel) else { return }
+                    AppPreferences.recordExtractionDestination(folder)
+                    notifyPreferencesChanged()
+                    destination = .into(folder)
+                }
+                let queue = ExtractionQueue(urls: urls, in: self, destination: destination, fromFinder: true)
+                enqueuePrompt(.queue(queue))
+                queue.start()
+            }
         }
+    }
+
+    private func waitForSession(_ session: DocumentSession) async {
+        let ready = Observations { !session.busy && session.lock == nil }
+        for await idle in ready where idle { return }
+    }
+
+    #if DEBUG
+    @ObservationIgnored var finderDestinationPicker: ((NSOpenPanel) -> URL?)?
+    #endif
+    private func chooseFinderDestination(_ panel: NSOpenPanel) async -> URL? {
+        #if DEBUG
+        if let finderDestinationPicker { return finderDestinationPicker(panel) }
+        #endif
+        guard let window = MainAppWindow.document, await panel.beginSheetModal(for: window) == .OK else { return nil }
+        return panel.url
+    }
+
+    struct ZipTask: Identifiable {
+        let id = UUID()
+        let folder: URL
+        let name: String
+        var fraction: Double?
+    }
+    private(set) var zipTask: ZipTask?
+    @ObservationIgnored private var zipWorker: Task<Void, Never>?
+    func cancelQuickZip() { zipWorker?.cancel() }
+
+    private func quickZip(_ urls: [URL], folder: URL) async {
+        let name = CreateModel.suggestedName(for: urls)
+        let request = CreationRequest(folder: folder, name: name, format: .zip, inputs: urls)
+        let job = ZipTask(folder: folder, name: name)
+        zipTask = job
+        defer { zipTask = nil; zipWorker = nil }
+        zipWorker = Task { [self] in
+            do {
+                // ArchiveKit chooses a unique stem, tests the temporary ZIP and
+                // publishes exclusively, including if another writer races us.
+                let result = try await engine.create(request) { [weak self] update in
+                    Task { @MainActor [weak self] in
+                        if self?.zipTask?.id == job.id { self?.zipTask?.fraction = update.fraction }
+                    }
+                }
+                let output = result.archives[0]
+                RecentArchives.note(output)
+                notify("checkmark.circle.fill", L("已创建「%@」", output.lastPathComponent),
+                       actionTitle: L("在 Finder 中显示")) { [reveal] in reveal(output) }
+            } catch {
+                if let failure = Failure.from(error) { show(failure) }
+                else { notify("xmark.circle", L("已取消")) }
+            }
+        }
+        await zipWorker?.value
     }
 
     /// Several archives, one after another, each next to where it is.

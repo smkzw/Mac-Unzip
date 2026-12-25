@@ -47,11 +47,13 @@ final class ExtractionQueue: Identifiable {
     private(set) var isStarted = false
     private(set) var isCancelled = false
     private(set) var destination: ExtractionDestination
+    private let fromFinder: Bool
     private unowned let app: AppModel
     @ObservationIgnored private var batchOptions: ExtractOptions?
     @ObservationIgnored private var worker: Task<Void, Never>?
 
-    init(urls: [URL], in app: AppModel, destination: ExtractionDestination = .besideArchive) {
+    init(urls: [URL], in app: AppModel, destination: ExtractionDestination = .besideArchive, fromFinder: Bool = false) {
+        self.fromFinder = fromFinder
         self.destination = destination
         jobs = urls.map { Job(url: $0) }
         self.app = app
@@ -126,10 +128,32 @@ final class ExtractionQueue: Identifiable {
 
     var canClose: Bool { !isRunning }
 
+    func retry(at index: Int) {
+        guard jobs.indices.contains(index), !isCancelled || worker == nil else { return }
+        switch jobs[index].state {
+        case .failed, .manuallySkipped, .cancelled:
+            jobs[index].state = .waiting
+            jobs[index].attempts = 0
+            jobs[index].report = nil
+            jobs[index].autoUnlockedLabel = nil
+            isCancelled = false
+            start()
+        default: break
+        }
+    }
+
+    func remove(at index: Int) {
+        guard !isStarted, jobs.indices.contains(index), jobs[index].state == .waiting else { return }
+        jobs.remove(at: index)
+    }
+
     /// One worker at a time, whatever is unlocked while it runs.
     func start() {
         guard !isCancelled, worker == nil, jobs.contains(where: { $0.state == .waiting }) else { return }
-        if !isStarted { batchOptions = AppPreferences.extractionOptions }
+        if !isStarted {
+            batchOptions = AppPreferences.extractionOptions
+            if fromFinder { batchOptions?.conflictPolicy = AppPreferences.finderConflictPolicy }
+        }
         isStarted = true
         isRunning = true
         worker = Task { [self] in

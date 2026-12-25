@@ -109,6 +109,10 @@ jobs:
         # catalog; a string missing there would show in Chinese in English.
         run: python3 Scripts/check_strings.py
 
+      - name: Exercise Finder selectors on an XPC-style background queue
+        working-directory: ArchiveWorkbench
+        run: ./Scripts/test_finder_callbacks.sh
+
       - name: Build MacUnzip
         working-directory: ArchiveWorkbench
         # Signed ad hoc, as the released app is. That is the only way the

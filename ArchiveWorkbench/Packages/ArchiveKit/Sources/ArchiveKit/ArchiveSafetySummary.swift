@@ -24,7 +24,8 @@ public struct ArchiveSafetySummary: Equatable, Sendable {
     public private(set) var systemJunkCount = 0
     public private(set) var unsafePathCount = 0
     public private(set) var symlinkCount = 0
-    public private(set) var externalSymlinkCount = 0
+    public private(set) var externalSymlinkIDs = Set<Int>()
+    public var externalSymlinkCount: Int { externalSymlinkIDs.count }
 
     private static let extensions: Set<String> = [
         "zip", "7z", "rar", "tar", "tgz", "tbz2", "txz", "tzst",
@@ -42,7 +43,7 @@ public struct ArchiveSafetySummary: Equatable, Sendable {
                   !link.isEncrypted || archive.password != nil,
                   let data = try? ZipReader.data(zip, index: link.id, password: archive.password, maxBytes: 4_096),
                   let target = String(data: data, encoding: .utf8), !target.isEmpty else { continue }
-            if !link.hasInternalLinkTarget(target) { externalSymlinkCount += 1 }
+            if !link.hasInternalLinkTarget(target) { externalSymlinkIDs.insert(link.id) }
         }
     }
 
@@ -56,7 +57,7 @@ public struct ArchiveSafetySummary: Equatable, Sendable {
             }
             if entry.isSymlink {
                 symlinkCount += 1
-                if !entry.isUnsafe, let target = entry.linkTarget, !target.isEmpty, !entry.hasInternalLinkTarget(target) { externalSymlinkCount += 1 }
+                if !entry.isUnsafe, let target = entry.linkTarget, !target.isEmpty, !entry.hasInternalLinkTarget(target) { externalSymlinkIDs.insert(entry.id) }
             }
             if entry.isUnsafe { unsafePathCount += 1 }
             if SystemJunkFilter.matches(entry) { systemJunkCount += 1 }

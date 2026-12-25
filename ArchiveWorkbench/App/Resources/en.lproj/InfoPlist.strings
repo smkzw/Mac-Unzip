@@ -2,3 +2,5 @@
 "CFBundleDisplayName" = "MacUnzip";
 "CFBundleName" = "MacUnzip";
 "NSServices.0.NSMenuItem.default" = "Open with MacUnzip";
+"NSServices.1.NSMenuItem.default" = "Extract Here with MacUnzip";
+"NSServices.2.NSMenuItem.default" = "Quick ZIP with MacUnzip";

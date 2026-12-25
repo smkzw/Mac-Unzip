@@ -51,4 +51,15 @@ for text in missing:
 for text in stale:
     print(f"in the catalog, not shown anywhere: {text}")
 print(f"{len(shown)} strings shown, {len(shown) - len(missing)} translated, {len(stale)} stale")
+finder = ROOT / "FinderExtension"
+keys = {key for key in literal.findall((finder / "FinderSync.swift").read_text()) if chinese.search(key)}
+for lang in ("zh-Hans", "en"):
+    folder = finder / f"{lang}.lproj"
+    strings = dict(re.findall(r'"(.+?)" = "(.+?)";', (folder / "Localizable.strings").read_text()))
+    available = {key for key, value in strings.items() if value.strip() and (lang != "en" or not chinese.search(value))}
+    missing.extend(keys - available)
+    stale.extend(strings.keys() - keys)
+    if not re.search(r'"CFBundleDisplayName" = ".+?";', (folder / "InfoPlist.strings").read_text()):
+        missing.append(f"{lang} CFBundleDisplayName")
+    print(f"Finder {lang}: {len(keys)} keys, missing {sorted(keys - available)}, stale {sorted(strings.keys() - keys)}")
 sys.exit(1 if missing or stale else 0)

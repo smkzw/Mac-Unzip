@@ -55,6 +55,7 @@ targets:
         CURRENT_PROJECT_VERSION: "320"
       configs:
         Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.smkzw.MacUnzip.debug
           CODE_SIGN_STYLE: Manual
           DEVELOPMENT_TEAM: ""
           ENABLE_DEBUG_DYLIB: NO
@@ -81,12 +82,16 @@ targets:
         CURRENT_PROJECT_VERSION: "320"
         CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: ""
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.smkzw.MacUnzip.debug.ql-extension
   MacUnzipFinderExtension:
     type: app-extension
     platform: macOS
     sources:
       - FinderExtension
       - App/Sources/ArchiveExtensions.swift
+      - App/Sources/FinderActionPayload.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.smkzw.MacUnzip.finder-extension
@@ -101,6 +106,9 @@ targets:
         CURRENT_PROJECT_VERSION: "320"
         CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: ""
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.smkzw.MacUnzip.debug.finder-extension
   MacUnzipTests:
     type: bundle.unit-test
     platform: macOS

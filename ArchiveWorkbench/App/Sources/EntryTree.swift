@@ -20,6 +20,7 @@ struct Row: Sendable, Equatable, Identifiable {
     let path: String
     let isDirectory: Bool
     let isSymlink: Bool
+    var isExternalSymlink = false
     let isUnsafe: Bool
     let isEncrypted: Bool
     let rawSize: UInt64
@@ -54,6 +55,7 @@ struct EntryTree: Sendable, Equatable {
         var path: String
         var isDirectory: Bool
         var isSymlink: Bool
+        var isExternalSymlink = false
         var isUnsafe: Bool
         var isEncrypted: Bool
         /// For a folder: everything below it.
@@ -74,7 +76,8 @@ struct EntryTree: Sendable, Equatable {
     private let sortKeys: [[UInt8]]
     private let folded: [String]
 
-    init(entries: [Entry]) {
+    init(entries: [Entry], safety: ArchiveSafetySummary? = nil) {
+        let external = (safety ?? ArchiveSafetySummary(entries: entries)).externalSymlinkIDs
         var nodes: [Node] = []
         nodes.reserveCapacity(entries.count * 2)
         var parents: [Int?] = []
@@ -86,7 +89,7 @@ struct EntryTree: Sendable, Equatable {
             let parts = entry.path.split(separator: "/", omittingEmptySubsequences: true)
             nodes.append(Node(
                 name: entry.isUnsafe ? entry.path : parts.last.map(String.init) ?? entry.path, path: entry.path, isDirectory: entry.isDirectory,
-                isSymlink: entry.isSymlink, isUnsafe: entry.isUnsafe, isEncrypted: entry.isEncrypted,
+                isSymlink: entry.isSymlink, isExternalSymlink: external.contains(entry.id), isUnsafe: entry.isUnsafe, isEncrypted: entry.isEncrypted,
                 size: entry.isDirectory || entry.isSymlink ? 0 : entry.size,
                 packedSize: entry.isDirectory || entry.isSymlink ? 0 : entry.packedSize,
                 modified: entry.modified
@@ -288,7 +291,7 @@ struct EntryTree: Sendable, Equatable {
             let count = node.isDirectory ? counts[id] : nil
             return Row(
                 id: id, name: node.name, path: node.path, isDirectory: node.isDirectory,
-                isSymlink: node.isSymlink, isUnsafe: node.isUnsafe, isEncrypted: node.isEncrypted,
+                isSymlink: node.isSymlink, isExternalSymlink: node.isExternalSymlink, isUnsafe: node.isUnsafe, isEncrypted: node.isEncrypted,
                 rawSize: node.size, rawPackedSize: node.packedSize,
                 rawModified: node.modified, icon: icon, count: count
             )

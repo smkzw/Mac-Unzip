@@ -1871,6 +1871,17 @@
         }
       }
     },
+    "已创建「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Created “%@”"
+          }
+        }
+      }
+    },
     "已加密": {
       "extractionState": "manual",
       "localizations": {
@@ -2344,6 +2355,17 @@
         }
       }
     },
+    "所选文件数量过多": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many files selected"
+          }
+        }
+      }
+    },
     "所选项目": {
       "extractionState": "manual",
       "localizations": {
@@ -2806,6 +2828,17 @@
         }
       }
     },
+    "无法传送所选文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not send the selection"
+          }
+        }
+      }
+    },
     "无法修改压缩包": {
       "extractionState": "manual",
       "localizations": {
@@ -3209,6 +3242,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Preparing preview…"
+          }
+        }
+      }
+    },
+    "正在压缩为 ZIP…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creating ZIP…"
           }
         }
       }
@@ -3807,6 +3851,17 @@
         }
       }
     },
+    "统一解压到…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract All to…"
+          }
+        }
+      }
+    },
     "统一解压到指定文件夹…": {
       "extractionState": "manual",
       "localizations": {
@@ -4276,6 +4331,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unlock the archive with its password before dragging items out"
+          }
+        }
+      }
+    },
+    "请在 Finder 中重新选择本地文件或文件夹后再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select local files or folders again in Finder and retry."
+          }
+        }
+      }
+    },
+    "请在 Finder 右键选择「服务 → 用 Mac 解霸…」整批处理。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Finder, right-click the selection and choose a MacUnzip command under Services to process the entire selection."
           }
         }
       }

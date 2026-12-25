@@ -12,6 +12,13 @@ extension AppPreferences {
         get { UserDefaults.standard.object(forKey: "extraction.container") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "extraction.container") }
     }
+    // Never grant unattended overwrite from a public URL, even if the user
+    // normally prefers replacement in the interactive app.
+    static var finderConflictPolicy: ConflictPolicy {
+        if defaultConflictPolicy == .overwrite { return .keepBoth }
+        return extractionOptions.conflictPolicy
+    }
+
     static var extractionOptions: ExtractOptions {
         var options = ExtractOptions()
         options.skipSystemJunk = skipSystemJunk

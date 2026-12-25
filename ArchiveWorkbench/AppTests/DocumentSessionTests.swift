@@ -26,7 +26,7 @@ final class DocumentSessionTests: XCTestCase {
             AppPreferences.Key.appearance, AppPreferences.Key.hideSystemJunk, AppPreferences.Key.extractionDestination, AppPreferences.Key.skipSystemJunk, AppPreferences.Key.revealAfterExtraction, AppPreferences.Key.createFormat,
             AppPreferences.Key.createLevel, AppPreferences.Key.createEncryptNames, AppPreferences.Key.showPreview,
             AppPreferences.Key.viewMode, AppPreferences.Key.sort, AppPreferences.Key.kindColumnVisibility, "recent.archives",
-            "extraction.conflict", "extraction.container", "extraction.recent",
+            FinderExtensionStatus.lastRequestKey, "extraction.conflict", "extraction.container", "extraction.recent",
         ]
         for key in keys {
             saved[key] = UserDefaults.standard.object(forKey: key)
@@ -650,18 +650,167 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(session.previewState, .ready(try XCTUnwrap(ready)))
     }
 
+
+    func testFinderDelegateDefersBehindSheetThenRunsOnceAndRoutesService() async throws {
+        let delegate = try XCTUnwrap(MacUnzipAppDelegate.shared)
+        let window = try XCTUnwrap(MainAppWindow.document)
+        let shared = AppModel.shared
+        let archive = try await fixture("service-input")
+        let input = root.appendingPathComponent("queued.txt")
+        try Data("queued".utf8).write(to: input)
+        let output = root.appendingPathComponent("queued.zip")
+        let url = try XCTUnwrap(FinderActionPayload(action: .compressZip, paths: [input.path]).encodedURL())
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 120),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.isReleasedWhenClosed = false
+        window.beginSheet(sheet) { _ in }
+        delegate.application(NSApp, open: [url, url])
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+        window.endSheet(sheet)
+        try await settle { FileManager.default.fileExists(atPath: output.path) && shared.zipTask == nil }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        XCTAssertTrue(board.writeObjects([archive as NSURL]))
+        let service = try XCTUnwrap(NSApp.servicesProvider as? ArchiveServiceProvider)
+        service.openArchiveFromService(board, userData: nil, error: nil)
+        try await settle { shared.current?.url == archive && shared.current?.canOperate == true }
+        service.extractHereFromService(board, userData: nil, error: nil)
+        try await settle { shared.current?.lastExtractionReport != nil && shared.current?.busy == false }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("queued 2.zip").path))
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("service-input 2/README.md")), Data("readme".utf8))
+        if let session = shared.current { shared.close(session) }
+        shared.toast = nil
+    }
+
+    private func submitFinder(_ action: FinderAction, _ urls: [URL]) async throws {
+        let payload = FinderActionPayload(action: action, paths: urls.map(\.path))
+        let url = try XCTUnwrap(payload.encodedURL())
+        await app.receiveFinderRequest(try XCTUnwrap(FinderActionPayload.decode(url)))
+    }
+
+    func testFinderOpenAndExtractHereDoNotOverwriteOrUseTabSelection() async throws {
+        let a = try await fixture("source")
+        let b = try await fixture("other")
+        try await submitFinder(.open, [a, b, a])
+        XCTAssertEqual(app.sessions.count, 2)
+        try await settle { self.app.sessions.allSatisfy(\.canOperate) }
+        let session = app.sessions[0]
+        session.selection = [try XCTUnwrap(session.info?.entries.first { $0.name == "guide.pdf" }?.id)]
+        let original = root.appendingPathComponent("source/README.md")
+        try Data("reserved".utf8).write(to: original)
+        AppPreferences.defaultConflictPolicy = .overwrite
+        try await submitFinder(.extractHere, [a, original])
+        XCTAssertTrue(app.current === session)
+        XCTAssertNotNil(session.lastExtractionReport)
+        XCTAssertNil(app.prompt)
+        XCTAssertEqual(try Data(contentsOf: original), Data("reserved".utf8))
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("source 2/README.md")), Data("readme".utf8))
+        XCTAssertNotNil(app.toast?.action)
+        XCTAssertNotNil(app.finderExtensionStatus.lastFinderRequestAt)
+        XCTAssertEqual(app.finderExtensionStatus.currentAppPath, Bundle.main.bundleURL.path)
+    }
+
+    func testFinderSingleAndBatchDestinationAutoStart() async throws {
+        let a = try await fixture("first")
+        let b = try await fixture("second")
+        let output = root.appendingPathComponent("selected", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        var panels = [Bool]()
+        app.finderDestinationPicker = { panel in
+            XCTAssertEqual(panel.directoryURL?.standardizedFileURL.path, a.deletingLastPathComponent().standardizedFileURL.path)
+            XCTAssertTrue(panel.canChooseDirectories && !panel.canChooseFiles)
+            panels.append(panel.accessoryView != nil)
+            return output
+        }
+        try await submitFinder(.extractTo, [a])
+        XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent("first/README.md")), Data("readme".utf8))
+        for action in [FinderAction.extractHere, .extractTo] {
+            try await submitFinder(action, [a, b])
+            guard case let .queue(queue) = app.prompt else { return XCTFail("No queue") }
+            XCTAssertTrue(queue.isStarted)
+            try await settle { !queue.isRunning }
+            XCTAssertEqual(queue.doneCount, 2)
+            let path = (action == .extractHere ? root! : output).appendingPathComponent(action == .extractHere ? "second 2/README.md" : "second/README.md")
+            XCTAssertEqual(try Data(contentsOf: path), Data("readme".utf8))
+            app.prompt = nil
+        }
+        XCTAssertEqual(panels, [true, false])
+    }
+
+    func testFinderQuickZipFromServiceNeverReplacesInputAndVerifiesBytes() async throws {
+        let input = root.appendingPathComponent("项目 # + &.zip")
+        let bytes = Data("original".utf8)
+        try bytes.write(to: input)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        XCTAssertTrue(board.writeObjects([input as NSURL]))
+        var request: FinderActionPayload?
+        let service = ArchiveServiceProvider { request = $0 }
+        service.compressZipFromService(board, userData: nil, error: nil)
+        await app.receiveFinderRequest(try XCTUnwrap(request))
+        XCTAssertNil(app.zipTask)
+        XCTAssertNil(app.prompt)
+        XCTAssertNotNil(app.toast?.action)
+        XCTAssertEqual(try Data(contentsOf: input), bytes)
+        let zip = root.appendingPathComponent("项目 # + & 2.zip")
+        try runPython("""
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as z:
+            assert z.namelist() == [sys.argv[2]]
+            assert z.read(sys.argv[2]) == b'original'
+        """, arguments: [zip.path, input.lastPathComponent])
+    }
+
+    func testFinderEncryptedSessionResumesAfterUnlock() async throws {
+        let archive = try await fixture("locked", password: "test123", format: .sevenZip)
+        let request = Task { try await submitFinder(.extractHere, [archive]) }
+        try await settle { self.app.current?.lock != nil }
+        app.current?.unlock(with: "test123")
+        try await request.value
+        XCTAssertNotNil(app.current?.lastExtractionReport)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("locked 2/README.md")), Data("readme".utf8))
+    }
+
+    func testQueueRemoveAndRetryOnlyEligibleJobs() async throws {
+        let archive = try await fixture("retry")
+        let missing = root.appendingPathComponent("missing.zip")
+        let queue = ExtractionQueue(urls: [archive, missing], in: app)
+        queue.remove(at: -1)
+        queue.remove(at: 0)
+        XCTAssertEqual(queue.jobs.map(\.url), [missing])
+        queue.start()
+        queue.remove(at: 0)
+        try await settle { !queue.isRunning }
+        XCTAssertEqual(queue.failedCount, 1)
+        try FileManager.default.copyItem(at: archive, to: missing)
+        queue.retry(at: 0)
+        XCTAssertTrue(queue.isRunning)
+        try await settle { !queue.isRunning }
+        XCTAssertEqual(queue.doneCount, 1)
+        queue.retry(at: 0)
+        XCTAssertFalse(queue.isRunning)
+        let cancelled = ExtractionQueue(urls: [archive], in: app)
+        cancelled.cancel()
+        cancelled.retry(at: 0)
+        try await settle { !cancelled.isRunning }
+        XCTAssertEqual(cancelled.doneCount, 1)
+    }
+
     func testFinderCreateRequestsStayInOrderWithUniqueSheetIDs() async throws {
         let a = root.appendingPathComponent("one"), b = root.appendingPathComponent("two")
-        app.performFinderAction("compress", on: [a])
+        await app.performFinderAction(.compress, on: [a])
         let first = try XCTUnwrap(app.prompt?.id)
-        app.performFinderAction("compress-zip", on: [b])
+        guard case let .create(original) = app.prompt else { return XCTFail() }
+        let firstFormat = original.format
+        await app.performFinderAction(.compress, on: [b])
         XCTAssertEqual(app.prompt?.id, first)
         app.prompt = nil
         try await settle { self.app.prompt != nil }
         guard case let .create(second) = app.prompt else { return XCTFail() }
         XCTAssertNotEqual(first, app.prompt?.id)
         XCTAssertEqual(second.inputs, [b])
-        XCTAssertEqual(second.format, .zip)
+        XCTAssertEqual(second.format, firstFormat)
     }
 
     func testDestinationAccessoryFollowsOpenPanelAppearance() async throws {
@@ -1440,6 +1589,10 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(queue.skippedCount, 1)
         XCTAssertEqual(queue.failedCount, 0)
         XCTAssertEqual(queue.jobs[0].state, .manuallySkipped)
+        queue.retry(at: 0)
+        XCTAssertTrue(queue.isRunning)
+        try await settle { !queue.isRunning }
+        XCTAssertEqual(queue.needsAttention, [0])
     }
 
     // MARK: What is said
@@ -1950,6 +2103,9 @@ final class DocumentSessionTests: XCTestCase {
             let session = try await opened(zip)
             let summary = try XCTUnwrap(session.safetySummary)
             XCTAssertEqual(summary.externalSymlinkCount, external ? 1 : 0)
+            let tree = try XCTUnwrap(session.tree)
+            let id = try XCTUnwrap(tree.nodes.firstIndex(where: \.isSymlink))
+            XCTAssertEqual(tree.rows([id]).first?.isExternalSymlink, external)
             XCTAssertEqual(SafetySummaryPresentation(summary: summary, skipSystemJunk: true).hasBottomBadge, external)
         }
     }

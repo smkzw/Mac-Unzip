@@ -1,4 +1,6 @@
 /* Info.plist 键的本地化值（系统级显示名 + 服务菜单）。 */
 "CFBundleDisplayName" = "Mac 解霸";
 "CFBundleName" = "Mac 解霸";
-"NSServices.0.NSMenuItem.default" = "用 Mac 解霸 打开";
+"NSServices.0.NSMenuItem.default" = "用 Mac 解霸打开";
+"NSServices.1.NSMenuItem.default" = "用 Mac 解霸解压到当前文件夹";
+"NSServices.2.NSMenuItem.default" = "用 Mac 解霸快速压缩为 ZIP";

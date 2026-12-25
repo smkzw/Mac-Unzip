@@ -506,7 +506,8 @@ final class DocumentSession: Redacted {
         let sameVersion = info?.version == opened.info.version
         let paths = plan == nil ? [] : Set(previous.compactMap(updatedPath))
         let (built, restoredFolder, restoredSelection, summary) = await Task.detached(priority: .userInitiated) {
-            let built = EntryTree(entries: entries)
+            let safety = ArchiveSafetySummary(archive: opened)
+            let built = EntryTree(entries: entries, safety: safety)
             let folder = folderPath.flatMap { path in
                 built.nodes.firstIndex { $0.isDirectory && $0.path == path }
             }
@@ -537,7 +538,7 @@ final class DocumentSession: Redacted {
                 }
                 return remaining.isEmpty ? selected : []
             }
-            return (built, folder, restoreSelection(), ArchiveSafetySummary(archive: opened))
+            return (built, folder, restoreSelection(), safety)
         }.value
         guard operationID == token, !Task.isCancelled else { return }
         archiveVersion += 1

@@ -20,7 +20,7 @@ enum Capture {
         ?? URL(fileURLWithPath: "ArchiveWorkbench/build/dd/Build/Products/Debug/MacUnzip.app")
 
     static let root = URL(fileURLWithPath: "/private/tmp/MacUnzip 示例", isDirectory: true)
-    static let preferences = "com.smkzw.MacUnzip"
+    static let preferences = Bundle(url: app)?.bundleIdentifier ?? "com.smkzw.MacUnzip.debug"
     static let snapshot = root.appendingPathComponent("Preferences.plist")
     static var saved = false
 
@@ -404,7 +404,7 @@ enum Capture {
         quit()
 
         // 3. Standard Create sheet (Light)
-        launch(["--finder-action", "--finder-compress", demo.path, archive.path], foreground: true)
+        launch(["--ui-showcase", "open-create=\(demo.path),\(archive.path)"], foreground: true)
         sizeWindow(1120, 720)
         _ = waitFor("create sheet", timeout: 25) {
             if windows().count >= 2 { return "ok" }

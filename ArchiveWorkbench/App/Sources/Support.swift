@@ -246,8 +246,7 @@ enum Icons {
 }
 
 /// Every format the engine opens, by file extension.
-enum ArchiveFileTypes {
-    static let extensions = ArchiveExtensions.supported
+extension ArchiveFileTypes {
 
     static let contentTypes: [UTType] = {
         var types: [UTType] = [.zip, .gzip]

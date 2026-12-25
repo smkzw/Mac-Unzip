@@ -12,12 +12,14 @@
 		218F90348B2C7EE07E7F6031 /* MacUnzipQLExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 92A4FF7E38716A1639B48C5E /* MacUnzipQLExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		29D6B8F543EC30A250E51777 /* DragExportSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1D90BE7C01714BDCD08E911 /* DragExportSession.swift */; };
 		2C3E2EB1714DE2A0328C16DF /* ArchiveExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27D2AE2794A47BEB45AC220C /* ArchiveExtensions.swift */; };
+		34F1D66D20F9A2019DB55D6B /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = D1BDB7E733AFC510DA733DAF /* Localizable.strings */; };
 		3A440AEDC0E662962C2F4111 /* PreviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CA3E6BD3B6154469CB17BAD /* PreviewViewController.swift */; };
 		3B5A4FF90B5019C0D6E549D7 /* PasswordBookStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7520FBB38152DF37C90D28 /* PasswordBookStore.swift */; };
 		3C23D1FF6F71CFE838EB8B51 /* MacUnzipFinderExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 875A8020C96E8E9AA46AF51B /* MacUnzipFinderExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3E16EAE5A05816174359E3E1 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = BCDE20CB96EB33F87A74EA70 /* Localizable.xcstrings */; };
 		43D3A2A9ACC02968F7E16789 /* DocumentSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37CB0ED8EA0D04367FA2A906 /* DocumentSession.swift */; };
 		482F706E4CEB46509372F07C /* FinderSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C5E435AF29E818AC96FC8C9 /* FinderSync.swift */; };
+		4D24CCDF321272AACD791695 /* FinderActionPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F3208D32176BB6956F6609 /* FinderActionPayload.swift */; };
 		4DEE8A703DE1F512DA9B4FAA /* EntryListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1279BFF65BD3345A09C5F471 /* EntryListView.swift */; };
 		5E1141CD6CFAD0FEBA0D9AF9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1AA5D94FAECADD16ED5225EB /* Assets.xcassets */; };
 		67726637E074FBF136BDE4F3 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C32D75983BEE127ED5558CA2 /* InfoPlist.strings */; };
@@ -36,6 +38,7 @@
 		9CC44542357233B01DBA390F /* PreviewPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 452E94270C23150ABF45200C /* PreviewPageTests.swift */; };
 		A193A142F44F9A7913ECF14C /* PromiseReceiverBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = B271700777016B776F8A1B9D /* PromiseReceiverBridge.m */; };
 		A462C8A7D37C4FBF9639A27A /* Binaries in Resources */ = {isa = PBXBuildFile; fileRef = AE989E5963F7BDCCD0842985 /* Binaries */; };
+		A6184730F4F90F6FC7441837 /* FinderActionPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F3208D32176BB6956F6609 /* FinderActionPayload.swift */; };
 		A74C10B9C2F45AA9AD814725 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F50539FE394AB6F920FFA7C /* AppModel.swift */; };
 		AE8BDF6293D9949C715D98D4 /* ThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5132796873681F4299669D15 /* ThemeTests.swift */; };
 		B716E2B7E80F134A8B45401C /* Inspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0049CE1A4DB29FB90480554 /* Inspector.swift */; };
@@ -59,6 +62,7 @@
 		F840DB4AFB6141348EF53B53 /* Support.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BF35DBF7BE2B70B2488C947 /* Support.swift */; };
 		F848F386977754450C658087 /* ConflictPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12B142E6977D0DA9942C0FD9 /* ConflictPrompt.swift */; };
 		F9A180F5448A4F4204165D4A /* UserLifelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 747D130F5C5CE9F8622A0539 /* UserLifelineTests.swift */; };
+		FB14234F5BD3E00C0F2B1A4C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 76F1D4F761E46FC8BA57CDC6 /* InfoPlist.strings */; };
 		FC69957FC77E89893EFB88B8 /* DocumentSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5C08C80938F829BBF75FD91 /* DocumentSessionTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -123,6 +127,7 @@
 		48A1C0A30FB28741179C55AD /* CoreV3Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreV3Tests.swift; sourceTree = "<group>"; };
 		4AE4BEA79EA175DC0AEDCA83 /* ConflictSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConflictSheetView.swift; sourceTree = "<group>"; };
 		4C05536D08CD9076CB81B825 /* PromiseReceiverBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PromiseReceiverBridge.h; sourceTree = "<group>"; };
+		4CD51ACFA83575A9C4B80678 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		4F2C225BE653C502B5397F50 /* QLExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = QLExtension.entitlements; sourceTree = "<group>"; };
 		5132796873681F4299669D15 /* ThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeTests.swift; sourceTree = "<group>"; };
 		57B798ADF7CE6D88160ACCB4 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -133,6 +138,7 @@
 		6F21E329DE367E730F377FFA /* ExtractionQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtractionQueue.swift; sourceTree = "<group>"; };
 		747D130F5C5CE9F8622A0539 /* UserLifelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserLifelineTests.swift; sourceTree = "<group>"; };
 		779D4CA42417BAC6A0F0B392 /* MacUnzipApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUnzipApp.swift; sourceTree = "<group>"; };
+		7B5974922D7EEF1BECC40E18 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		81FF7C4B7DA4192CD6F1128B /* Failure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Failure.swift; sourceTree = "<group>"; };
 		84A9E6C8B7757C0DD0537B88 /* DropShieldOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropShieldOverlay.swift; sourceTree = "<group>"; };
 		84BAF0CC0B809162E861A9B5 /* MacUnzipTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacUnzipTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -142,6 +148,7 @@
 		92A4FF7E38716A1639B48C5E /* MacUnzipQLExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MacUnzipQLExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		9999A8FD3A78A739E97D9E59 /* TransferMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferMetrics.swift; sourceTree = "<group>"; };
 		9E61A20ABD0A8578B2BF3062 /* FinderExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FinderExtension.entitlements; sourceTree = "<group>"; };
+		A36B96F4D346AFBC72C0F323 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		AE989E5963F7BDCCD0842985 /* Binaries */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Binaries; path = App/Binaries; sourceTree = SOURCE_ROOT; };
 		B0049CE1A4DB29FB90480554 /* Inspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inspector.swift; sourceTree = "<group>"; };
 		B271700777016B776F8A1B9D /* PromiseReceiverBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PromiseReceiverBridge.m; sourceTree = "<group>"; };
@@ -159,7 +166,9 @@
 		DD7520FBB38152DF37C90D28 /* PasswordBookStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordBookStore.swift; sourceTree = "<group>"; };
 		E1D90BE7C01714BDCD08E911 /* DragExportSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DragExportSession.swift; sourceTree = "<group>"; };
 		E33499FC336D82111CB2AB90 /* ArchiveKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ArchiveKit; path = Packages/ArchiveKit; sourceTree = SOURCE_ROOT; };
+		E99867B64C39839CBAF1DC5B /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		ECBEFBA0C3F8EFF45EC92295 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		F1F3208D32176BB6956F6609 /* FinderActionPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderActionPayload.swift; sourceTree = "<group>"; };
 		F5B5B44634A73451359605DD /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		F930D3A0EED2CE7C2440808B /* MacUnzip.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacUnzip.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -255,6 +264,8 @@
 				9E61A20ABD0A8578B2BF3062 /* FinderExtension.entitlements */,
 				0C5E435AF29E818AC96FC8C9 /* FinderSync.swift */,
 				B5A85A13E10C543B2BA0C3E1 /* Info.plist */,
+				76F1D4F761E46FC8BA57CDC6 /* InfoPlist.strings */,
+				D1BDB7E733AFC510DA733DAF /* Localizable.strings */,
 			);
 			path = FinderExtension;
 			sourceTree = "<group>";
@@ -298,6 +309,7 @@
 				44586FB7B625F4DFD4C5DB20 /* EntryTree.swift */,
 				6F21E329DE367E730F377FFA /* ExtractionQueue.swift */,
 				81FF7C4B7DA4192CD6F1128B /* Failure.swift */,
+				F1F3208D32176BB6956F6609 /* FinderActionPayload.swift */,
 				40F91749FA4DA1182C6584A6 /* FloatingTaskCapsule.swift */,
 				B0049CE1A4DB29FB90480554 /* Inspector.swift */,
 				779D4CA42417BAC6A0F0B392 /* MacUnzipApp.swift */,
@@ -331,6 +343,7 @@
 			buildConfigurationList = 0C286C8687EC16BB175D2BB4 /* Build configuration list for PBXNativeTarget "MacUnzipFinderExtension" */;
 			buildPhases = (
 				D147A3F581FF7A44890F9FF2 /* Sources */,
+				F6D2E220F5BFCFD5E2EB6733 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -462,6 +475,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F6D2E220F5BFCFD5E2EB6733 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FB14234F5BD3E00C0F2B1A4C /* InfoPlist.strings in Resources */,
+				34F1D66D20F9A2019DB55D6B /* Localizable.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -485,6 +507,7 @@
 				6DBFB95013798CB6DF0FDCF7 /* EntryTree.swift in Sources */,
 				77E2F2C8BC9D1AEEAA22B484 /* ExtractionQueue.swift in Sources */,
 				7301EE68742871EC6A36331C /* Failure.swift in Sources */,
+				4D24CCDF321272AACD791695 /* FinderActionPayload.swift in Sources */,
 				D169F61E95B45C8BC1439D02 /* FloatingTaskCapsule.swift in Sources */,
 				B716E2B7E80F134A8B45401C /* Inspector.swift in Sources */,
 				8E1AC97933E2AC078ECF4123 /* MacUnzipApp.swift in Sources */,
@@ -532,6 +555,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2C3E2EB1714DE2A0328C16DF /* ArchiveExtensions.swift in Sources */,
+				A6184730F4F90F6FC7441837 /* FinderActionPayload.swift in Sources */,
 				482F706E4CEB46509372F07C /* FinderSync.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -557,6 +581,15 @@
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
+		76F1D4F761E46FC8BA57CDC6 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				4CD51ACFA83575A9C4B80678 /* en */,
+				E99867B64C39839CBAF1DC5B /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
 		C32D75983BEE127ED5558CA2 /* InfoPlist.strings */ = {
 			isa = PBXVariantGroup;
 			children = (
@@ -564,6 +597,15 @@
 				BDE14AA1B467538560DA3380 /* zh-Hans */,
 			);
 			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		D1BDB7E733AFC510DA733DAF /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				7B5974922D7EEF1BECC40E18 /* en */,
+				A36B96F4D346AFBC72C0F323 /* zh-Hans */,
+			);
+			name = Localizable.strings;
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */
@@ -649,7 +691,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 3.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.smkzw.MacUnzip;
+				PRODUCT_BUNDLE_IDENTIFIER = com.smkzw.MacUnzip.debug;
 				PRODUCT_NAME = MacUnzip;
 				SDKROOT = macosx;
 				VALID_ARCHS = arm64;
@@ -673,7 +715,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MARKETING_VERSION = 3.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.smkzw.MacUnzip.ql-extension";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.smkzw.MacUnzip.debug.ql-extension";
 				PRODUCT_NAME = MacUnzipQLExtension;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -861,7 +903,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MARKETING_VERSION = 3.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.smkzw.MacUnzip.finder-extension";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.smkzw.MacUnzip.debug.finder-extension";
 				PRODUCT_NAME = MacUnzipFinderExtension;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;

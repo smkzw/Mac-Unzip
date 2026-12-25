@@ -4,5 +4,5 @@
 // Distribution builds must compile for all declared ARCHS (arm64).
 ONLY_ACTIVE_ARCH = NO
 
-// Leave identity empty so package_release.sh / CI / local team can override.
-CODE_SIGN_IDENTITY =
+// Ad hoc locally. package_release.sh can override this on the command line.
+CODE_SIGN_IDENTITY = -

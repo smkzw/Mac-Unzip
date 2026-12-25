@@ -7,9 +7,6 @@ struct MacUnzipApp: App {
     @NSApplicationDelegateAdaptor(MacUnzipAppDelegate.self) private var appDelegate
 
     init() {
-        // The Finder extension starts the app with paths as arguments. Left to
-        // itself, AppKit takes arguments it does not know for files to open, and
-        // then the window never comes up: on a first launch, nothing would.
         UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": false])
     }
 
@@ -19,6 +16,7 @@ struct MacUnzipApp: App {
                 .environment(AppModel.shared)
                 .frame(minWidth: 840, minHeight: 480)
         }
+        .defaultLaunchBehavior(.presented)
         .defaultSize(width: 1120, height: 720)
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
@@ -27,7 +25,18 @@ struct MacUnzipApp: App {
         }
         Settings {
             SettingsView()
+                .background(SettingsWindowBridge())
                 .environment(AppModel.shared)
+        }
+    }
+}
+
+private struct SettingsWindowBridge: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Color.clear.onAppear {
+            MainAppWindow.open = openWindow
+            MacUnzipAppDelegate.shared?.wake()
         }
     }
 }
@@ -92,26 +101,40 @@ private struct MacUnzipCommands: Commands {
 @MainActor
 enum MainAppWindow {
     static var open: OpenWindowAction?
-    static weak var document: NSWindow?
+    private static weak var attachedDocument: NSWindow?
+    // On a URL launch SwiftUI can create its scene before the drop adapter
+    // attaches. Match the actual Window(id:) and never a settings or panel window.
+    static var document: NSWindow? {
+        get {
+            attachedDocument ?? NSApp.windows.first { $0.identifier?.rawValue == "main" && ($0.isVisible || $0.isMiniaturized) }
+        }
+        set { attachedDocument = newValue }
+    }
 
     static func show() {
-        if let window = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue != "macOS-settings" }) {
+        NSApp.unhide(nil)
+        if let window = document, window.isVisible || window.isMiniaturized {
+            if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            window.attachedSheet?.makeKeyAndOrderFront(nil)
         } else {
             open?(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
         }
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
 
 @MainActor
 final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
-    static let finderRequest = Notification.Name("com.smkzw.MacUnzip.finderRequest")
     private(set) static weak var shared: MacUnzipAppDelegate?
-    /// Asked for at launch, to run once the window is there to show what it asks.
-    private var pending: LaunchRequest?
-    private var contentAppeared = false
+    private enum Request {
+        case files([URL]), finder(FinderActionPayload), failure(Failure)
+    }
+    private var pending: [Request] = []
+    private var history = FinderRequestHistory(defaults: .standard)
+    private var launched = false
+    private var draining = false
+    private let services = ArchiveServiceProvider()
     var allowImmediateTermination = false
     var closeGuard: MainWindowCloseGuard?
 
@@ -122,12 +145,19 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppModel.shared.applyAppearance()
-        NSApp.servicesProvider = ArchiveServiceProvider()
+        NSApp.servicesProvider = services
         Scratch.prepare()
-        DistributedNotificationCenter.default().addObserver(
-            self, selector: #selector(finderRequested(_:)), name: Self.finderRequest, object: nil
-        )
-        handleLaunchArguments()
+        launched = true
+        NotificationCenter.default.addObserver(self, selector: #selector(windowStateChanged(_:)),
+            name: NSWindow.didEndSheetNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowStateChanged(_:)),
+            name: NSWindow.didBecomeKeyNotification, object: nil)
+        wake()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        AppModel.shared.refreshFinderExtensionStatus()
+        windowReady()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -136,8 +166,29 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        AppModel.shared.receive(urls)
-        MainAppWindow.show()
+        let files = urls.filter(\.isFileURL)
+        if !files.isEmpty { pending.append(.files(files)) }
+        for url in urls where url.scheme == "macunzip" {
+            if let request = FinderActionPayload.decode(url) {
+                if history.accept(request) { pending.append(.finder(request)) }
+            } else if url == FinderActionPayload.fallback || url == FinderActionPayload.unavailable {
+                pending.append(.failure(Failure(
+                    title: url == FinderActionPayload.fallback ? L("所选文件数量过多") : L("无法传送所选文件"),
+                    message: L("请在 Finder 右键选择「服务 → 用 Mac 解霸…」整批处理。"))))
+            } else {
+                pending.append(.failure(Self.invalidSelection))
+            }
+        }
+        wake()
+    }
+
+    static var invalidSelection: Failure {
+        Failure(title: L("无法读取所选文件。"), message: L("请在 Finder 中重新选择本地文件或文件夹后再试。"))
+    }
+
+    func receiveService(_ request: FinderActionPayload) {
+        pending.append(.finder(request))
+        Task { @MainActor in wake() }
     }
 
     /// One window is the whole app: with it closed there is nothing to come back to.
@@ -184,56 +235,40 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// The Finder extension's menu commands. The notification is unauthenticated,
-    /// so the extension has to be running for it to be honoured.
-    private var finderRequestIDs: Set<String> = []
-
-    @objc private func finderRequested(_ notification: Notification) {
-        let extensionID = "com.smkzw.MacUnzip.finder-extension"
-        guard !NSRunningApplication.runningApplications(withBundleIdentifier: extensionID).isEmpty,
-              let userInfo = notification.userInfo,
-              let paths = userInfo["paths"] as? String else { return }
-        if let id = userInfo["requestID"] as? String {
-            guard finderRequestIDs.insert(id).inserted else { return }
-            if finderRequestIDs.count > 256 { finderRequestIDs = [id] }
-        }
-        let urls = paths.split(separator: "\0", omittingEmptySubsequences: true).map { URL(fileURLWithPath: String($0)) }
-        guard !urls.isEmpty else { return }
-        MainAppWindow.show()
-        AppModel.shared.performFinderAction(userInfo["action"] as? String ?? "open", on: urls)
-    }
-
-    /// The same commands, delivered as arguments when the app is launched for them.
-    private func handleLaunchArguments() {
-        let arguments = ProcessInfo.processInfo.arguments
-        if let index = arguments.firstIndex(of: "--finder-request-id"), arguments.indices.contains(index + 1) { finderRequestIDs.insert(arguments[index + 1]) }
-        pending = LaunchRequest.parse(arguments)
-        runPendingLaunchRequest()
-    }
-
-    /// Told by the window's content. Which comes first, this or the end of
-    /// launching, is not fixed: the request runs once both have.
     func windowContentAppeared() {
-        contentAppeared = true
-        runPendingLaunchRequest()
+        wake()
         #if DEBUG
         applyDebugShowcase()
         #endif
     }
 
-    /// Asked any sooner, a sheet that is the answer has no window to come out
-    /// of and never shows.
-    private func runPendingLaunchRequest() {
-        guard pending != nil, contentAppeared else { return }
+    fileprivate func wake() {
+        guard launched, !pending.isEmpty else { return }
+        MainAppWindow.show()
+        windowReady()
+    }
+
+    // Wait for a real document window and for the previous sheet to dismiss.
+    // Window notifications resume the FIFO without a launch timeout.
+    @objc private func windowStateChanged(_ notification: Notification) { windowReady() }
+
+    func windowReady() {
+        guard launched, !draining, !pending.isEmpty else { return }
+        draining = true
         Task { @MainActor in
-            for _ in 0..<100 where !NSApp.windows.contains(where: \.isVisible) {
-                try? await Task.sleep(for: .milliseconds(50))
+            defer { draining = false }
+            let model = AppModel.shared
+            while !pending.isEmpty, let window = MainAppWindow.document,
+                  window.isVisible, !window.isMiniaturized, window.attachedSheet == nil,
+                  model.prompt == nil {
+                installCloseGuard(on: window)
+                switch pending.removeFirst() {
+                case let .files(files): model.receive(files)
+                case let .failure(failure): model.show(failure)
+                case let .finder(request):
+                    await model.receiveFinderRequest(request)
+                }
             }
-            // On its way in, still, when it was only just made.
-            try? await Task.sleep(for: .milliseconds(150))
-            guard let request = pending else { return }
-            pending = nil
-            AppModel.shared.performFinderAction(request.action, on: request.urls)
         }
     }
 
@@ -479,6 +514,7 @@ final class MainWindowCloseGuard: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        if MainAppWindow.document === guardedWindow { MainAppWindow.document = nil }
         let current = delegate()
         current?.windowWillClose?(notification)
         lock.lock()
@@ -490,44 +526,39 @@ final class MainWindowCloseGuard: NSObject, NSWindowDelegate {
     }
 }
 
-/// What the Finder extension asked for when it started the app.
-struct LaunchRequest: Equatable {
-    let action: String
-    let urls: [URL]
-
-    /// `--finder-action --finder-<action> <path>…`. The names are the Finder
-    /// extension's, which sends the same ones as a notification once the app is up.
-    static let actions: Set<String> = ["open", "extract", "compress", "compress-zip"]
-
-    static func parse(_ arguments: [String]) -> LaunchRequest? {
-        guard let flag = arguments.firstIndex(of: "--finder-action") else { return nil }
-        var action = "open"
-        var urls: [URL] = []
-        for argument in arguments.dropFirst(flag + 1) {
-            if argument.hasPrefix("--finder-") {
-                let named = String(argument.dropFirst(9))
-                if actions.contains(named) { action = named }
-            } else {
-                urls.append(URL(fileURLWithPath: argument))
-            }
-        }
-        return urls.isEmpty ? nil : LaunchRequest(action: action, urls: urls)
-    }
-}
-
-/// Finder's Services menu: "Open with MacUnzip".
+/// Copy the entire selection before returning to Services. Validation and
+/// filesystem work happen later, in the same FIFO as FinderSync.
 @MainActor
 final class ArchiveServiceProvider: NSObject {
-    @objc func openArchiveFromService(
-        _ pasteboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>
-    ) {
-        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-              !urls.isEmpty else {
-            error.pointee = L("无法读取所选文件。") as NSString
+    private let submit: (FinderActionPayload) -> Void
+
+    init(submit: @escaping (FinderActionPayload) -> Void = { MacUnzipAppDelegate.shared?.receiveService($0) }) {
+        self.submit = submit
+    }
+
+    @objc(openArchiveFromService:userData:error:)
+    func openArchiveFromService(_ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        receive(.open, board, error)
+    }
+
+    @objc(extractHereFromService:userData:error:)
+    func extractHereFromService(_ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        receive(.extractHere, board, error)
+    }
+
+    @objc(compressZipFromService:userData:error:)
+    func compressZipFromService(_ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        receive(.compressZip, board, error)
+    }
+
+    private func receive(_ action: FinderAction, _ board: NSPasteboard, _ error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        guard let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              !urls.isEmpty, board.pasteboardItems?.count == urls.count,
+              urls.allSatisfy({ $0.isFileURL && ($0.host ?? "").isEmpty }) else {
+            error?.pointee = L("无法读取所选文件。") as NSString
             return
         }
-        MainAppWindow.show()
-        AppModel.shared.receive(urls)
+        submit(FinderActionPayload(action: action, paths: urls.map(\.path)))
     }
 }
 
@@ -598,7 +629,9 @@ struct RootView: View {
         .onChange(of: windowWidth < 960) { _, _ in relayoutToolbar() }
         .onChange(of: windowWidth < 1080) { _, _ in relayoutToolbar() }
         .onReceive(NotificationCenter.default.publisher(for: .macUnzipRelayoutToolbar)) { _ in relayoutToolbar() }
-        .sheet(item: $model.prompt) { _ in PromptView(prompt: $model.prompt) }
+        .sheet(item: $model.prompt, onDismiss: {
+            MacUnzipAppDelegate.shared?.windowReady()
+        }) { _ in PromptView(prompt: $model.prompt) }
         .onAppear {
             MainAppWindow.open = openWindow
             MacUnzipAppDelegate.shared?.windowContentAppeared()

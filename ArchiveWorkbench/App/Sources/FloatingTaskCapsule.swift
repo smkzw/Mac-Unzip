@@ -59,6 +59,17 @@ struct FloatingTaskOverlay: View {
             }
             #endif
 
+            if let job = model.zipTask {
+                TaskCapsuleCard(
+                    title: L("正在压缩为 ZIP…"), subtitle: job.name, fraction: job.fraction,
+                    completedItems: 0, totalItems: 0, completedBytes: 0, totalBytes: 0,
+                    bytesPerSecond: nil, remainingSeconds: nil, destination: job.folder,
+                    isEstimated: true, expanded: expandedTaskIDs.contains(job.id),
+                    onToggleExpand: { expandedTaskIDs.formSymmetricDifference([job.id]) },
+                    onCancel: { model.cancelQuickZip() }, onRevealDestination: { model.reveal(job.folder) }
+                )
+            }
+
             ForEach(activeSessions) { session in
                 if let activity = session.activity {
                     let update = session.operationUpdate
