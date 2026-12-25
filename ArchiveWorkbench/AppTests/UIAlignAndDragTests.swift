@@ -118,7 +118,7 @@ final class UIAlignAndDragTests: XCTestCase {
             window.appearance = NSAppearance(named: appearance)
             for size in sizes {
                 window.setContentSize(size)
-                pumpLayout(window, duration: 0.35)
+                pumpLayout(window, duration: 0.55)
 
                 let root = window.contentView?.superview
                 let closeScreen = screenFrame(of: closeButton, in: window)
@@ -143,6 +143,19 @@ final class UIAlignAndDragTests: XCTestCase {
                     print("ALIGN [\(appearance.rawValue) \(Int(size.width))x\(Int(size.height))] \(id) midY=\(rect.midY) deltaY=\(dy) h=\(rect.height)")
                     XCTAssertLessThanOrEqual(dy, 1.0, "\(id) Δy=\(dy) for \(appearance.rawValue) \(size)")
                     XCTAssertLessThanOrEqual(abs(rect.height - 30.0), 1.0, "\(id) height=\(rect.height) for \(appearance.rawValue) \(size)")
+                }
+
+                let utilitiesView = try XCTUnwrap(findView(identifier: "toolbar.utilities", in: root), "toolbar.utilities missing for \(appearance.rawValue) \(size)")
+                let utilitiesScreen = screenFrame(of: utilitiesView, in: window)
+                let ctaGap = ctaScreen.minX - utilitiesScreen.maxX
+                print("ALIGN [\(appearance.rawValue) \(Int(size.width))x\(Int(size.height))] ctaGap=\(ctaGap)")
+                XCTAssertGreaterThanOrEqual(ctaGap, 12.0, "Split CTA breathing gap too narrow: \(ctaGap)pt for \(appearance.rawValue) \(size)")
+                XCTAssertLessThanOrEqual(ctaGap, 15.0, "Split CTA breathing gap too wide: \(ctaGap)pt for \(appearance.rawValue) \(size)")
+                if let searchView = findView(identifier: "toolbar.search", in: root) {
+                    let searchScreen = screenFrame(of: searchView, in: window)
+                    let searchGap = utilitiesScreen.minX - searchScreen.maxX
+                    print("ALIGN [\(appearance.rawValue) \(Int(size.width))x\(Int(size.height))] searchGap=\(searchGap)")
+                    XCTAssertGreaterThanOrEqual(searchGap, 7.0, "Search overlaps or crowds utilities: \(searchGap)pt for \(appearance.rawValue) \(size)")
                 }
             }
         }
@@ -392,5 +405,293 @@ final class UIAlignAndDragTests: XCTestCase {
         AppModel.shared.notifyPreferencesChanged()
         pumpLayout(window, duration: 0.25)
         XCTAssertEqual(try currentValue(), "TAR.GZ")
+    }
+
+    private func sendClick(at pointInWindow: NSPoint, in window: NSWindow) {
+        if let down = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: pointInWindow,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 1
+        ) {
+            window.sendEvent(down)
+        }
+        if let up = NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: pointInWindow,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 0
+        ) {
+            window.sendEvent(up)
+        }
+        pumpLayout(window, duration: 0.15)
+    }
+
+    private func assertSameRowGeom(_ ids: [String], in window: NSWindow, expectedHeight: CGFloat = 34.0, label: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        var rects: [(String, CGRect)] = []
+        for id in ids {
+            let view = try XCTUnwrap(findView(identifier: id, in: window.contentView?.superview), "Missing anchor \(id) in \(label)", file: file, line: line)
+            let rect = screenFrame(of: view, in: window)
+            rects.append((id, rect))
+            print("GEOM-01 [\(label)] \(id) h=\(rect.height) midY=\(rect.midY) rect=\(rect)")
+            XCTAssertLessThanOrEqual(abs(rect.height - expectedHeight), 1.0, "\(label) \(id) height=\(rect.height) != \(expectedHeight)", file: file, line: line)
+        }
+        guard let first = rects.first else { return }
+        for (id, rect) in rects.dropFirst() {
+            let dh = abs(rect.height - first.1.height)
+            let dy = abs(rect.midY - first.1.midY)
+            XCTAssertLessThanOrEqual(dh, 1.0, "\(label) \(id) Δh=\(dh) vs \(first.0)", file: file, line: line)
+            XCTAssertLessThanOrEqual(dy, 1.0, "\(label) \(id) ΔcenterY=\(dy) vs \(first.0)", file: file, line: line)
+        }
+    }
+
+    func testToolbarSegmentedAndSegmentedFullCapsuleHitTesting() async throws {
+        let archive = try await makeFixtureArchive()
+        let model = AppModel.shared
+        model.open(archive)
+        try await settle { model.current?.isReady == true }
+        let session = try XCTUnwrap(model.current)
+        session.viewMode = .list
+        session.inspectorTab = .preview
+        session.showsPreview = true
+
+        let window = try mainWindow()
+        window.makeKeyAndOrderFront(nil)
+        window.setContentSize(NSSize(width: 1120, height: 720))
+        pumpLayout(window, duration: 0.4)
+
+        let root = window.contentView?.superview
+        let listAnchor = try XCTUnwrap(findView(identifier: "toolbar.viewMode.list", in: root))
+        let gridAnchor = try XCTUnwrap(findView(identifier: "toolbar.viewMode.grid", in: root))
+
+        let gridRect = gridAnchor.convert(gridAnchor.bounds, to: nil)
+        let listRect = listAnchor.convert(listAnchor.bounds, to: nil)
+        for offset in [gridRect.minX + 2, gridRect.midX, gridRect.maxX - 2] {
+            session.viewMode = .list
+            pumpLayout(window, duration: 0.1)
+            sendClick(at: NSPoint(x: offset, y: gridRect.midY), in: window)
+            XCTAssertEqual(session.viewMode, .grid, "ToolbarSegmented grid missed at x=\(offset) in \(gridRect)")
+        }
+        for offset in [listRect.minX + 2, listRect.midX, listRect.maxX - 2] {
+            session.viewMode = .grid
+            pumpLayout(window, duration: 0.1)
+            sendClick(at: NSPoint(x: offset, y: listRect.midY), in: window)
+            XCTAssertEqual(session.viewMode, .list, "ToolbarSegmented list missed at x=\(offset) in \(listRect)")
+        }
+
+        let previewAnchor = try XCTUnwrap(findView(identifier: "inspector.tab.preview", in: window.contentView))
+        let infoAnchor = try XCTUnwrap(findView(identifier: "inspector.tab.info", in: window.contentView))
+        let infoRect = infoAnchor.convert(infoAnchor.bounds, to: nil)
+        let previewRect = previewAnchor.convert(previewAnchor.bounds, to: nil)
+        for offset in [infoRect.minX + 2, infoRect.midX, infoRect.maxX - 2] {
+            session.inspectorTab = .preview
+            pumpLayout(window, duration: 0.1)
+            sendClick(at: NSPoint(x: offset, y: infoRect.midY), in: window)
+            XCTAssertEqual(session.inspectorTab, .info, "Segmented info missed at x=\(offset) in \(infoRect)")
+        }
+        for offset in [previewRect.minX + 2, previewRect.midX, previewRect.maxX - 2] {
+            session.inspectorTab = .info
+            pumpLayout(window, duration: 0.1)
+            sendClick(at: NSPoint(x: offset, y: previewRect.midY), in: window)
+            XCTAssertEqual(session.inspectorTab, .preview, "Segmented preview missed at x=\(offset) in \(previewRect)")
+        }
+    }
+
+    func testListAndIconGrid20RoundSwitchPreservesRowsAndSelection() async throws {
+        let archive = try await makeFixtureArchive()
+        let model = AppModel.shared
+        model.open(archive)
+        try await settle { model.current?.isReady == true && (model.current?.rows.count ?? 0) >= 2 }
+        let session = try XCTUnwrap(model.current)
+        let initialRows = session.rows
+        let initialVersion = session.rowsVersion
+        let initialSelection = Set(initialRows.prefix(2).map(\.id))
+        session.selection = initialSelection
+
+        let window = try mainWindow()
+        window.setContentSize(NSSize(width: 1120, height: 720))
+        pumpLayout(window, duration: 0.25)
+
+        for _ in 0..<20 {
+            session.viewMode = .grid
+            pumpLayout(window, duration: 0.03)
+            XCTAssertEqual(session.rows, initialRows)
+            XCTAssertEqual(session.rowsVersion, initialVersion)
+            XCTAssertEqual(session.selection, initialSelection)
+            session.viewMode = .list
+            pumpLayout(window, duration: 0.03)
+            XCTAssertEqual(session.rows, initialRows)
+            XCTAssertEqual(session.rowsVersion, initialVersion)
+            XCTAssertEqual(session.selection, initialSelection)
+        }
+    }
+
+    func testGeom01WelcomeToolbarAndSettingsAndDialogs() async throws {
+        // 1. Welcome toolbar + dropzone buttons (Light & Dark)
+        let model = AppModel.shared
+        model.showWelcome()
+        let window = try mainWindow()
+        let closeButton = try XCTUnwrap(window.standardWindowButton(.closeButton))
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            for size in [NSSize(width: 1120, height: 720), NSSize(width: 840, height: 480)] {
+                window.setContentSize(size)
+                pumpLayout(window, duration: 0.3)
+                let closeScreen = screenFrame(of: closeButton, in: window)
+                let appBtn = try XCTUnwrap(findView(identifier: "toolbar.appearance", in: window.contentView?.superview))
+                let batchBtn = try XCTUnwrap(findView(identifier: "toolbar.batchExtract", in: window.contentView?.superview))
+                let appRect = screenFrame(of: appBtn, in: window)
+                let batchRect = screenFrame(of: batchBtn, in: window)
+                XCTAssertLessThanOrEqual(abs(appRect.width - 30), 1.0)
+                XCTAssertLessThanOrEqual(abs(appRect.height - 30), 1.0)
+                XCTAssertLessThanOrEqual(abs(batchRect.height - 30), 1.0)
+                XCTAssertLessThanOrEqual(abs(appRect.midY - closeScreen.midY), 1.0)
+                XCTAssertLessThanOrEqual(abs(batchRect.midY - closeScreen.midY), 1.0)
+                try assertSameRowGeom(["welcome.openButton", "welcome.createButton"], in: window, expectedHeight: 34, label: "Welcome-\(appearance.rawValue)-\(Int(size.width))")
+            }
+        }
+
+        // 2. SettingsView (equal-height top cards, 34pt controls, full visibility without clipping)
+        let pbStore = PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        let entry = try pbStore.save(password: "pw-demo", label: "CRO Alpha")
+        let settingsHosting = NSHostingController(rootView: SettingsView().environment(model))
+        let settingsWin = NSWindow(contentViewController: settingsHosting)
+        settingsWin.isReleasedWhenClosed = false
+        settingsWin.setContentSize(NSSize(width: 820, height: 780))
+        settingsWin.orderFront(nil)
+        defer { settingsWin.close() }
+        pumpLayout(settingsWin, duration: 0.35)
+
+        let leftTop = try XCTUnwrap(findView(identifier: "settings.extractionCard", in: settingsWin.contentView))
+        let rightTop = try XCTUnwrap(findView(identifier: "settings.rightTopColumn", in: settingsWin.contentView))
+        let leftRect = screenFrame(of: leftTop, in: settingsWin)
+        let rightRect = screenFrame(of: rightTop, in: settingsWin)
+        print("GEOM-01 [Settings] topLeft.h=\(leftRect.height) topRight.h=\(rightRect.height)")
+        XCTAssertLessThanOrEqual(abs(leftRect.height - rightRect.height), 1.0, "Top settings cards unequal height")
+        try assertSameRowGeom(["settings.appearance"], in: settingsWin, expectedHeight: 34, label: "SettingsAppearance")
+        try assertSameRowGeom(["settings.pb.addPassword", "settings.pb.addLabel", "settings.pb.addButton"], in: settingsWin, expectedHeight: 34, label: "SettingsPBAdd")
+
+        let contentRect = screenFrame(of: try XCTUnwrap(settingsWin.contentView), in: settingsWin)
+        let aboutRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.aboutCard", in: settingsWin.contentView)), in: settingsWin)
+        print("GEOM-01 [Settings] aboutMinY=\(aboutRect.minY) contentMinY=\(contentRect.minY)")
+        XCTAssertGreaterThanOrEqual(aboutRect.minY, contentRect.minY - 1.0, "Settings bottom About card clipped!")
+
+        // PasswordBook inline edit row 34pt
+        let vm = PasswordBookViewModel(store: pbStore)
+        vm.beginEdit(entry)
+        let pbWin = NSWindow(contentViewController: NSHostingController(rootView: PasswordBookCard(viewModel: vm).padding(14).frame(width: 792)))
+        pbWin.isReleasedWhenClosed = false
+        pbWin.setContentSize(NSSize(width: 792, height: 280))
+        pbWin.orderFront(nil)
+        defer { pbWin.close() }
+        pumpLayout(pbWin, duration: 0.25)
+        try assertSameRowGeom(["settings.pb.editField", "settings.pb.editSave", "settings.pb.editCancel"], in: pbWin, expectedHeight: 34, label: "SettingsPBEdit")
+
+        // 3. CreateView
+        let sampleFile = root.appendingPathComponent("sample.txt")
+        try Data("hello".utf8).write(to: sampleFile)
+        let createModel = CreateModel(inputs: [sampleFile], in: model)
+        let createWin = NSWindow(contentViewController: NSHostingController(rootView: CreateView(model: createModel) {}.environment(model)))
+        createWin.isReleasedWhenClosed = false
+        createWin.setContentSize(NSSize(width: 740, height: 600))
+        createWin.orderFront(nil)
+        defer { createWin.close() }
+        pumpLayout(createWin, duration: 0.25)
+        try assertSameRowGeom(["create.cancelButton", "create.createButton"], in: createWin, expectedHeight: 34, label: "CreateButtons")
+        try assertSameRowGeom(["create.nameField"], in: createWin, expectedHeight: 34, label: "CreateNameField")
+
+        // 4. QueueView (unified destination bar + locked row)
+        let encFile = root.appendingPathComponent("queue-secret.txt")
+        try Data("secret".utf8).write(to: encFile)
+        var encReq = CreationRequest(folder: root, name: "QueueLocked", format: .sevenZip, inputs: [encFile])
+        encReq.password = SecurePassword("queue-pass")
+        encReq.encryptFileNames = true
+        let lockedArchive = try await model.engine.create(encReq).archives[0]
+        let queue = ExtractionQueue(urls: [lockedArchive], in: model, destination: .into(root))
+        queue.start()
+        try await settle { queue.hasLockedItems }
+        let queueWin = NSWindow(contentViewController: NSHostingController(rootView: QueueView(queue: queue) {}.environment(model)))
+        queueWin.isReleasedWhenClosed = false
+        queueWin.setContentSize(NSSize(width: 600, height: 500))
+        queueWin.orderFront(nil)
+        defer { queue.cancel(); queueWin.close() }
+        pumpLayout(queueWin, duration: 0.3)
+        try assertSameRowGeom(["queue.destSegmented", "queue.destChangeButton"], in: queueWin, expectedHeight: 34, label: "QueueDestBar")
+        try assertSameRowGeom(["queue.lockPassword", "queue.lockUnlock", "queue.lockSkip"], in: queueWin, expectedHeight: 34, label: "QueueLockRow")
+
+        // 5. ConflictSheetView (4 buttons)
+        let conflict = ConflictDisplay(
+            sourceName: "Protocol.pdf", sourceSize: 1024, sourceModified: Date(),
+            destination: root.appendingPathComponent("Protocol.pdf"), destinationSize: 512, destinationModified: Date(),
+            isDirectory: false
+        )
+        let conflictWin = NSWindow(contentViewController: NSHostingController(rootView: ConflictSheetView(display: conflict) { _ in }))
+        conflictWin.isReleasedWhenClosed = false
+        conflictWin.setContentSize(NSSize(width: 476, height: 340))
+        conflictWin.orderFront(nil)
+        defer { conflictWin.close() }
+        pumpLayout(conflictWin, duration: 0.25)
+        try assertSameRowGeom(["conflict.cancel", "conflict.skip", "conflict.overwrite", "conflict.keepBoth"], in: conflictWin, expectedHeight: 34, label: "ConflictButtons")
+
+        // 6. OpenPanelAccessoryController same-row alignment
+        let accessory = OpenPanelAccessoryController(archiveName: "Demo.zip", selectionEmpty: true, defaultCreateFolder: true, defaultFolderName: "Demo")
+        accessory.view.layoutSubtreeIfNeeded()
+        let accWin = NSWindow(contentRect: accessory.view.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+        accWin.isReleasedWhenClosed = false
+        accWin.contentView = accessory.view
+        accWin.orderFront(nil)
+        defer { accWin.close() }
+        pumpLayout(accWin, duration: 0.15)
+        let row1DeltaY = abs(screenFrame(of: accessory.createFolderCheckbox, in: accWin).midY - screenFrame(of: accessory.folderNameField, in: accWin).midY)
+        let row3DeltaY = abs(screenFrame(of: accessory.revealCheckbox, in: accWin).midY - screenFrame(of: accessory.conflictPopup, in: accWin).midY)
+        print("GEOM-01 [OpenPanel] row1Δy=\(row1DeltaY) row3Δy=\(row3DeltaY)")
+        XCTAssertLessThanOrEqual(row1DeltaY, 1.0)
+        XCTAssertLessThanOrEqual(row3DeltaY, 1.0)
+    }
+
+    func testLockViewHidesInspectorAndNormalArchiveHidesBottomPill() async throws {
+        let archive = try await makeFixtureArchive()
+        let model = AppModel.shared
+        model.open(archive)
+        try await settle { model.current?.isReady == true }
+        let session = try XCTUnwrap(model.current)
+        session.showsPreview = true
+        let window = try mainWindow()
+        window.setContentSize(NSSize(width: 1120, height: 720))
+        pumpLayout(window, duration: 0.3)
+
+        XCTAssertNotNil(findView(identifier: "inspector.close", in: window.contentView))
+        XCTAssertNil(findView(identifier: "statusBar.safetyPill", in: window.contentView))
+
+        let closeBtn = try XCTUnwrap(findView(identifier: "inspector.close", in: window.contentView))
+        let closePt = closeBtn.convert(closeBtn.bounds, to: nil)
+        sendClick(at: NSPoint(x: closePt.midX, y: closePt.midY), in: window)
+        XCTAssertFalse(session.showsPreview)
+
+        // Encrypted 7z with header encryption hides Inspector behind LockView
+        let secret = root.appendingPathComponent("secret.txt")
+        try Data("confidential".utf8).write(to: secret)
+        var req = CreationRequest(folder: root, name: "EncryptedLock", format: .sevenZip, inputs: [secret])
+        req.password = SecurePassword("pass123")
+        req.encryptFileNames = true
+        let encURL = try await model.engine.create(req).archives[0]
+        model.open(encURL)
+        try await settle { model.current?.lock != nil }
+        model.current?.showsPreview = true
+        pumpLayout(window, duration: 0.3)
+        XCTAssertNotNil(findView(identifier: "lock.passwordField", in: window.contentView))
+        XCTAssertNil(findView(identifier: "inspector.close", in: window.contentView), "Inspector must not render behind LockView")
+        try assertSameRowGeom(["lock.cancelButton", "lock.unlockButton"], in: window, expectedHeight: 34, label: "LockButtons")
+        try assertSameRowGeom(["lock.passwordField"], in: window, expectedHeight: 34, label: "LockPasswordField")
     }
 }

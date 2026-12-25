@@ -107,7 +107,7 @@ final class V31UIAndInteractionTests: XCTestCase {
             s = zipfile.ZipInfo('Report/link')
             s.create_system = 3
             s.external_attr = (stat.S_IFLNK | 0o777) << 16
-            z.writestr(s, b'../outside')
+            z.writestr(s, b'../../outside')
         """, source.path]
         try process.run()
         process.waitUntilExit()
@@ -306,9 +306,9 @@ final class V31UIAndInteractionTests: XCTestCase {
         XCTAssertTrue(riskPresentation.hasBottomBadge)
         XCTAssertEqual(riskPresentation.statusTone, .risk)
         XCTAssertEqual(riskPresentation.pillTone, .risk)
-        XCTAssertTrue(riskPresentation.showsUnsafeRow)
-        XCTAssertTrue(riskPresentation.showsSymlinkRow)
-        XCTAssertTrue(riskPresentation.pillText.contains(L("风险 %lld", summary.unsafePathCount)))
+        XCTAssertTrue(riskPresentation.summary.unsafePathCount > 0)
+        XCTAssertTrue(riskPresentation.summary.externalSymlinkCount > 0)
+        XCTAssertTrue(riskPresentation.pillText.contains(L("风险 %lld", summary.unsafePathCount + summary.externalSymlinkCount)))
         XCTAssertTrue(riskPresentation.quietSummary.contains(L("嵌套 %lld", summary.nestedArchiveCount)))
         XCTAssertTrue(riskPresentation.quietSummary.contains(L("系统文件 %lld", summary.systemJunkCount)))
         XCTAssertEqual(riskPresentation.junkStatusText, L("解压时自动跳过"))
@@ -370,6 +370,37 @@ final class V31UIAndInteractionTests: XCTestCase {
         XCTAssertEqual(QueueView.skippedJunkNotice(for: job), L("已跳过 %lld 个系统文件", 3))
     }
 
+    func testNormalJunkAndNestedArchiveHasNoBottomSafetyPill() async throws {
+        let normal = root.appendingPathComponent("normal-junk.zip")
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        proc.arguments = ["-c", """
+        import io, sys, zipfile
+        nested = io.BytesIO()
+        with zipfile.ZipFile(nested, 'w') as z:
+            z.writestr('inner.txt', b'ok')
+        with zipfile.ZipFile(sys.argv[1], 'w') as z:
+            z.writestr('docs/report.pdf', b'%PDF-1.4')
+            z.writestr('docs/sub.zip', nested.getvalue())
+            for i in range(10):
+                z.writestr(f'docs/.DS_Store_{i}' if i > 0 else 'docs/.DS_Store', b'ds')
+                z.writestr(f'__MACOSX/docs/._file{i}', b'fork')
+        """, normal.path]
+        try proc.run()
+        proc.waitUntilExit()
+        XCTAssertEqual(proc.terminationStatus, 0)
+
+        let model = AppModel.shared
+        model.open(normal)
+        try await settle { model.current?.isReady == true && model.current?.safetySummary != nil }
+        let window = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue != "macOS-settings" && $0.contentView != nil })
+        window.orderFront(nil)
+        window.setContentSize(NSSize(width: 1120, height: 720))
+        pumpLayout(window, duration: 0.3)
+        XCTAssertNil(findView(identifier: "statusBar.safetyPill", in: window.contentView))
+        XCTAssertEqual(SafetySummaryPresentation(summary: try XCTUnwrap(model.current?.safetySummary), skipSystemJunk: true).hasBottomBadge, false)
+    }
+
     func testSafetyPillAt840x480KeepsTrafficLightsAndToolbarZeroRegression() async throws {
         let archive = try makeRiskArchive()
         let model = AppModel.shared
@@ -377,14 +408,14 @@ final class V31UIAndInteractionTests: XCTestCase {
         try await settle { model.current?.isReady == true && model.current?.safetySummary != nil }
         model.current?.showsPreview = false
 
-        let window = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue != "macOS-settings" && $0.contentView != nil })
+        let window = try XCTUnwrap(MainAppWindow.document ?? NSApp.windows.first { $0.identifier?.rawValue != "macOS-settings" && $0.contentView != nil })
         window.orderFront(nil)
         let closeButton = try XCTUnwrap(window.standardWindowButton(.closeButton))
 
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             window.appearance = NSAppearance(named: appearance)
             window.setContentSize(NSSize(width: 840, height: 480))
-            pumpLayout(window, duration: 0.35)
+            pumpLayout(window, duration: 0.45)
 
             let rootView = window.contentView?.superview
             let closeScreen = screenFrame(of: closeButton, in: window)

@@ -21,31 +21,47 @@ struct RootToolbar: ToolbarContent {
             ToolbarSpacer(.flexible)
 
             ToolbarItem(placement: .primaryAction) {
-                HStack(spacing: 8) {
-                    ToolbarSegmented(
-                        selection: Binding(
-                            get: { session.viewMode },
-                            set: { session.viewMode = $0 }
-                        ),
-                        choices: [ViewMode.list, .grid],
-                        name: Self.modeName
-                    ) { mode in
-                        Image(systemName: mode == .list ? "list.bullet" : "square.grid.2x2")
-                            .font(.system(size: 12.5, weight: .medium))
-                    }
-                    .disabled(!session.isReady)
-                    .background(ToolbarFrameAnchor(id: "toolbar.viewMode"))
-                    .accessibilityIdentifier("toolbar.viewMode")
-
-                    ToolbarSearchCapsule(session: session, windowWidth: windowWidth)
-
-                    ToolbarUtilityGroup(session: session)
+                ToolbarSegmented(
+                    selection: Binding(
+                        get: { session.viewMode },
+                        set: { session.viewMode = $0 }
+                    ),
+                    choices: [ViewMode.list, .grid],
+                    name: Self.modeName,
+                    anchorID: { $0 == .list ? "toolbar.viewMode.list" : "toolbar.viewMode.grid" }
+                ) { mode in
+                    Image(systemName: mode == .list ? "list.bullet" : "square.grid.2x2")
+                        .font(.system(size: 12.5, weight: .medium))
                 }
+                .disabled(!session.isReady)
+                .background(ToolbarFrameAnchor(id: "toolbar.viewMode"))
+                .accessibilityIdentifier("toolbar.viewMode")
+                .padding(.trailing, 8)
             }
             .sharedBackgroundVisibility(.hidden)
 
+            if windowWidth > 0, windowWidth < 960 {
+                ToolbarItem(placement: .primaryAction) {
+                    ToolbarSearchCapsule(session: session, windowWidth: windowWidth)
+                        .padding(.trailing, 8)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .primaryAction) {
+                    ToolbarSearchCapsule(session: session, windowWidth: windowWidth)
+                        .padding(.trailing, 8)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+
             ToolbarItem(placement: .primaryAction) {
-                SplitExtractCTA(session: session, windowWidth: windowWidth)
+                HStack(spacing: 0) {
+                    ToolbarUtilityGroup(session: session)
+                    Color.clear.frame(width: 14, height: 1)
+                    SplitExtractCTA(session: session, windowWidth: windowWidth)
+                }
+                .padding(.trailing, 4)
+                .fixedSize()
             }
             .sharedBackgroundVisibility(.hidden)
         } else {
@@ -74,8 +90,11 @@ struct RootToolbar: ToolbarContent {
                         .buttonStyle(ToolbarCapsuleButtonStyle())
                         .help(last.url.path)
                     }
+                    AppearanceToolbarButton(standalone: true)
                     Button(L("批量解压…")) { model.chooseToExtract() }
                         .buttonStyle(ToolbarCapsuleButtonStyle())
+                        .background(ToolbarFrameAnchor(id: "toolbar.batchExtract"))
+                        .accessibilityIdentifier("toolbar.batchExtract")
                         .help(L("一次解压多个压缩包"))
                 }
             }
@@ -85,13 +104,58 @@ struct RootToolbar: ToolbarContent {
 
 
     private var titleMaxWidth: CGFloat {
-        if windowWidth > 0, windowWidth < 960 { return 118 }
+        if windowWidth > 0, windowWidth < 960 { return 108 }
         if windowWidth > 0, windowWidth < 1080 { return 172 }
         return 220
     }
 
     private static func modeName(_ mode: ViewMode) -> String {
         mode == .list ? L("列表") : L("图标")
+    }
+}
+
+/// Appearance quick-toggle button (Light ↔ Dark on click, 3-state menu on context click).
+private struct AppearanceToolbarButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+    let standalone: Bool
+
+    var body: some View {
+        let icon = scheme == .dark ? "sun.max" : "moon"
+        let tip = scheme == .dark ? L("切换到浅色外观") : L("切换到深色外观")
+        let button = Button {
+            model.toggleAppearance()
+        } label: {
+            Image(systemName: icon)
+        }
+        .help(tip)
+        .accessibilityLabel(L("切换外观"))
+        .accessibilityIdentifier("toolbar.appearance")
+        .background(ToolbarFrameAnchor(id: "toolbar.appearance"))
+        .contextMenu {
+            appearanceOption(.system, title: L("跟随系统"))
+            appearanceOption(.light, title: L("浅色"))
+            appearanceOption(.dark, title: L("深色"))
+        }
+
+        if standalone {
+            button.buttonStyle(ToolbarCircleIconButtonStyle())
+        } else {
+            button.buttonStyle(ToolbarIconButtonStyle())
+        }
+    }
+
+    @ViewBuilder
+    private func appearanceOption(_ mode: AppPreferences.AppearanceMode, title: String) -> some View {
+        Button {
+            model.setAppearance(mode)
+        } label: {
+            if model.appearanceMode == mode {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
     }
 }
 
@@ -180,7 +244,7 @@ private struct ArchiveTitleMenu: View {
             HStack(spacing: 6) {
                 Image(systemName: session.info?.needsPassword == true && session.password == nil ? "lock.fill" : "doc.zipper")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.textAccent)
                 Text(session.name)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(hovering ? Theme.ink : Theme.ink.opacity(0.92))
@@ -226,7 +290,7 @@ private struct ToolbarSearchCapsule: View {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(focused ? Theme.accent : Theme.ink3)
+                        .foregroundStyle(focused ? Theme.textAccent : Theme.ink3)
                     TextField(L("搜索"), text: $session.searchText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12.5))
@@ -290,16 +354,22 @@ private struct ToolbarSearchCapsule: View {
                 withAnimation(.snappy(duration: 0.16)) { expanded = false }
             }
         }
+        .onChange(of: showField) { _, _ in
+            NotificationCenter.default.post(name: .macUnzipRelayoutToolbar, object: nil)
+        }
     }
 }
 
-/// `[ ◫ | ✓ | ⋯ ]` utility glass capsule (`30pt` height).
+/// `[ ☀/☾ | ◫ | ⋯ ]` utility glass capsule (`30pt` height).
 private struct ToolbarUtilityGroup: View {
     @Environment(AppModel.self) private var model
     @Bindable var session: DocumentSession
+    @State private var moreHover = false
 
     var body: some View {
         HStack(spacing: 1) {
+            AppearanceToolbarButton(standalone: false)
+
             Button { session.toggleInspector() } label: {
                 Image(systemName: "sidebar.right")
             }
@@ -377,13 +447,16 @@ private struct ToolbarUtilityGroup: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.ink2)
-                .frame(minWidth: 28, minHeight: 26)
+                .foregroundStyle(moreHover ? Theme.ink : Theme.ink2)
+                .frame(minWidth: 28)
+                .frame(height: 24)
+                .background(moreHover ? Theme.rowHover : .clear, in: .capsule)
                 .contentShape(.capsule)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
+        .onHover { moreHover = $0 }
         .accessibilityLabel(L("更多"))
         .accessibilityIdentifier("toolbar.more")
         .help(L("排序、编码、校验与更多操作"))
@@ -399,14 +472,40 @@ private struct ToolbarUtilityGroup: View {
     }
 }
 
-/// Unique solid deep cobalt split capsule CTA (`30pt` height): `[ ↓ 解压到… │ ▾ ]`.
+/// Unique luminous amber gradient split capsule CTA (`30pt` height, GEOM-02): `[ ↓ 解压到… │ ⌄ ]`.
+private struct SplitExtractPrimaryButtonStyle: ButtonStyle {
+    let isDisabled: Bool
+    @Binding var isHovered: Bool
+    @Binding var isPressed: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Theme.inkOnAccent)
+            .padding(.leading, 13)
+            .padding(.trailing, 10)
+            .frame(height: Theme.toolbarControlHeight)
+            .background(
+                !isDisabled && (configuration.isPressed || isHovered)
+                    ? Theme.inkOnAccent.opacity(configuration.isPressed ? 0.14 : 0.08)
+                    : .clear
+            )
+            .contentShape(.rect)
+            .onHover { isHovered = $0 }
+            .onChange(of: configuration.isPressed) { _, pressed in
+                isPressed = pressed
+            }
+    }
+}
+
 struct SplitExtractCTA: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Bindable var session: DocumentSession
     var windowWidth: CGFloat = 1120
+    @FocusState private var mainFocused: Bool
     @State private var mainHover = false
     @State private var menuHover = false
+    @State private var menuFocused = false
     @State private var pressingMain = false
 
     private var maxLabelWidth: CGFloat {
@@ -451,10 +550,7 @@ struct SplitExtractCTA: View {
     private var isDisabled: Bool { !session.canOperate }
 
     var body: some View {
-        let topFill = scheme == .dark ? Theme.accent : Theme.accent
-        let bottomFill = scheme == .dark
-            ? Theme.accent.mix(with: Theme.accentActive, by: 0.34, in: .perceptual)
-            : Theme.accent.mix(with: Theme.accentHover, by: 0.28, in: .perceptual)
+        let isFocused = (mainFocused || menuFocused) && !isDisabled
 
         HStack(spacing: 0) {
             Button {
@@ -470,34 +566,25 @@ struct SplitExtractCTA: View {
                         .truncationMode(.tail)
                         .frame(maxWidth: maxLabelWidth, alignment: .leading)
                 }
-                .foregroundStyle(Theme.inkOnAccent)
-                .padding(.leading, 13)
-                .padding(.trailing, 10)
-                .frame(height: Theme.toolbarControlHeight)
-                .background(mainHover && !isDisabled ? Theme.inkOnAccent.opacity(scheme == .dark ? 0.14 : 0.10) : .clear)
-                .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SplitExtractPrimaryButtonStyle(isDisabled: isDisabled, isHovered: $mainHover, isPressed: $pressingMain))
+            .focused($mainFocused)
+            .focusEffectDisabled()
             .disabled(isDisabled)
-            .onHover { mainHover = $0 }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in pressingMain = true }
-                    .onEnded { _ in pressingMain = false }
-            )
             .help(primaryTooltip)
             .accessibilityLabel(primaryTitle)
             .accessibilityIdentifier("toolbar.extractPrimary")
 
             Rectangle()
-                .fill(Theme.inkOnAccent.opacity(0.24))
-                .frame(width: 1, height: 15)
+                .fill(Theme.inkOnAccent.opacity(0.18))
+                .frame(width: 1, height: 14)
 
             SplitExtractMenuButton(
                 session: session,
                 model: model,
                 isDisabled: isDisabled,
                 onHoverChanged: { menuHover = $0 },
+                onFocusChanged: { menuFocused = $0 },
                 onWillPopMenu: {
                     menuHover = false
                     mainHover = false
@@ -510,12 +597,12 @@ struct SplitExtractCTA: View {
         .frame(height: Theme.toolbarControlHeight)
         .background {
             Capsule()
-                .fill(LinearGradient(colors: [topFill, bottomFill], startPoint: .top, endPoint: .bottom))
+                .fill(LinearGradient(colors: [Theme.accentGradientStart, Theme.accentGradientEnd], startPoint: .top, endPoint: .bottom))
                 .overlay {
                     Capsule()
                         .strokeBorder(
                             LinearGradient(
-                                colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.44 : 0.34), .clear],
+                                colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.42 : 0.48), .clear],
                                 startPoint: .top,
                                 endPoint: .center
                             ),
@@ -524,6 +611,14 @@ struct SplitExtractCTA: View {
                 }
         }
         .clipShape(.capsule)
+        .overlay {
+            if isFocused {
+                Capsule()
+                    .strokeBorder(Theme.focusRing, lineWidth: 2)
+                    .padding(-2.5)
+                    .allowsHitTesting(false)
+            }
+        }
         .shadow(
             color: Theme.accent.opacity(scheme == .dark ? (mainHover || menuHover ? 0.34 : 0.20) : (mainHover || menuHover ? 0.28 : 0.16)),
             radius: mainHover || menuHover ? 7 : 2.5,
@@ -543,10 +638,11 @@ struct SplitExtractCTA: View {
 #if DEBUG
 extension Notification.Name {
     static let macUnzipOpenExtractMenu = Notification.Name("com.smkzw.MacUnzip.openExtractMenu")
+    static let macUnzipFocusExtractMenu = Notification.Name("com.smkzw.MacUnzip.focusExtractMenu")
 }
 #endif
 
-/// Native AppKit `NSMenu` trigger for the right half of the split cobalt primary button.
+/// Native AppKit `NSMenu` trigger for the right half of the split luminous amber primary button.
 /// Single source of truth for all quick-destination actions, recent folders, and the settings shortcut.
 struct SplitExtractMenuButton: NSViewRepresentable {
     @Environment(\.openSettings) private var openSettings
@@ -554,6 +650,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
     let model: AppModel
     let isDisabled: Bool
     let onHoverChanged: (Bool) -> Void
+    let onFocusChanged: (Bool) -> Void
     let onWillPopMenu: () -> Void
 
     func makeNSView(context: Context) -> MenuTriggerView {
@@ -563,6 +660,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
         view.isDisabled = isDisabled
         view.showSettings = { openSettings() }
         view.onHoverChanged = onHoverChanged
+        view.onFocusChanged = onFocusChanged
         view.onWillPopMenu = onWillPopMenu
         return view
     }
@@ -573,6 +671,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
         view.isDisabled = isDisabled
         view.showSettings = { openSettings() }
         view.onHoverChanged = onHoverChanged
+        view.onFocusChanged = onFocusChanged
         view.onWillPopMenu = onWillPopMenu
         view.needsDisplay = true
     }
@@ -583,18 +682,34 @@ struct SplitExtractMenuButton: NSViewRepresentable {
         weak var model: AppModel?
         var isDisabled = false {
             didSet {
-                if oldValue != isDisabled { needsDisplay = true }
+                if oldValue != isDisabled {
+                    if isDisabled { reportFocus(false) }
+                    needsDisplay = true
+                }
             }
         }
         var onHoverChanged: ((Bool) -> Void)?
+        var onFocusChanged: ((Bool) -> Void)?
         var showSettings: (() -> Void)?
         var onWillPopMenu: (() -> Void)?
         #if DEBUG
         var onPopMenuForTesting: (() -> Void)?
         #endif
         private var observer: NSObjectProtocol?
+        private var focusObserver: NSObjectProtocol?
         private var tracking: NSTrackingArea?
         private var isHovered = false
+        private var isPressed = false
+        private var lastReportedFocus = false
+
+        private func reportFocus(_ focused: Bool) {
+            guard focused != lastReportedFocus else { return }
+            lastReportedFocus = focused
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.lastReportedFocus == focused else { return }
+                self.onFocusChanged?(focused)
+            }
+        }
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -602,6 +717,13 @@ struct SplitExtractMenuButton: NSViewRepresentable {
             #if DEBUG
             observer = NotificationCenter.default.addObserver(forName: .macUnzipOpenExtractMenu, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.popMenu() }
+            }
+            focusObserver = NotificationCenter.default.addObserver(forName: .macUnzipFocusExtractMenu, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, !self.isDisabled else { return }
+                    self.window?.makeFirstResponder(self)
+                    self.reportFocus(true)
+                }
             }
             #endif
         }
@@ -611,11 +733,15 @@ struct SplitExtractMenuButton: NSViewRepresentable {
         override var acceptsFirstResponder: Bool { !isDisabled }
 
         override func becomeFirstResponder() -> Bool {
+            let eventType = NSApp.currentEvent?.type
+            let fromMouse = eventType == .leftMouseDown || eventType == .otherMouseDown || eventType == .rightMouseDown
+            reportFocus(!fromMouse && !isDisabled)
             needsDisplay = true
             return super.becomeFirstResponder()
         }
 
         override func resignFirstResponder() -> Bool {
+            reportFocus(false)
             needsDisplay = true
             return super.resignFirstResponder()
         }
@@ -664,9 +790,15 @@ struct SplitExtractMenuButton: NSViewRepresentable {
         }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if newWindow == nil, let observer {
-                NotificationCenter.default.removeObserver(observer)
-                self.observer = nil
+            if newWindow == nil {
+                if let observer {
+                    NotificationCenter.default.removeObserver(observer)
+                    self.observer = nil
+                }
+                if let focusObserver {
+                    NotificationCenter.default.removeObserver(focusObserver)
+                    self.focusObserver = nil
+                }
             }
             super.viewWillMove(toWindow: newWindow)
         }
@@ -691,17 +823,22 @@ struct SplitExtractMenuButton: NSViewRepresentable {
             needsDisplay = true
         }
 
+        private func rightHalfCapsulePath() -> NSBezierPath {
+            let r = bounds.height / 2
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: 0, y: 0))
+            path.line(to: NSPoint(x: max(0, bounds.width - r), y: 0))
+            path.appendArc(withCenter: NSPoint(x: bounds.width - r, y: r), radius: r, startAngle: 270, endAngle: 90, clockwise: false)
+            path.line(to: NSPoint(x: 0, y: bounds.height))
+            path.close()
+            return path
+        }
+
         override func draw(_ dirtyRect: NSRect) {
-            if isHovered && !isDisabled {
-                let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                Theme.ns("inkOnAccent").withAlphaComponent(isDark ? 0.14 : 0.10).setFill()
-                bounds.fill()
-            }
-            if window?.firstResponder === self, !isDisabled {
-                let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 6, yRadius: 6)
-                Theme.ns("inkOnAccent").withAlphaComponent(0.65).setStroke()
-                ring.lineWidth = 1.25
-                ring.stroke()
+            if (isPressed || isHovered) && !isDisabled {
+                let alpha: CGFloat = isPressed ? 0.14 : 0.08
+                Theme.ns("inkOnAccent").withAlphaComponent(alpha).setFill()
+                rightHalfCapsulePath().fill()
             }
             guard let symbol = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: 9, weight: .bold)) else { return }
@@ -719,10 +856,10 @@ struct SplitExtractMenuButton: NSViewRepresentable {
 
         override func mouseDown(with event: NSEvent) {
             guard !isDisabled else { return }
-            popMenu()
+            popMenu(clearMouseFocus: true)
         }
 
-        func popMenu() {
+        func popMenu(clearMouseFocus: Bool = false) {
             guard !isDisabled else { return }
             #if DEBUG
             if let onPopMenuForTesting {
@@ -731,6 +868,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
             }
             #endif
             guard let session, let model else { return }
+            isPressed = true
             isHovered = false
             onWillPopMenu?()
             display()
@@ -738,6 +876,12 @@ struct SplitExtractMenuButton: NSViewRepresentable {
             menu.update()
             let menuWidth = menu.size.width > 0 ? menu.size.width : 240
             menu.popUp(positioning: nil, at: NSPoint(x: bounds.maxX - menuWidth, y: bounds.minY - 6), in: self)
+            isPressed = false
+            isHovered = false
+            needsDisplay = true
+            if clearMouseFocus, window?.firstResponder === self {
+                window?.makeFirstResponder(nil)
+            }
         }
 
         private func buildMenu(session: DocumentSession, model: AppModel) -> NSMenu {
@@ -861,7 +1005,7 @@ struct MinimalTabStrip: View {
                     .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(model.current == nil ? Theme.accent : Theme.ink3)
+            .foregroundStyle(model.current == nil ? Theme.textAccent : Theme.ink3)
             .background(model.current == nil ? Theme.accentSoft : .clear, in: .rect(cornerRadius: Theme.radiusSM, style: .continuous))
             .help(L("欢迎屏幕"))
             .accessibilityLabel(L("欢迎屏幕"))
@@ -934,7 +1078,7 @@ private struct TabStripItem: View {
                     } else {
                         Image(systemName: symbol)
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(selected ? Theme.accent : Theme.ink3)
+                            .foregroundStyle(selected ? Theme.textAccent : Theme.ink3)
                     }
                     Text(session.name)
                         .font(.system(size: 12, weight: selected ? .semibold : .medium))

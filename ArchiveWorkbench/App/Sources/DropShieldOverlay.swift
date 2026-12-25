@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Non-hit-testing 4-state Liquid Glass Drop Shield overlay.
 /// - When hovering files directly over an editable folder row, hides the full shield
-///   and shows only a sleek bottom micro-pill so the cobalt-ringed row stays clear.
+///   and shows only a sleek bottom micro-pill so the luminous amber-ringed row stays clear.
 /// - Read-only archive receiving plain files uses a warm amber border with helpful create guidance.
 struct DropShieldOverlay: View {
     let state: DropOverlayState
@@ -17,7 +17,7 @@ struct DropShieldOverlay: View {
                         HStack(spacing: 8) {
                             Image(systemName: "folder.badge.plus")
                                 .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.accent)
+                                .foregroundStyle(Theme.textAccent)
                             Text(plan.feedback)
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(Theme.ink)

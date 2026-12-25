@@ -100,17 +100,6 @@
         }
       }
     },
-    "%lld 个文件，%lld 个文件夹": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld files, %2$lld folders"
-          }
-        }
-      }
-    },
     "%lld 个项目 · 共 %@ · %@": {
       "extractionState": "manual",
       "localizations": {
@@ -133,17 +122,6 @@
         }
       }
     },
-    "%lld 个（解压时将跳过）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld (skipped during extraction)"
-          }
-        }
-      }
-    },
     "%lld 条": {
       "extractionState": "manual",
       "localizations": {
@@ -151,6 +129,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld saved"
+          }
+        }
+      }
+    },
+    "%lld 项": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld items"
           }
         }
       }
@@ -459,28 +448,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unavailable"
-          }
-        }
-      }
-    },
-    "不安全的路径": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unsafe Paths"
-          }
-        }
-      }
-    },
-    "不安全路径": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unsafe paths"
           }
         }
       }
@@ -859,6 +826,17 @@
         }
       }
     },
+    "关闭检查器": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Inspector"
+          }
+        }
+      }
+    },
     "关闭欢迎页": {
       "extractionState": "manual",
       "localizations": {
@@ -976,6 +954,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Switch to Tab"
+          }
+        }
+      }
+    },
+    "切换到浅色外观": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Light Appearance"
+          }
+        }
+      }
+    },
+    "切换到深色外观": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Dark Appearance"
+          }
+        }
+      }
+    },
+    "切换外观": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle Appearance"
           }
         }
       }
@@ -1541,6 +1552,28 @@
         }
       }
     },
+    "外观": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance"
+          }
+        }
+      }
+    },
+    "外部符号链接": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External symbolic links"
+          }
+        }
+      }
+    },
     "外部链接，解压时将跳过": {
       "extractionState": "manual",
       "localizations": {
@@ -1823,17 +1856,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nested %lld"
-          }
-        }
-      }
-    },
-    "嵌套压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nested archives"
           }
         }
       }
@@ -2135,17 +2157,6 @@
         }
       }
     },
-    "干净解压（自动跳过系统垃圾文件）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clean extraction (skip system junk files)"
-          }
-        }
-      }
-    },
     "开始解压": {
       "extractionState": "manual",
       "localizations": {
@@ -2263,6 +2274,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quick Extract Selected"
+          }
+        }
+      }
+    },
+    "忽略系统隐藏文件（.DS_Store、__MACOSX 等）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignore hidden system files (.DS_Store, __MACOSX, etc.)"
           }
         }
       }
@@ -2740,17 +2762,6 @@
         }
       }
     },
-    "文件过大，点击打开查看": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File too large to preview; click to open"
-          }
-        }
-      }
-    },
     "文稿": {
       "extractionState": "manual",
       "localizations": {
@@ -2795,17 +2806,6 @@
         }
       }
     },
-    "无": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "None"
-          }
-        }
-      }
-    },
     "无法修改压缩包": {
       "extractionState": "manual",
       "localizations": {
@@ -2835,17 +2835,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn’t Open"
-          }
-        }
-      }
-    },
-    "无法生成缩略图": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thumbnail unavailable"
           }
         }
       }
@@ -3077,17 +3066,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Untitled"
-          }
-        }
-      }
-    },
-    "条目组成": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contents"
           }
         }
       }
@@ -3488,6 +3466,28 @@
         }
       }
     },
+    "浅色": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        }
+      }
+    },
+    "深色": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark"
+          }
+        }
+      }
+    },
     "添加": {
       "extractionState": "manual",
       "localizations": {
@@ -3609,6 +3609,17 @@
         }
       }
     },
+    "界面主题": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interface theme"
+          }
+        }
+      }
+    },
     "目标中已有文件": {
       "extractionState": "manual",
       "localizations": {
@@ -3719,17 +3730,6 @@
         }
       }
     },
-    "符号链接": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Symbolic Links"
-          }
-        }
-      }
-    },
     "等待密码": {
       "extractionState": "manual",
       "localizations": {
@@ -3748,17 +3748,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chinese, Simplified (GBK)"
-          }
-        }
-      }
-    },
-    "系统垃圾文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System junk files"
           }
         }
       }
@@ -4082,13 +4071,13 @@
         }
       }
     },
-    "解压前检查": {
+    "解压前安全提示": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Before extraction"
+            "value": "Pre-extraction Safety Notice"
           }
         }
       }
@@ -4144,6 +4133,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extraction Finished with Exceptions"
+          }
+        }
+      }
+    },
+    "解压时会自动跳过这些项目，不会写入目标文件夹之外的位置。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These items are skipped automatically during extraction and will never be written outside the destination folder."
           }
         }
       }
@@ -4375,6 +4375,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Select the file again."
+          }
+        }
+      }
+    },
+    "越界路径": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsafe paths"
+          }
+        }
+      }
+    },
+    "跟随系统": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System"
           }
         }
       }

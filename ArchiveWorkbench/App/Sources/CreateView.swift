@@ -25,6 +25,7 @@ struct CreateView: View {
             }
         }
         .frame(width: 740, height: 600)
+        .buttonStyle(SecondaryButtonStyle())
         .interactiveDismissDisabled(model.isRunning)
         .onChange(of: model.failure) { _, next in
             if next == nil { showFailureDetails = false }
@@ -168,6 +169,7 @@ struct CreateView: View {
                     FamilyField {
                         TextField(L("名称"), text: $model.name)
                     }
+                    .background(ToolbarFrameAnchor(id: "create.nameField"))
                 }
                 OptionRow(L("位置")) {
                     Button(model.folder.lastPathComponent.isEmpty ? "/" : model.folder.lastPathComponent) { chooseFolder() }
@@ -177,7 +179,7 @@ struct CreateView: View {
                         .help(model.folder.path)
                 }
                 OptionRow(L("格式")) {
-                    DropDown(selection: $model.format, options: CreationRequest.Format.allCases, title: \.displayName)
+                    DropDown(selection: $model.format, options: CreationRequest.Format.allCases, title: \.displayName, anchorID: "create.formatDropdown")
                 }
                 Text(note)
                     .font(Theme.caption)
@@ -310,10 +312,12 @@ struct CreateView: View {
             } else {
                 Button(L("取消")) { model.cancel(); close() }
                     .keyboardShortcut(.cancelAction)
+                    .background(ToolbarFrameAnchor(id: "create.cancelButton"))
                 Button(L("创建")) { model.start() }
                     .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(!model.canCreate)
+                    .background(ToolbarFrameAnchor(id: "create.createButton"))
             }
         }
     }
@@ -503,6 +507,7 @@ struct QueueView: View, Redacted {
             .dialogFoot()
         }
         .frame(width: 600, height: 500)
+        .buttonStyle(SecondaryButtonStyle())
         .interactiveDismissDisabled(!queue.canClose || queue.hasLockedItems)
         .onDisappear { passwords.removeAll() }
         .alert(L("还有 %lld 个加密压缩包未解锁", queue.lockedCount), isPresented: $confirmingCloseLocked) {
@@ -532,13 +537,16 @@ struct QueueView: View, Redacted {
                     ),
                     choices: [Mode.beside, .unified],
                     name: { $0 == .beside ? L("各自解压到原目录") : L("统一解压到指定文件夹…") },
-                    height: 28
+                    height: Theme.formControlHeight,
+                    anchorID: { $0 == .beside ? "queue.dest.beside" : "queue.dest.unified" }
                 ) { choice in
                     Text(choice == .beside ? L("各自解压到原目录") : L("统一解压到指定文件夹…"))
                 }
+                .background(ToolbarFrameAnchor(id: "queue.destSegmented"))
                 if unifiedFolder != nil {
                     Button(L("更改…")) { chooseUnifiedFolder() }
                         .buttonStyle(SecondaryButtonStyle())
+                        .background(ToolbarFrameAnchor(id: "queue.destChangeButton"))
                 }
             }
             if let folder = unifiedFolder {
@@ -709,11 +717,14 @@ struct QueueView: View, Redacted {
                             .onSubmit { unlock(index) }
                     }
                     .frame(width: 210)
+                    .background(ToolbarFrameAnchor(id: "queue.lockPassword"))
                     Button(L("解锁"), action: { unlock(index) })
-                        .buttonStyle(SecondaryButtonStyle(small: true))
+                        .buttonStyle(SecondaryButtonStyle())
                         .disabled((passwords[index] ?? "").isEmpty)
+                        .background(ToolbarFrameAnchor(id: "queue.lockUnlock"))
                     Button(L("跳过")) { passwords[index] = nil; queue.skip(index) }
-                        .buttonStyle(SecondaryButtonStyle(small: true))
+                        .buttonStyle(SecondaryButtonStyle())
+                        .background(ToolbarFrameAnchor(id: "queue.lockSkip"))
                 }
             }
         }

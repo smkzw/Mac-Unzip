@@ -3,9 +3,9 @@ import ArchiveKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Welcome screen using cool translucent Liquid Glass (zero warm beige smudge),
-/// strict concentric inner dashed border (`r_outer=16, inset=6 -> r_inner=10`),
-/// uniform `30pt / 10pt` same-row buttons, and structured recent archive cards.
+/// Welcome screen using Liquid Glass, strict concentric inner dashed border
+/// (`r_outer=16, inset=6 -> r_inner=10`), uniform `34pt / 8pt` same-row buttons (GEOM-01),
+/// and structured recent archive cards with subtle icon trays.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @State private var recents: [URL] = RecentArchives.list()
@@ -82,7 +82,7 @@ struct WelcomeView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.down.doc")
                         .font(.system(size: 18, weight: .light))
-                        .foregroundStyle(targeted ? Theme.accent : Theme.ink3)
+                        .foregroundStyle(targeted ? Theme.textAccent : Theme.ink3)
                     Text(L("拖入压缩包以浏览或解压"))
                         .font(Theme.title)
                         .foregroundStyle(Theme.ink)
@@ -90,7 +90,7 @@ struct WelcomeView: View {
             } else {
                 Image(systemName: "arrow.down.doc")
                     .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(targeted ? Theme.accent : Theme.ink3)
+                    .foregroundStyle(targeted ? Theme.textAccent : Theme.ink3)
                     .padding(.bottom, 2)
                 Text(L("拖入压缩包以浏览或解压"))
                     .font(Theme.title)
@@ -104,8 +104,10 @@ struct WelcomeView: View {
             HStack(spacing: 10) {
                 Button(L("打开压缩包…")) { model.chooseArchives() }
                     .buttonStyle(PrimaryButtonStyle())
+                    .background(ToolbarFrameAnchor(id: "welcome.openButton"))
                 Button(L("新建压缩包…")) { model.createArchive() }
                     .buttonStyle(SecondaryButtonStyle())
+                    .background(ToolbarFrameAnchor(id: "welcome.createButton"))
             }
             .padding(.top, compact ? 2 : 8)
         }
@@ -167,10 +169,20 @@ private struct RecentCardRow: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+        let traySize: CGFloat = compact ? 28 : 34
+        let trayRadius: CGFloat = compact ? 7 : Theme.formControlRadius
+        let iconSize: CGFloat = compact ? 18 : 22
+        let trayShape = RoundedRectangle(cornerRadius: trayRadius, style: .continuous)
         HStack(spacing: 10) {
-            Image(nsImage: Icons.icon(url.pathExtension.lowercased()))
-                .resizable()
-                .frame(width: 24, height: 24)
+            ZStack {
+                trayShape
+                    .fill(Theme.dataSubtle)
+                    .overlay(trayShape.strokeBorder(Theme.line, lineWidth: 0.5))
+                Image(nsImage: Icons.icon(url.pathExtension.lowercased(), size: iconSize))
+                    .resizable()
+                    .frame(width: iconSize, height: iconSize)
+            }
+            .frame(width: traySize, height: traySize)
             VStack(alignment: .leading, spacing: compact ? 1 : 1.5) {
                 Text(url.lastPathComponent)
                     .font(Theme.body.weight(.medium))

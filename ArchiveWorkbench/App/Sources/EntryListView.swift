@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// Full-bleed AppKit `NSTableView` wrapper: 100k-row smooth scrolling, zero
 /// card border clipping, pixel-centered `NSTableCellView` columns, and native
-/// drag-in / drag-out with `.pile` previews and cobalt count badges.
+/// drag-in / drag-out with `.pile` previews and luminous amber count badges.
 struct EntryListView: View {
     @Bindable var session: DocumentSession
 
@@ -69,7 +69,7 @@ final class ListContainer: NSView {
 /// - `32pt` height with zero full-width gridlines
 /// - `insetBy(dx: 8, dy: 2)`, `r = 6pt` continuous selection/hover pill, zero edge color bar
 /// - Standard macOS unfocused selection etiquette (falls back to neutral gray when unfocused)
-/// - Crisp `2pt` cobalt focus ring when dragging files onto a folder row
+/// - Crisp `2pt` luminous amber focus ring when dragging files onto a folder row
 final class EntryRowView: NSTableRowView {
     var hovering = false
     var isDropTarget = false {
@@ -112,7 +112,7 @@ final class EntryRowView: NSTableRowView {
             let path = NSBezierPath(roundedRect: pill, xRadius: Theme.radiusSM, yRadius: Theme.radiusSM)
             Theme.ns("rowSelected").setFill()
             path.fill()
-            Theme.ns("accent").setStroke()
+            Theme.ns("textAccent").setStroke()
             path.lineWidth = 2
             path.stroke()
             return
@@ -273,7 +273,7 @@ final class ListHeaderCell: NSTableHeaderCell {
             path.lineWidth = 1.5
             path.lineCapStyle = .round
             path.lineJoinStyle = .round
-            Theme.ns("accent").setStroke()
+            Theme.ns("textAccent").setStroke()
             path.stroke()
         }
     }
@@ -446,8 +446,8 @@ struct EntryTableRepresentable: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.fitColumns() }
         }
 
-        /// Automatically folds the secondary `种类` column when the list clip view is narrow (`< 620pt`),
-        /// unless the user explicitly toggled it via the header menu.
+        /// Automatically folds secondary columns when the list clip view is narrow
+        /// so the `名称` column always stays legible even with the Inspector open at 840pt.
         func fitColumns() {
             guard let clip = enclosingScrollView?.contentView, let name = tableColumns.first else { return }
             let width = clip.bounds.width
@@ -462,6 +462,12 @@ struct EntryTableRepresentable: NSViewRepresentable {
                 }
                 if kindCol.isHidden != shouldHide {
                     kindCol.isHidden = shouldHide
+                }
+            }
+            if let modifiedCol = tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(ColumnID.modified)) {
+                let hideModified = width < 460
+                if modifiedCol.isHidden != hideModified {
+                    modifiedCol.isHidden = hideModified
                 }
             }
 

@@ -16,7 +16,7 @@ struct DocumentView: View {
             HStack(spacing: 0) {
                 content
                     .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
-                if session.showsPreview {
+                if session.showsPreview && session.lock == nil {
                     Rule(vertical: true)
                         .overlay {
                             PaneHandle { session.resizePane(byDragDelta: $0) }
@@ -48,7 +48,11 @@ struct DocumentView: View {
     }
 
     private var paneWidth: CGFloat {
-        width == 0 ? session.paneWidth : min(session.paneWidth, max(280, width - 1 - 300))
+        guard width > 0 else { return session.paneWidth }
+        if width < 960 {
+            return min(session.paneWidth, max(260, min(296, width - 1 - 540)))
+        }
+        return min(session.paneWidth, max(280, width - 1 - 300))
     }
 
     @ViewBuilder
@@ -192,7 +196,7 @@ struct BottomStatusBar: View {
                 HStack(spacing: 5) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.textAccent)
                     Text(L("搜索结果"))
                         .foregroundStyle(Theme.ink2)
                     Text("“\(session.searchText.trimmingCharacters(in: .whitespacesAndNewlines))”")
@@ -200,7 +204,7 @@ struct BottomStatusBar: View {
                         .lineLimit(1)
                     Button(L("清除")) { session.searchText = "" }
                         .buttonStyle(.plain)
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.textAccent)
                         .font(Theme.micro.weight(.medium))
                 }
             } else {
@@ -212,7 +216,7 @@ struct BottomStatusBar: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "doc.zipper")
                                     .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(crumbs.count == 1 ? Theme.accent : Theme.ink3)
+                                    .foregroundStyle(crumbs.count == 1 ? Theme.textAccent : Theme.ink3)
                                 Text(session.name)
                                     .fontWeight(crumbs.count == 1 ? .medium : .regular)
                                     .lineLimit(1)
@@ -268,16 +272,20 @@ struct BottomStatusBar: View {
                         safety.pillTone == .plain ? Theme.dataSurface : safety.pillTone.colors.ground,
                         in: .capsule
                     )
-                    .overlay(Capsule().strokeBorder(safety.pillTone.colors.border, lineWidth: 0.75))
+                    .overlay(
+                        Capsule().strokeBorder(
+                            session.isRiskPopoverPresented ? safety.pillTone.colors.ink.opacity(0.6) : safety.pillTone.colors.border,
+                            lineWidth: session.isRiskPopoverPresented ? 1 : 0.75
+                        )
+                    )
                 }
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: true, vertical: false)
                 .help(L("查看解压前检查摘要"))
                 .popover(isPresented: $session.isRiskPopoverPresented) {
-                    Text(L("解压时将跳过 %lld 个不安全路径和 %lld 个外部链接。",
-                           safety.summary.unsafePathCount, safety.summary.externalSymlinkCount))
-                        .padding(12)
-                        .onExitCommand { session.isRiskPopoverPresented = false }
+                    RiskPopoverView(presentation: safety) {
+                        session.isRiskPopoverPresented = false
+                    }
                 }
                 .background(ToolbarFrameAnchor(id: "statusBar.safetyPill"))
                 .accessibilityIdentifier("statusBar.safetyPill")
@@ -319,6 +327,61 @@ struct BottomStatusBar: View {
     }
 }
 
+private struct RiskPopoverView: View {
+    let presentation: SafetySummaryPresentation
+    let dismiss: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Image(systemName: "exclamationmark.shield.fill")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(presentation.pillTone.colors.ink)
+                Text(L("解压前安全提示"))
+                    .font(Theme.body.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                Spacer(minLength: 0)
+            }
+
+            VStack(spacing: 6) {
+                if presentation.summary.unsafePathCount > 0 {
+                    HStack(spacing: 8) {
+                        Text(L("越界路径"))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink2)
+                        Spacer(minLength: 4)
+                        Badge(L("%lld 项", presentation.summary.unsafePathCount), tone: .risk)
+                            .monospacedDigit()
+                    }
+                }
+                if presentation.summary.externalSymlinkCount > 0 {
+                    HStack(spacing: 8) {
+                        Text(L("外部符号链接"))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink2)
+                        Spacer(minLength: 4)
+                        Badge(L("%lld 项", presentation.summary.externalSymlinkCount), tone: .high)
+                            .monospacedDigit()
+                    }
+                }
+            }
+            .padding(10)
+            .background(Theme.dataSubtle, in: shape)
+            .overlay(shape.strokeBorder(Theme.line, lineWidth: 0.75))
+
+            Text(L("解压时会自动跳过这些项目，不会写入目标文件夹之外的位置。"))
+                .font(Theme.caption)
+                .foregroundStyle(Theme.ink3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(width: 288, alignment: .leading)
+        .onExitCommand(perform: dismiss)
+        .accessibilityIdentifier("statusBar.riskPopover")
+    }
+}
+
 private struct PathSegmentButtonStyle: ButtonStyle {
     let active: Bool
     @State private var hovering = false
@@ -332,7 +395,7 @@ private struct PathSegmentButtonStyle: ButtonStyle {
 }
 
 /// Invisible `8pt` resize zone centered on the `1px` hairline divider between List and Inspector.
-/// On hover or drag, reveals a gentle `2×32pt` rounded cobalt micro-grip handle.
+/// On hover or drag, reveals a gentle `2×32pt` rounded luminous amber micro-grip handle.
 private struct PaneHandle: NSViewRepresentable {
     let resize: (CGFloat) -> Void
 
@@ -469,7 +532,7 @@ struct SessionNoticeBanner: View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
         let tint = isWarning ? Theme.warnSoft : Theme.accentSoft
         let border = isWarning ? Theme.warnLine : Theme.accentLine
-        let iconColor = isWarning ? Theme.warn : Theme.accent
+        let iconColor = isWarning ? Theme.warn : Theme.textAccent
         let symbol = isWarning ? "exclamationmark.triangle.fill" : "key.fill"
         let text = isWarning ? L("已解锁，但未能保存密码") : L("已用密码本自动解锁")
 
@@ -545,14 +608,14 @@ struct LockDraft: Equatable, Redacted {
     }
 }
 
-/// Password unlock dialog using cool Liquid Glass.
+/// Password unlock dialog with fully opaque canvas backing (zero bleed-through).
 struct LockView: View, Redacted {
     @Bindable var session: DocumentSession
     @State private var draft = LockDraft()
 
     var body: some View {
         ZStack {
-            Rectangle().fill(Theme.canvas.opacity(0.76)).ignoresSafeArea()
+            Theme.canvas.ignoresSafeArea()
             VStack(spacing: 12) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 22))
@@ -570,6 +633,7 @@ struct LockView: View, Redacted {
                         SecureField(L("密码"), text: $draft.password)
                             .onSubmit { submit() }
                     }
+                    .background(ToolbarFrameAnchor(id: "lock.passwordField"))
                     .accessibilityIdentifier("lock.passwordField")
                     Toggle(L("保存到本机密码本（仅存钥匙串）"), isOn: $draft.saveToPasswordBook)
                         .toggleStyle(CheckboxStyle())
@@ -594,10 +658,12 @@ struct LockView: View, Redacted {
                         session.dismissLock()
                     }
                     .keyboardShortcut(.cancelAction)
+                    .background(ToolbarFrameAnchor(id: "lock.cancelButton"))
                     Button(L("解锁")) { submit() }
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(!draft.canSubmit)
+                        .background(ToolbarFrameAnchor(id: "lock.unlockButton"))
                 }
                 .padding(.top, 6)
             }

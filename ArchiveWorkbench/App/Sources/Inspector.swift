@@ -8,19 +8,45 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Seamless right-hand Inspector pane: `38pt` header with centered `26pt` capsule
-/// segmented control, preview with subtle rounded corners & 2-column monospace
-/// metadata grid, and action bar including `解压此文件到…`.
+/// segmented control + trailing `24×24pt` close button, preview with subtle rounded corners
+/// & 2-column monospace metadata grid, and action bar including `解压此文件到…`.
 struct InspectorPane: View {
     @Bindable var session: DocumentSession
+    @State private var closeHover = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Spacer(minLength: 0)
-                Segmented(selection: $session.inspectorTab, choices: [DocumentSession.InspectorTab.preview, .info], name: Self.name, height: 26) { pane in
+            ZStack {
+                Segmented(
+                    selection: $session.inspectorTab,
+                    choices: [DocumentSession.InspectorTab.preview, .info],
+                    name: Self.name,
+                    height: 26,
+                    anchorID: { $0 == .preview ? "inspector.tab.preview" : "inspector.tab.info" }
+                ) { pane in
                     Text(Self.name(pane))
                 }
-                Spacer(minLength: 0)
+                HStack {
+                    Spacer(minLength: 0)
+                    Button {
+                        session.closeInspector()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(closeHover ? Theme.ink : Theme.ink3)
+                            .frame(width: 24, height: 24)
+                            .background(closeHover ? Theme.rowHover : .clear, in: .circle)
+                            .contentShape(.circle)
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(.circle)
+                    .onHover { closeHover = $0 }
+                    .help(L("关闭检查器"))
+                    .accessibilityLabel(L("关闭检查器"))
+                    .accessibilityIdentifier("inspector.close")
+                    .background(ToolbarFrameAnchor(id: "inspector.close"))
+                }
+                .padding(.trailing, 10)
             }
             .frame(height: 38)
             .background(Theme.dataSurface)
@@ -33,6 +59,7 @@ struct InspectorPane: View {
             }
         }
         .background(Theme.dataSurface)
+        .onExitCommand { session.closeInspector() }
     }
 
     private static func name(_ pane: DocumentSession.InspectorTab) -> String {
@@ -430,7 +457,11 @@ struct SafetySummaryPresentation: Equatable, Sendable {
         return Theme.ok
     }
 
-    var pillTone: Badge.Tone { hasBottomBadge ? .risk : .plain }
+    var pillTone: Badge.Tone {
+        if summary.unsafePathCount > 0 { return .risk }
+        if summary.externalSymlinkCount > 0 { return .high }
+        return .plain
+    }
     var pillSymbol: String { "exclamationmark.triangle.fill" }
     var pillText: String { L("风险 %lld", summary.unsafePathCount + summary.externalSymlinkCount) }
 
@@ -440,138 +471,23 @@ struct SafetySummaryPresentation: Equatable, Sendable {
             .compactMap { $0 }.joined(separator: " · ")
     }
 
-    var contentsText: String {
-        L("%lld 个文件，%lld 个文件夹", summary.fileCount, summary.folderCount)
-    }
-
     var junkStatusText: String {
         if summary.systemJunkCount > 0 {
             return skipSystemJunk ? L("解压时自动跳过") : L("将原样保留")
         }
         return skipSystemJunk ? L("干净解压已开启") : L("干净解压已关闭")
     }
-
-    var showsUnsafeRow: Bool { summary.unsafePathCount > 0 }
-    var showsSymlinkRow: Bool { summary.symlinkCount > 0 }
 }
 
-/// Pure opaque reading card summarizing archive contents and pre-extraction risks (LG-01 / LG-02).
-struct ArchiveSafetySummaryCard: View {
-    @Environment(AppModel.self) private var app
-    let summary: ArchiveSafetySummary
-
-    var body: some View {
-        let _ = app.preferencesVersion
-        let skipJunk = AppPreferences.skipSystemJunk
-        let presentation = SafetySummaryPresentation(summary: summary, skipSystemJunk: skipJunk)
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
-        let rowShape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
-
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: presentation.headerSymbol)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(presentation.headerColor)
-                Text(L("解压前检查"))
-                    .font(Theme.caption.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                Spacer(minLength: 8)
-                Badge(presentation.statusTitle, tone: presentation.statusTone)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                SafetyMetricRow(label: L("条目组成")) {
-                    Text(presentation.contentsText)
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.ink2)
-                        .monospacedDigit()
-                }
-                SafetyMetricRow(label: L("嵌套压缩包")) {
-                    Text(summary.nestedArchiveCount > 0 ? L("%lld 个", summary.nestedArchiveCount) : L("无"))
-                        .font(Theme.caption.weight(summary.nestedArchiveCount > 0 ? .medium : .regular))
-                        .foregroundStyle(summary.nestedArchiveCount > 0 ? Theme.warn : Theme.ink3)
-                        .monospacedDigit()
-                }
-                SafetyMetricRow(label: L("系统垃圾文件")) {
-                    HStack(spacing: 6) {
-                        Text(summary.systemJunkCount > 0 ? L("%lld 个", summary.systemJunkCount) : L("无"))
-                            .font(Theme.caption.weight(summary.systemJunkCount > 0 ? .medium : .regular))
-                            .foregroundStyle(summary.systemJunkCount > 0 ? Theme.ink2 : Theme.ink3)
-                            .monospacedDigit()
-                        Badge(presentation.junkStatusText, tone: summary.systemJunkCount > 0 && skipJunk ? .ok : .plain)
-                    }
-                }
-                if presentation.showsSymlinkRow {
-                    SafetyMetricRow(label: L("符号链接")) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "link")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(Theme.high)
-                            Text(L("%lld 个", summary.symlinkCount))
-                                .font(Theme.caption.weight(.medium))
-                                .foregroundStyle(Theme.high)
-                                .monospacedDigit()
-                        }
-                    }
-                }
-            }
-
-            if presentation.showsUnsafeRow {
-                HStack(spacing: 7) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Theme.risk)
-                    Text(L("不安全路径"))
-                        .font(Theme.caption.weight(.medium))
-                        .foregroundStyle(Theme.risk)
-                    Spacer(minLength: 4)
-                    Text(L("%lld 个（解压时将跳过）", summary.unsafePathCount))
-                        .font(Theme.micro.weight(.medium))
-                        .foregroundStyle(Theme.risk)
-                        .monospacedDigit()
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(Theme.riskSoft, in: rowShape)
-                .overlay(rowShape.strokeBorder(Theme.riskLine, lineWidth: 0.75))
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.dataSubtle, in: shape)
-        .overlay(shape.strokeBorder(summary.unsafePathCount > 0 ? Theme.riskLine : Theme.line, lineWidth: 1))
-        .accessibilityIdentifier("inspector.safetySummary")
-    }
-}
-
-private struct SafetyMetricRow<Value: View>: View {
-    let label: String
-    @ViewBuilder let value: () -> Value
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(label)
-                .font(Theme.caption)
-                .foregroundStyle(Theme.ink3)
-            Spacer(minLength: 4)
-            value()
-        }
-    }
-}
-
-/// Archive & selected item metadata pane.
+/// Archive & selected item metadata pane (deduplicated so selected item fits in a 720pt window).
 struct InfoPane: View {
+    @Environment(AppModel.self) private var app
     let session: DocumentSession
 
     var body: some View {
+        let _ = app.preferencesVersion
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if let summary = session.safetySummary {
-                    ArchiveSafetySummaryCard(summary: summary)
-                        .padding(.horizontal, 14)
-                        .padding(.top, 12)
-                        .padding(.bottom, 4)
-                }
                 if let info = session.info { archive(info) }
                 Rule()
                 selection.padding(16)
@@ -633,11 +549,37 @@ struct InfoPane: View {
     }
 
     private func archive(_ info: ArchiveInfo) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let presentation = session.safetySummary.map {
+            SafetySummaryPresentation(summary: $0, skipSystemJunk: AppPreferences.skipSystemJunk)
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            if let presentation, presentation.hasBottomBadge {
+                let rowShape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
+                let colors = presentation.pillTone.colors
+                HStack(spacing: 8) {
+                    Image(systemName: presentation.headerSymbol)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(colors.ink)
+                    Text(L("解压时将跳过 %lld 个不安全路径和 %lld 个外部链接。",
+                           presentation.summary.unsafePathCount, presentation.summary.externalSymlinkCount))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(colors.ground, in: rowShape)
+                .overlay(rowShape.strokeBorder(colors.border, lineWidth: 0.75))
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .accessibilityIdentifier("inspector.riskNotice")
+            }
+
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "doc.zipper")
                     .font(.system(size: 26))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.textAccent)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(info.fileName)
                         .font(Theme.section)
@@ -671,18 +613,34 @@ struct InfoPane: View {
                 if let ratio = Format.ratio(info.compressedSize, info.totalSize) {
                     Detail(L("压缩比"), value: ratio)
                 }
-                Detail(L("项目"), value: L("%lld 个文件，%lld 个文件夹", info.fileCount, info.directoryCount))
-                if info.unsafeCount > 0 { Detail(L("不安全的路径"), value: String(info.unsafeCount)) }
-                if info.symlinkCount > 0 { Detail(L("符号链接"), value: String(info.symlinkCount)) }
                 if let warning = info.warning {
                     Label(Failure.worded(warning), systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(Theme.warn)
                         .padding(.vertical, 6)
                         .overlay(alignment: .bottom) { Rule() }
                 }
-                Detail(L("位置"), value: info.url.path, wide: true, last: true)
+                let hasQuiet = presentation.map { !$0.quietSummary.isEmpty } ?? false
+                Detail(L("位置"), value: info.url.path, wide: true, last: !hasQuiet)
+                if let presentation, !presentation.quietSummary.isEmpty {
+                    let noteText = presentation.summary.systemJunkCount > 0
+                        ? "\(presentation.quietSummary) · \(presentation.junkStatusText)"
+                        : presentation.quietSummary
+                    HStack(spacing: 6) {
+                        Image(systemName: "shield.checkmark")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Theme.ink3)
+                        Text(noteText)
+                            .font(Theme.micro)
+                            .foregroundStyle(Theme.ink3)
+                            .monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("inspector.quietSummary")
+                }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
     }
 }
@@ -777,7 +735,7 @@ struct QuickLookPreview: NSViewRepresentable {
     }
 }
 
-// MARK: - Gallery View with Native AppKit Drag-Out & .pile Preview
+// MARK: - Finder-Grade Icon Grid View with Native AppKit Drag-Out & .pile Preview
 
 struct GalleryView: View {
     @Bindable var session: DocumentSession
@@ -785,28 +743,38 @@ struct GalleryView: View {
     @State private var focusRequestID: Int?
 
     private var columnsPerRow: Int {
-        max(1, Int(floor((max(152, gridWidth - 28) + 12) / (152 + 12))))
+        max(1, Int(floor((max(128, gridWidth - 32) + 12) / (128 + 12))))
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 152, maximum: 224), spacing: 12)], spacing: 12) {
-                    ForEach(session.rows) { row in
-                        GalleryCell(
-                            session: session,
-                            row: row,
-                            columnsPerRow: columnsPerRow,
-                            focusRequestID: focusRequestID,
-                            onNavigateFocus: { nextID in focusRequestID = nextID }
-                        )
-                        .id(row.id)
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                        .contentShape(.rect)
+                        .onTapGesture { session.selection = [] }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 128, maximum: 164), spacing: 12)], alignment: .leading, spacing: 12) {
+                        ForEach(session.rows) { row in
+                            GalleryCell(
+                                session: session,
+                                row: row,
+                                columnsPerRow: columnsPerRow,
+                                focusRequestID: focusRequestID,
+                                onNavigateFocus: { nextID in focusRequestID = nextID }
+                            )
+                            .id(row.id)
+                        }
                     }
+                    .padding(16)
                 }
-                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .background(Theme.dataSurface)
-            .onAppear { if let id = session.lastVisibleID { proxy.scrollTo(id) } }
+            .onAppear {
+                if let id = session.lastVisibleID ?? session.selection.first {
+                    proxy.scrollTo(id)
+                }
+            }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
             .onChange(of: focusRequestID) { _, nextID in
                 if let nextID {
@@ -845,6 +813,7 @@ enum GalleryThumbnailState {
 }
 
 struct GalleryCell: View {
+    @Environment(\.colorScheme) private var scheme
     let session: DocumentSession
     let row: Row
     let columnsPerRow: Int
@@ -855,80 +824,75 @@ struct GalleryCell: View {
     @State private var hovering = false
 
     private var selected: Bool { session.selection.contains(row.id) }
+    private var isMediaFile: Bool {
+        !row.isDirectory && !row.isSymlink && !row.isUnsafe && Media.isMedia(row.path)
+    }
     private var retryAction: (() -> Void)? {
-        state.isRetryableFailure ? { retryNonce += 1 } : nil
+        isMediaFile && state.isRetryableFailure ? { retryNonce += 1 } : nil
     }
 
     var body: some View {
-        let outerShape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
-        let innerShape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
+        let cellShape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+        let thumbShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
-        VStack(spacing: 7) {
-            Color.clear
-                .frame(height: 128)
-                .frame(maxWidth: .infinity)
-                .overlay {
-                    if row.isDirectory {
-                        VStack(spacing: 4) {
-                            Image(systemName: "folder.fill")
-                                .font(.system(size: 42))
-                                .foregroundStyle(Theme.accent)
-                            Text(row.size)
-                                .font(Theme.micro)
-                                .foregroundStyle(Theme.ink3)
-                                .monospacedDigit()
-                        }
-                    } else {
-                        switch state {
-                        case let .loaded(thumbnail):
+        VStack(spacing: 6) {
+            ZStack(alignment: .bottomTrailing) {
+                Color.clear
+                    .frame(width: 108, height: 84)
+                    .overlay {
+                        if row.isDirectory {
+                            Image(nsImage: Icons.icon("folder", size: 64))
+                                .resizable()
+                                .frame(width: 64, height: 64)
+                        } else if isMediaFile, case let .loaded(thumbnail) = state {
                             Image(nsImage: thumbnail)
                                 .resizable()
-                                .scaledToFill()
-                        case .locked:
-                            Image(systemName: "lock.fill")
-                                .font(.title)
-                                .foregroundStyle(Theme.ink3)
-                        case let .failed(retryable):
-                            if retryable {
-                                VStack(spacing: 6) {
-                                    Image(systemName: "photo.badge.exclamationmark")
-                                        .font(.system(size: 26, weight: .light))
-                                        .foregroundStyle(Theme.ink3)
-                                    Text(L("无法生成缩略图"))
-                                        .font(Theme.micro)
-                                        .foregroundStyle(Theme.ink3)
-                                }
-                                .padding(.bottom, 22)
-                            } else {
-                                VStack(spacing: 6) {
-                                    Image(nsImage: Icons.icon(row.icon, size: 56))
-                                        .resizable()
-                                        .frame(width: 36, height: 36)
-                                    Text(L("文件过大，点击打开查看"))
-                                        .font(Theme.micro)
-                                        .foregroundStyle(Theme.ink3)
-                                        .multilineTextAlignment(.center)
-                                        .padding(.horizontal, 8)
-                                }
-                            }
-                        case .loading:
-                            ProgressView()
-                                .controlSize(.small)
+                                .scaledToFit()
+                                .clipShape(thumbShape)
+                                .overlay(thumbShape.strokeBorder(Theme.line, lineWidth: 0.75))
+                                .shadow(color: Color.black.opacity(scheme == .dark ? 0.30 : 0.12), radius: 3, y: 1)
+                        } else {
+                            let genericLight = scheme == .light && Icons.usesGenericDocumentIcon(row.icon)
+                            Image(nsImage: Icons.icon(row.icon, size: 56))
+                                .resizable()
+                                .frame(width: 56, height: 56)
+                                .shadow(color: genericLight ? Color.black.opacity(0.10) : .clear, radius: 2, y: 1)
                         }
                     }
+
+                if row.isUnsafe {
+                    microBadge(symbol: "exclamationmark.triangle.fill", color: Theme.risk, background: Theme.riskSoft, border: Theme.riskLine)
+                        .offset(x: -6, y: -4)
+                } else if row.isEncrypted {
+                    microBadge(symbol: "lock.fill", color: Theme.warn, background: Theme.warnSoft, border: Theme.warnLine)
+                        .offset(x: -6, y: -4)
+                } else if row.isSymlink {
+                    microBadge(symbol: "arrow.turn.up.right", color: Theme.ink2, background: Theme.dataSubtle, border: Theme.lineStrong)
+                        .offset(x: -6, y: -4)
                 }
-                .background(Theme.dataSubtle, in: innerShape)
-                .clipShape(innerShape)
-            Text(row.name)
-                .font(Theme.caption.weight(selected ? .medium : .regular))
-                .foregroundStyle(selected ? Theme.ink : Theme.ink2)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity)
+
+            VStack(spacing: 2) {
+                Text(row.name)
+                    .font(Theme.caption.weight(selected ? .medium : .regular))
+                    .foregroundStyle(selected ? Theme.ink : Theme.ink2)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .truncationMode(.middle)
+                Text(row.size)
+                    .font(Theme.micro)
+                    .foregroundStyle(Theme.ink3)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
         }
-        .padding(7)
-        .background(selected ? Theme.rowSelected : (hovering ? Theme.rowHover : Theme.dataSurface), in: outerShape)
-        .overlay(outerShape.strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: selected ? 1.5 : 1))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 142, alignment: .top)
+        .background(selected ? Theme.rowSelected : (hovering ? Theme.rowHover : .clear), in: cellShape)
+        .overlay(cellShape.strokeBorder(selected ? Theme.accentLine : .clear, lineWidth: 1))
         .onHover { hovering = $0 }
         .overlay {
             GalleryDragSourceOverlay(
@@ -941,15 +905,8 @@ struct GalleryCell: View {
                 onNavigateFocus: onNavigateFocus
             )
         }
-        .overlay(alignment: .bottom) {
-            if state.isRetryableFailure {
-                Button(L("重试")) { retryNonce += 1 }
-                    .buttonStyle(SecondaryButtonStyle(small: true))
-                    .padding(.bottom, 34)
-            }
-        }
         .task(id: "\(row.id)-\(retryNonce)-\(session.archiveVersion)-\(session.canDragOut)") {
-            guard !row.isDirectory else { return }
+            guard isMediaFile else { return }
             state = .loading
             do {
                 if let image = try await Thumbnail.of(row.id, in: session) {
@@ -964,11 +921,20 @@ struct GalleryCell: View {
             }
         }
     }
+
+    private func microBadge(symbol: String, color: Color, background: Color, border: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(color)
+            .frame(width: 18, height: 18)
+            .background(background, in: .circle)
+            .overlay(Circle().strokeBorder(border, lineWidth: 0.75))
+    }
 }
 
-/// AppKit bridge overlaid on each gallery cell giving Gallery full parity with Table:
+/// AppKit bridge overlaid on each icon cell giving Icon Grid full parity with Table:
 /// single/multi/folder drag-out via `DragExportSession` / `EntryPromise`, `.pile` preview
-/// with cobalt count badge, locked-archive unlock prompt, selection, double-click open,
+/// with luminous amber count badge, locked-archive unlock prompt, selection, double-click open,
 /// keyboard navigation, and editable context menu.
 struct GalleryDragSourceOverlay: NSViewRepresentable {
     let session: DocumentSession
@@ -1353,6 +1319,20 @@ enum Thumbnail {
         do { file = try await session.scratchFile(for: id) }
         catch { throw ThumbnailFailure.classify(error) }
         guard Media.isMedia(file.path) else { throw ThumbnailFailure.unsupported }
+        if Media.isImage(file.path),
+           let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+           let cgImage = CGImageSourceCreateThumbnailAtIndex(
+               source,
+               0,
+               [
+                   kCGImageSourceCreateThumbnailFromImageAlways: true,
+                   kCGImageSourceCreateThumbnailWithTransform: true,
+                   kCGImageSourceThumbnailMaxPixelSize: 512,
+               ] as CFDictionary
+           ) {
+            try Task.checkCancellation()
+            return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        }
         let request = ThumbnailRequest(file: file)
         do {
             let representation = try await withTaskCancellationHandler {

@@ -3,36 +3,80 @@ import ArchiveKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Single-page preferences window aligned to Visual KV v1.0.
+/// Single-page preferences window aligned to Visual KV v1.1 + GEOM-01.
 struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 14) {
                     ExtractionSettings()
-                        .frame(maxWidth: .infinity, alignment: .top)
-                    DefaultAppSettings()
-                        .frame(maxWidth: .infinity, alignment: .top)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .background(ToolbarFrameAnchor(id: "settings.extractionCard"))
+                    VStack(spacing: 12) {
+                        AppearanceSettings()
+                        DefaultAppSettings()
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .background(ToolbarFrameAnchor(id: "settings.rightTopColumn"))
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 PasswordBookSettings()
                 HStack(alignment: .top, spacing: 14) {
                     VStack(spacing: 12) {
                         CreationSettings()
                         CacheSettings()
+                            .frame(maxHeight: .infinity, alignment: .top)
                     }
-                    .frame(maxWidth: .infinity, alignment: .top)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     AboutSettings()
-                        .frame(maxWidth: .infinity, alignment: .top)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .background(ToolbarFrameAnchor(id: "settings.aboutCard"))
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(width: 820, height: 616)
+        .frame(width: 820, height: 780)
         .foregroundStyle(Theme.ink)
         .buttonStyle(SecondaryButtonStyle())
         .canvasWindow()
+    }
+}
+
+private struct AppearanceSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Card(L("外观")) {
+            Setting(L("界面主题")) {
+                Segmented(
+                    selection: Binding(
+                        get: { model.appearanceMode },
+                        set: { model.setAppearance($0) }
+                    ),
+                    choices: AppPreferences.AppearanceMode.allCases,
+                    name: Self.label,
+                    height: Theme.formControlHeight,
+                    anchorID: { "settings.appearance.\($0.rawValue)" }
+                ) { mode in
+                    Text(Self.label(mode))
+                }
+                .background(ToolbarFrameAnchor(id: "settings.appearance"))
+                .accessibilityIdentifier("settings.appearance")
+            }
+            .padding(.bottom, 6)
+        }
+    }
+
+    private static func label(_ mode: AppPreferences.AppearanceMode) -> String {
+        switch mode {
+        case .system: L("跟随系统")
+        case .light: L("浅色")
+        case .dark: L("深色")
+        }
     }
 }
 
@@ -72,7 +116,7 @@ private struct Card<Content: View>: View {
                     .padding(.vertical, 10)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .card(radius: Theme.radiusMD)
     }
 }
@@ -515,13 +559,16 @@ struct PasswordBookCard: View {
                             .onSubmit { viewModel.addEntry() }
                     }
                     .frame(maxWidth: 240)
+                    .background(ToolbarFrameAnchor(id: "settings.pb.addPassword"))
                     FamilyField {
                         TextField(L("备注（可选）"), text: $viewModel.newLabel)
                             .onSubmit { viewModel.addEntry() }
                     }
+                    .background(ToolbarFrameAnchor(id: "settings.pb.addLabel"))
                     Button(L("添加")) { viewModel.addEntry() }
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(!viewModel.canAdd)
+                        .background(ToolbarFrameAnchor(id: "settings.pb.addButton"))
                 }
 
                 if let errorMessage = viewModel.errorMessage {
@@ -667,11 +714,14 @@ struct PasswordBookCard: View {
                         .onSubmit { viewModel.commitEdit() }
                 }
                 .frame(maxWidth: 260)
+                .background(ToolbarFrameAnchor(id: "settings.pb.editField"))
                 Spacer(minLength: 4)
                 Button(L("保存")) { viewModel.commitEdit() }
-                    .buttonStyle(SecondaryButtonStyle(small: true))
+                    .buttonStyle(SecondaryButtonStyle())
+                    .background(ToolbarFrameAnchor(id: "settings.pb.editSave"))
                 Button(L("取消")) { viewModel.cancelEdit() }
-                    .buttonStyle(SecondaryButtonStyle(small: true))
+                    .buttonStyle(SecondaryButtonStyle())
+                    .background(ToolbarFrameAnchor(id: "settings.pb.editCancel"))
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(PasswordBookViewModel.displayLabel(for: entry))
@@ -939,6 +989,7 @@ private struct CacheSettings: View {
 private struct Link: View {
     let title: String
     let to: URL
+    @State private var hovering = false
 
     init(_ title: String, to: URL) {
         self.title = title
@@ -948,7 +999,8 @@ private struct Link: View {
     var body: some View {
         Button(title) { NSWorkspace.shared.open(to) }
             .buttonStyle(.plain)
-            .foregroundStyle(Theme.accent)
+            .foregroundStyle(hovering ? Theme.textAccentHover : Theme.textAccent)
+            .onHover { hovering = $0 }
     }
 }
 

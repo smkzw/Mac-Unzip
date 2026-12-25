@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 extension Notification.Name {
     static let macUnzipFocusSearch = Notification.Name("com.smkzw.MacUnzip.focusSearch")
+    static let macUnzipRelayoutToolbar = Notification.Name("com.smkzw.MacUnzip.relayoutToolbar")
 }
 
 /// Worded text: `L("已解压 %lld 个项目", count)`. The Chinese is the key;
@@ -361,7 +362,7 @@ actor ScratchWork {
     }
 }
 
-/// Shared deep cobalt circular count badge image used by both Table and Gallery drag sessions.
+/// Shared luminous amber pill count badge image used by both Table and Gallery drag sessions.
 @MainActor
 enum DragBadge {
     static func badgeImage(count: Int) -> NSImage {

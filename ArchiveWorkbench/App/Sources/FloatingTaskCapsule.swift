@@ -228,7 +228,7 @@ private struct TaskCapsuleCard: View {
                         HStack(spacing: 6) {
                             Image(systemName: "doc.zipper")
                                 .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(Theme.accent)
+                                .foregroundStyle(Theme.textAccent)
                             Text(archiveName)
                                 .font(Theme.micro.weight(.medium))
                                 .foregroundStyle(Theme.ink2)
@@ -237,7 +237,7 @@ private struct TaskCapsuleCard: View {
                             Spacer(minLength: 4)
                             Text(L("切回标签"))
                                 .font(Theme.micro.weight(.semibold))
-                                .foregroundStyle(Theme.accent)
+                                .foregroundStyle(Theme.textAccent)
                                 .padding(.horizontal, 6)
                                 .frame(height: 16)
                                 .background(Theme.accentSoft, in: .capsule)
@@ -337,7 +337,7 @@ private struct TaskCapsuleCard: View {
                                         .truncationMode(.middle)
                                 }
                                 .font(Theme.micro.weight(.medium))
-                                .foregroundStyle(Theme.accent)
+                                .foregroundStyle(Theme.textAccent)
                             }
                             .buttonStyle(.plain)
                             .help(destination.path)
@@ -461,7 +461,7 @@ struct ToastView: View {
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.textAccent)
                 .padding(.horizontal, 10)
                 .frame(height: 24)
                 .background(Theme.accentSoft, in: .capsule)

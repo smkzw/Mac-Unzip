@@ -379,6 +379,33 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
                 } else if flag == "show-info" {
                     model.current?.inspectorTab = .info
                     model.current?.showsPreview = true
+                } else if flag == "open-risk-popover" {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        model.current?.isRiskPopoverPresented = true
+                    }
+                } else if flag == "focus-extract-menu" {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        NotificationCenter.default.post(name: .macUnzipFocusExtractMenu, object: nil)
+                    }
+                } else if flag.hasPrefix("open-create=") {
+                    let paths = flag.dropFirst(12).split(separator: ",").map { URL(fileURLWithPath: String($0)) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+                    if !paths.isEmpty {
+                        model.createArchive(inputs: paths)
+                    }
+                } else if flag.hasPrefix("open-queue=") {
+                    let paths = flag.dropFirst(11).split(separator: ",").map { URL(fileURLWithPath: String($0)) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+                    if !paths.isEmpty {
+                        model.extractAll(paths)
+                    }
+                } else if flag == "queue-start" {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(250))
+                        if case let .queue(queue) = model.prompt {
+                            queue.start()
+                        }
+                    }
                 } else if flag.hasPrefix("lock-remember=") {
                     continue
                 } else if flag.hasPrefix("seed-book=") {
@@ -392,11 +419,12 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
                     }
                 } else if flag == "open-settings" {
                     Task { @MainActor in
+                        NSApp.activate(ignoringOtherApps: true)
+                        try? await Task.sleep(for: .milliseconds(150))
                         NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-                        try? await Task.sleep(for: .milliseconds(400))
-                        let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+                        try? await Task.sleep(for: .milliseconds(550))
                         for win in NSApp.windows where win !== MainAppWindow.document && win.isVisible {
-                            if isDark { win.appearance = NSAppearance(named: .darkAqua) }
+                            win.appearance = NSApp.appearance
                             win.makeKeyAndOrderFront(nil)
                         }
                     }
@@ -569,6 +597,7 @@ struct RootView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .onChange(of: windowWidth < 960) { _, _ in relayoutToolbar() }
         .onChange(of: windowWidth < 1080) { _, _ in relayoutToolbar() }
+        .onReceive(NotificationCenter.default.publisher(for: .macUnzipRelayoutToolbar)) { _ in relayoutToolbar() }
         .sheet(item: $model.prompt) { _ in PromptView(prompt: $model.prompt) }
         .onAppear {
             MainAppWindow.open = openWindow
@@ -579,7 +608,7 @@ struct RootView: View {
     private func relayoutToolbar() {
         Task { @MainActor in
             await Task.yield()
-            guard let win = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue != "macOS-settings" }) else { return }
+            guard let win = MainAppWindow.document ?? NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue != "macOS-settings" }) else { return }
             win.toolbar?.validateVisibleItems()
             win.contentView?.superview?.needsLayout = true
             win.contentView?.superview?.layoutSubtreeIfNeeded()

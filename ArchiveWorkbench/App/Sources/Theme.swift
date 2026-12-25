@@ -133,20 +133,26 @@ enum Theme {
     }
 }
 
-// MARK: - Form & Dialog Buttons (Unified 30pt / 10pt Continuous)
+// MARK: - Form & Dialog Buttons (Unified 34pt / 8pt Continuous, GEOM-01)
 
-/// Primary filled action button: refined cobalt capsule/squircle with subtle vertical depth.
+/// Primary filled action button: Kangzhe luminous amber gradient with dark ink (#0F1115, AAA).
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
-        let topColor = configuration.isPressed ? Theme.accentActive : (hovering ? Theme.accentHover : Theme.accent)
+        let shape = RoundedRectangle(cornerRadius: Theme.formControlRadius, style: .continuous)
+        let topColor: Color = configuration.isPressed
+            ? Theme.accentActive
+            : (hovering
+                ? (scheme == .dark ? Theme.accentHover : Theme.accentGradientStart.mix(with: Theme.accentHover, by: 0.25))
+                : Theme.accentGradientStart)
         let bottomColor: Color = configuration.isPressed
             ? Theme.accentActive
-            : (scheme == .dark ? Theme.accent.mix(with: Theme.accentActive, by: 0.34) : Theme.accent.mix(with: Theme.accentHover, by: 0.25))
+            : (hovering
+                ? (scheme == .dark ? Theme.accent.mix(with: Theme.accentHover, by: 0.35) : Theme.accentHover)
+                : Theme.accentGradientEnd)
 
         let fg: Color = isEnabled ? Theme.inkOnAccent : (scheme == .dark ? Theme.ink2 : Theme.ink3)
         let disabledFill = Theme.well.mix(with: Theme.accentSoft, by: scheme == .dark ? 0.35 : 0.45)
@@ -158,7 +164,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 14)
-            .frame(minHeight: Theme.buttonHeight)
+            .frame(height: Theme.formControlHeight)
             .background {
                 if isEnabled {
                     shape
@@ -166,7 +172,7 @@ struct PrimaryButtonStyle: ButtonStyle {
                         .overlay {
                             shape.strokeBorder(
                                 LinearGradient(
-                                    colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.42 : 0.34), .clear],
+                                    colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.42 : 0.48), .clear],
                                     startPoint: .top,
                                     endPoint: .center
                                 ),
@@ -200,14 +206,14 @@ struct DangerPrimaryButtonStyle: ButtonStyle {
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.formControlRadius, style: .continuous)
         configuration.label
             .font(Theme.body.weight(.semibold))
-            .foregroundStyle(Theme.inkOnAccent)
+            .foregroundStyle(Theme.inkOnRisk)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 14)
-            .frame(minHeight: Theme.buttonHeight)
+            .frame(height: Theme.formControlHeight)
             .background {
                 shape
                     .fill(Theme.risk)
@@ -232,7 +238,7 @@ struct DangerPrimaryButtonStyle: ButtonStyle {
     }
 }
 
-/// Secondary outlined button with monotonic Dark elevation and unified 30pt / 10pt continuous geometry.
+/// Secondary outlined button with monotonic Dark elevation and unified 34pt / 8pt continuous geometry.
 struct SecondaryButtonStyle: ButtonStyle {
     var small = false
     var on = false
@@ -242,13 +248,13 @@ struct SecondaryButtonStyle: ButtonStyle {
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let radius = small ? Theme.radiusSM : Theme.radiusMD
+        let radius = small ? Theme.radiusSM : Theme.formControlRadius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let restFill = scheme == .dark ? Theme.dataSubtle : Theme.dataSurface
         let hoverFill = scheme == .dark ? Theme.elevated : Theme.dataSubtle
         let fill: Color = on ? Theme.accentSoft : (danger && hovering ? Theme.riskSoft : (hovering ? hoverFill : restFill))
         let border: Color = on ? Theme.accentLine : (danger ? Theme.riskLine : (hovering ? Theme.lineStrong : Theme.line))
-        let fg: Color = danger ? Theme.risk : (on ? Theme.accent : Theme.ink)
+        let fg: Color = danger ? Theme.risk : (on ? Theme.textAccent : Theme.ink)
 
         configuration.label
             .font(small ? Theme.caption.weight(.medium) : Theme.body.weight(.medium))
@@ -256,7 +262,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, small ? 10 : 13)
-            .frame(minHeight: small ? 24 : Theme.buttonHeight)
+            .frame(height: small ? 24 : Theme.formControlHeight)
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(border, lineWidth: 1))
             .opacity(isEnabled ? 1 : 0.48)
@@ -267,7 +273,7 @@ struct SecondaryButtonStyle: ButtonStyle {
     }
 }
 
-// MARK: - Unified 32pt Native Toolbar Liquid Glass Controls (All Capsule)
+// MARK: - Unified 30pt Native Toolbar Liquid Glass Controls (All Capsule)
 
 /// True Liquid Glass capsule shell for grouped Unified Toolbar controls.
 struct ToolbarGlassCapsule: ViewModifier {
@@ -298,7 +304,7 @@ extension View {
     }
 }
 
-/// Compact capsule icon button placed inside a `32pt` toolbar glass group.
+/// Compact capsule icon button placed inside a `30pt` toolbar glass group.
 struct ToolbarIconButtonStyle: ButtonStyle {
     var on = false
     @Environment(\.isEnabled) private var isEnabled
@@ -307,8 +313,9 @@ struct ToolbarIconButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(on ? Theme.accent : (hovering ? Theme.ink : Theme.ink2))
-            .frame(minWidth: 28, minHeight: 26)
+            .foregroundStyle(on ? Theme.textAccent : (hovering ? Theme.ink : Theme.ink2))
+            .frame(minWidth: 28, minHeight: 24)
+            .frame(height: 24)
             .background(
                 on ? Theme.accentSoft : (hovering ? Theme.rowHover : .clear),
                 in: .capsule
@@ -324,7 +331,39 @@ struct ToolbarIconButtonStyle: ButtonStyle {
     }
 }
 
-/// Standalone `32pt` glass capsule button for toolbar text actions.
+/// Standalone `30×30pt` circular Liquid Glass icon button for Unified Toolbar.
+struct ToolbarCircleIconButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(hovering ? Theme.ink : Theme.ink2)
+            .frame(width: Theme.toolbarControlHeight, height: Theme.toolbarControlHeight)
+            .background {
+                Capsule()
+                    .fill(
+                        hovering
+                            ? (scheme == .dark ? Theme.elevated.opacity(0.55) : Theme.dataSurface.opacity(0.82))
+                            : (scheme == .dark ? Theme.elevated.opacity(0.32) : Theme.dataSurface.opacity(0.55))
+                    )
+                    .glassEffect(.regular, in: .capsule)
+            }
+            .overlay {
+                Capsule()
+                    .strokeBorder(scheme == .dark ? Theme.rimBorder : Theme.line.opacity(0.92), lineWidth: 0.5)
+            }
+            .contentShape(.circle)
+            .opacity(isEnabled ? 1 : 0.45)
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .onHover { hovering = $0 && isEnabled }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+}
+
+/// Standalone `30pt` glass capsule button for toolbar text actions.
 struct ToolbarCapsuleButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
@@ -359,17 +398,21 @@ struct ToolbarCapsuleButtonStyle: ButtonStyle {
     }
 }
 
-/// `32pt` Liquid Glass capsule segmented control for Unified Toolbar.
+/// `30pt` Liquid Glass capsule segmented control for Unified Toolbar.
+/// Full-capsule hit-testing: frame, padding, background, and contentShape live inside the Button label.
 struct ToolbarSegmented<Choice: Hashable, Label: View>: View {
     @Binding var selection: Choice
     let choices: [Choice]
     let name: (Choice) -> String
+    var anchorID: ((Choice) -> String)? = nil
     @ViewBuilder let label: (Choice) -> Label
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(choices, id: \.self) { choice in
-                Segment(chosen: choice == selection, name: name(choice)) { selection = choice } label: {
+                Segment(chosen: choice == selection, name: name(choice), anchorID: anchorID?(choice)) {
+                    selection = choice
+                } label: {
                     label(choice)
                 }
             }
@@ -381,44 +424,57 @@ struct ToolbarSegmented<Choice: Hashable, Label: View>: View {
     private struct Segment<SegmentLabel: View>: View {
         let chosen: Bool
         let name: String
+        let anchorID: String?
         let choose: () -> Void
         @ViewBuilder let label: () -> SegmentLabel
         @Environment(\.colorScheme) private var scheme
         @State private var hovering = false
 
         var body: some View {
-            Button(action: choose) { label() }
-                .buttonStyle(.plain)
-                .foregroundStyle(chosen ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
-                .frame(minWidth: 28)
-                .frame(height: 26)
-                .background(chosen ? Theme.elevated : (hovering ? Theme.rowHover : .clear), in: .capsule)
-                .shadow(
-                    color: chosen ? (scheme == .dark ? Color.black.opacity(0.38) : Theme.ink.opacity(0.08)) : .clear,
-                    radius: scheme == .dark ? 3 : 1.5,
-                    y: 1
-                )
-                .contentShape(.capsule)
-                .onHover { hovering = $0 }
-                .help(name)
-                .accessibilityLabel(name)
-                .accessibilityAddTraits(chosen ? .isSelected : [])
+            Button(action: choose) {
+                label()
+                    .foregroundStyle(chosen ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
+                    .frame(minWidth: 28)
+                    .frame(height: 24)
+                    .background(chosen ? Theme.elevated : (hovering ? Theme.rowHover : .clear), in: .capsule)
+                    .shadow(
+                        color: chosen ? (scheme == .dark ? Color.black.opacity(0.38) : Theme.ink.opacity(0.08)) : .clear,
+                        radius: scheme == .dark ? 3 : 1.5,
+                        y: 1
+                    )
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .contentShape(.capsule)
+            .background {
+                if let anchorID {
+                    ToolbarFrameAnchor(id: anchorID)
+                }
+            }
+            .onHover { hovering = $0 }
+            .help(name)
+            .accessibilityLabel(name)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
         }
     }
 }
 
-/// Compact pill-shaped segmented control used inside Inspector header.
+/// Compact pill-shaped segmented control used inside Inspector, Settings, and Queue.
+/// Full-capsule hit-testing: frame, padding, background, and contentShape live inside the Button label.
 struct Segmented<Choice: Hashable, Label: View>: View {
     @Binding var selection: Choice
     let choices: [Choice]
     let name: (Choice) -> String
     var height: CGFloat = 26
+    var anchorID: ((Choice) -> String)? = nil
     @ViewBuilder let label: (Choice) -> Label
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(choices, id: \.self) { choice in
-                Segment(chosen: choice == selection, height: height, name: name(choice)) { selection = choice } label: {
+                Segment(chosen: choice == selection, height: height, name: name(choice), anchorID: anchorID?(choice)) {
+                    selection = choice
+                } label: {
                     label(choice)
                 }
             }
@@ -434,28 +490,37 @@ struct Segmented<Choice: Hashable, Label: View>: View {
         let chosen: Bool
         let height: CGFloat
         let name: String
+        let anchorID: String?
         let choose: () -> Void
         @ViewBuilder let label: () -> SegmentLabel
         @Environment(\.colorScheme) private var scheme
         @State private var hovering = false
 
         var body: some View {
-            Button(action: choose) { label() }
-                .buttonStyle(.plain)
-                .foregroundStyle(chosen ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
-                .padding(.horizontal, 12)
-                .frame(height: max(18, height - 4))
-                .background(chosen ? Theme.elevated : .clear, in: .capsule)
-                .shadow(
-                    color: chosen ? (scheme == .dark ? Color.black.opacity(0.32) : Theme.ink.opacity(0.08)) : .clear,
-                    radius: scheme == .dark ? 2 : 1,
-                    y: 0.5
-                )
-                .contentShape(.capsule)
-                .onHover { hovering = $0 }
-                .help(name)
-                .accessibilityLabel(name)
-                .accessibilityAddTraits(chosen ? .isSelected : [])
+            Button(action: choose) {
+                label()
+                    .foregroundStyle(chosen ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
+                    .padding(.horizontal, 12)
+                    .frame(height: max(18, height - 4))
+                    .background(chosen ? Theme.elevated : (hovering ? Theme.rowHover : .clear), in: .capsule)
+                    .shadow(
+                        color: chosen ? (scheme == .dark ? Color.black.opacity(0.32) : Theme.ink.opacity(0.08)) : .clear,
+                        radius: scheme == .dark ? 2 : 1,
+                        y: 0.5
+                    )
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .contentShape(.capsule)
+            .background {
+                if let anchorID {
+                    ToolbarFrameAnchor(id: anchorID)
+                }
+            }
+            .onHover { hovering = $0 }
+            .help(name)
+            .accessibilityLabel(name)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
         }
     }
 }
@@ -468,7 +533,7 @@ struct Badge: View {
         var colors: (ink: Color, ground: Color, border: Color) {
             switch self {
             case .plain: (Theme.ink2, Theme.dataSubtle, Theme.line)
-            case .accent: (Theme.accent, Theme.accentSoft, Theme.accentLine)
+            case .accent: (Theme.textAccent, Theme.accentSoft, Theme.accentLine)
             case .ok: (Theme.ok, Theme.okSoft, Theme.okLine)
             case .high: (Theme.high, Theme.highSoft, Theme.highLine)
             case .warn: (Theme.warn, Theme.warnSoft, Theme.warnLine)
@@ -523,7 +588,7 @@ struct ChipButtonStyle: ButtonStyle {
     }
 }
 
-/// Text input wrapper with KV v1.1 focus ring and unified 30pt / 10pt continuous radius.
+/// Text input wrapper with KV v1.1 focus ring and unified 34pt / 8pt continuous radius.
 struct FamilyField<Content: View>: View {
     var autofocus = false
     @ViewBuilder let content: () -> Content
@@ -539,7 +604,7 @@ struct FamilyField<Content: View>: View {
     }
 }
 
-/// Styled chrome around a SwiftUI or AppKit text input control (matches 30pt / 10pt buttons & dropdowns).
+/// Styled chrome around a SwiftUI or AppKit text input control (matches 34pt / 8pt buttons & dropdowns).
 struct FieldChrome<Content: View>: View {
     let focused: Bool
     @ViewBuilder let content: () -> Content
@@ -548,13 +613,13 @@ struct FieldChrome<Content: View>: View {
 
     var body: some View {
         let fill = scheme == .dark ? Theme.dataSubtle : Theme.dataSurface
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
-        let ringShape = RoundedRectangle(cornerRadius: Theme.radiusMD + 2.5, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.formControlRadius, style: .continuous)
+        let ringShape = RoundedRectangle(cornerRadius: Theme.formControlRadius + 2.5, style: .continuous)
         content()
             .textFieldStyle(.plain)
             .font(Theme.body)
             .padding(.horizontal, 10)
-            .frame(height: Theme.buttonHeight)
+            .frame(height: Theme.formControlHeight)
             .background(fill, in: shape)
             .overlay(
                 shape.strokeBorder(focused ? Theme.accent : (hovering ? Theme.lineStrong : Theme.line), lineWidth: 1)
@@ -566,7 +631,7 @@ struct FieldChrome<Content: View>: View {
     }
 }
 
-/// Square checkbox with deep cobalt fill and appearance-aware checkmark ink.
+/// Square checkbox with luminous amber fill and dark ink checkmark.
 struct CheckboxStyle: ToggleStyle {
     var showsLabel = true
     @Environment(\.isEnabled) private var isEnabled
@@ -594,7 +659,7 @@ struct CheckboxStyle: ToggleStyle {
     }
 }
 
-/// Custom dropdown menu aligned to the unified 30pt / 10pt continuous geometry.
+/// Custom dropdown menu aligned to the unified 34pt / 8pt continuous geometry.
 struct DropDown<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [Value]
@@ -605,7 +670,7 @@ struct DropDown<Value: Hashable>: View {
     @State private var hovering = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.formControlRadius, style: .continuous)
         let fill = scheme == .dark
             ? (hovering ? Theme.elevated : Theme.dataSubtle)
             : (hovering ? Theme.dataSubtle : Theme.dataSurface)
@@ -633,9 +698,10 @@ struct DropDown<Value: Hashable>: View {
             .font(Theme.body)
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 11)
-            .frame(height: Theme.buttonHeight)
+            .frame(height: Theme.formControlHeight)
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(hovering ? Theme.lineStrong : Theme.line, lineWidth: 1))
+            .contentShape(shape)
         }
         .id(currentTitle)
         .background {
@@ -700,7 +766,7 @@ struct Flow: Layout {
     }
 }
 
-/// Thin progress bar using `well` track and deep cobalt fill.
+/// Thin progress bar using `well` track and luminous amber fill.
 struct Meter: View {
     let value: Double
     var height: CGFloat = 3

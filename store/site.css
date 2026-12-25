@@ -1,4 +1,4 @@
-/* MacUnzip Website — Visual KV v1.0 (Kangzhe Design 8.0 Liquid Glass) */
+/* MacUnzip Website — Visual KV v1.1 (Kangzhe Design 8.0 Liquid Glass + Luminous Amber CTA) */
 
 :root {
   color-scheme: light;
@@ -30,12 +30,16 @@
   --ink-muted: #64676B;
   --ink-tertiary: #808080;
 
-  --interactive-primary: #1D4E89;
-  --interactive-hover: #163D6B;
-  --interactive-active: #102E52;
-  --interactive-on-primary: #FFFFFF;
-  --interactive-tint: rgba(29, 78, 137, 0.10);
-  --interactive-focus-ring: rgba(29, 78, 137, 0.35);
+  --interactive-primary: #F79009;
+  --interactive-gradient-start: #FFB01F;
+  --interactive-gradient-end: #F79009;
+  --interactive-hover: #E68000;
+  --interactive-active: #D97300;
+  --interactive-on-primary: #0F1115;
+  --interactive-text-accent: #B45309;
+  --interactive-text-accent-hover: #92400E;
+  --interactive-tint: rgba(247, 144, 9, 0.12);
+  --interactive-focus-ring: rgba(180, 83, 9, 0.36);
 
   --shadow-rest: 0 1px 2px rgba(72, 52, 24, 0.06), 0 6px 14px rgba(72, 52, 24, 0.05), 0 16px 36px rgba(72, 52, 24, 0.06);
   --shadow-raised: 0 2px 4px rgba(72, 52, 24, 0.08), 0 12px 24px rgba(72, 52, 24, 0.08), 0 28px 56px rgba(72, 52, 24, 0.10);
@@ -82,12 +86,16 @@
     --ink-muted: #8E96A4;
     --ink-tertiary: #68707E;
 
-    --interactive-primary: #60A5FA;
-    --interactive-hover: #93C5FD;
-    --interactive-active: #3B82F6;
+    --interactive-primary: #F59E0B;
+    --interactive-gradient-start: #FBBF24;
+    --interactive-gradient-end: #F59E0B;
+    --interactive-hover: #FBBF24;
+    --interactive-active: #D97706;
     --interactive-on-primary: #0F1115;
-    --interactive-tint: rgba(96, 165, 250, 0.16);
-    --interactive-focus-ring: rgba(96, 165, 250, 0.45);
+    --interactive-text-accent: #FBBF24;
+    --interactive-text-accent-hover: #FDE68A;
+    --interactive-tint: rgba(245, 158, 11, 0.16);
+    --interactive-focus-ring: rgba(251, 191, 36, 0.45);
 
     --shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.32), 0 8px 20px rgba(0, 0, 0, 0.28);
     --shadow-raised: 0 2px 6px rgba(0, 0, 0, 0.40), 0 14px 32px rgba(0, 0, 0, 0.38);
@@ -124,12 +132,16 @@
   --ink-muted: #8E96A4;
   --ink-tertiary: #68707E;
 
-  --interactive-primary: #60A5FA;
-  --interactive-hover: #93C5FD;
-  --interactive-active: #3B82F6;
+  --interactive-primary: #F59E0B;
+  --interactive-gradient-start: #FBBF24;
+  --interactive-gradient-end: #F59E0B;
+  --interactive-hover: #FBBF24;
+  --interactive-active: #D97706;
   --interactive-on-primary: #0F1115;
-  --interactive-tint: rgba(96, 165, 250, 0.16);
-  --interactive-focus-ring: rgba(96, 165, 250, 0.45);
+  --interactive-text-accent: #FBBF24;
+  --interactive-text-accent-hover: #FDE68A;
+  --interactive-tint: rgba(245, 158, 11, 0.16);
+  --interactive-focus-ring: rgba(251, 191, 36, 0.45);
 
   --shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.32), 0 8px 20px rgba(0, 0, 0, 0.28);
   --shadow-raised: 0 2px 6px rgba(0, 0, 0, 0.40), 0 14px 32px rgba(0, 0, 0, 0.38);
@@ -146,8 +158,8 @@ body {
   font-variant-numeric: tabular-nums;
   background-color: var(--bg-canvas);
   background-image:
-    radial-gradient(640px 340px at 14% 0%, rgba(29, 78, 137, 0.06), transparent 72%),
-    radial-gradient(520px 300px at 88% 8%, rgba(255, 176, 31, 0.045), transparent 70%);
+    radial-gradient(640px 340px at 14% 0%, rgba(247, 144, 9, 0.06), transparent 72%),
+    radial-gradient(520px 300px at 88% 8%, rgba(255, 176, 31, 0.05), transparent 70%);
   color: var(--ink-primary);
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
@@ -155,21 +167,25 @@ body {
 
 :root[data-theme="dark"] body {
   background-image:
-    radial-gradient(640px 340px at 14% 0%, rgba(96, 165, 250, 0.09), transparent 72%),
-    radial-gradient(520px 300px at 88% 8%, rgba(240, 131, 0, 0.04), transparent 70%);
+    radial-gradient(640px 340px at 14% 0%, rgba(245, 158, 11, 0.09), transparent 72%),
+    radial-gradient(520px 300px at 88% 8%, rgba(251, 191, 36, 0.04), transparent 70%);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) body {
     background-image:
-      radial-gradient(640px 340px at 14% 0%, rgba(96, 165, 250, 0.09), transparent 72%),
-      radial-gradient(520px 300px at 88% 8%, rgba(240, 131, 0, 0.04), transparent 70%);
+      radial-gradient(640px 340px at 14% 0%, rgba(245, 158, 11, 0.09), transparent 72%),
+      radial-gradient(520px 300px at 88% 8%, rgba(251, 191, 36, 0.04), transparent 70%);
   }
 }
 
 a {
-  color: var(--interactive-primary);
+  color: var(--interactive-text-accent);
   text-underline-offset: 0.22em;
+}
+
+a:hover {
+  color: var(--interactive-text-accent-hover);
 }
 
 a:focus-visible,
@@ -336,18 +352,20 @@ html[lang="zh-Hans"] .hero h1 {
 }
 
 .primary {
-  background: var(--interactive-primary);
+  background: linear-gradient(180deg, var(--interactive-gradient-start) 0%, var(--interactive-gradient-end) 100%);
   color: var(--interactive-on-primary);
-  box-shadow: 0 1px 2px rgba(29, 78, 137, 0.20), 0 6px 16px rgba(29, 78, 137, 0.18);
+  box-shadow: 0 1px 2px rgba(180, 83, 9, 0.22), 0 6px 16px rgba(247, 144, 9, 0.20);
 }
 
 .primary:hover {
   background: var(--interactive-hover);
-  box-shadow: 0 2px 4px rgba(29, 78, 137, 0.24), 0 10px 22px rgba(29, 78, 137, 0.22);
+  color: var(--interactive-on-primary);
+  box-shadow: 0 2px 4px rgba(180, 83, 9, 0.26), 0 10px 22px rgba(247, 144, 9, 0.24);
 }
 
 .primary:active {
   background: var(--interactive-active);
+  color: var(--interactive-on-primary);
   transform: translateY(0.5px);
 }
 

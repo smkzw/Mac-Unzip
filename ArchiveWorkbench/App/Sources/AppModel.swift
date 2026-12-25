@@ -254,24 +254,29 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
         defaultFolderName: String? = nil
     ) {
         createFolderCheckbox = NSButton(checkboxWithTitle: L("自动创建文件夹"), target: nil, action: nil)
+        createFolderCheckbox.controlSize = .regular
         let shouldCreate = defaultCreateFolder ?? (selectionEmpty && AppPreferences.createContainingFolder)
         createFolderCheckbox.state = shouldCreate ? .on : .off
 
         folderNameField = NSTextField(string: defaultFolderName ?? Naming.stem(of: archiveName))
+        folderNameField.controlSize = .regular
         folderNameField.font = .systemFont(ofSize: 12.5)
         folderNameField.isEnabled = shouldCreate
         folderNameField.placeholderString = L("文件夹名称")
         folderNameField.translatesAutoresizingMaskIntoConstraints = false
         folderNameField.widthAnchor.constraint(greaterThanOrEqualToConstant: 210).isActive = true
 
-        skipSystemJunkCheckbox = NSButton(checkboxWithTitle: L("干净解压（自动跳过系统垃圾文件）"), target: nil, action: nil)
+        skipSystemJunkCheckbox = NSButton(checkboxWithTitle: L("忽略系统隐藏文件（.DS_Store、__MACOSX 等）"), target: nil, action: nil)
+        skipSystemJunkCheckbox.controlSize = .regular
         skipSystemJunkCheckbox.state = AppPreferences.skipSystemJunk ? .on : .off
         skipSystemJunkCheckbox.setAccessibilityIdentifier("openPanel.skipSystemJunk")
 
         revealCheckbox = NSButton(checkboxWithTitle: L("完成后在 Finder 中显示"), target: nil, action: nil)
+        revealCheckbox.controlSize = .regular
         revealCheckbox.state = AppPreferences.revealAfterExtraction ? .on : .off
 
         conflictPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        conflictPopup.controlSize = .regular
         conflictPopup.font = .systemFont(ofSize: 12.5)
         let labels = [L("每次询问"), L("保留两者"), L("覆盖已有"), L("跳过已有")]
         conflictPopup.addItems(withTitles: labels)
@@ -804,6 +809,7 @@ final class AppModel {
         panel.directoryURL = config.directoryURL
 
         let accessory = OpenPanelAccessoryController(session: session, selection: selection)
+        accessory.view.appearance = NSApp.appearance
         panel.accessoryView = accessory.view
         panel.isAccessoryViewDisclosed = config.isAccessoryViewDisclosed
         panel.delegate = accessory

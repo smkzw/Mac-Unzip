@@ -147,22 +147,26 @@ struct ConflictSheetView: View {
                     decide(.cancel)
                 }
                 .keyboardShortcut(.cancelAction)
+                .background(ToolbarFrameAnchor(id: "conflict.cancel"))
 
                 Gap()
 
                 Button(L("跳过")) {
                     decide(ConflictDecision(.skip, applyToRemaining: applyToRemaining))
                 }
+                .background(ToolbarFrameAnchor(id: "conflict.skip"))
                 if !isTypeMismatch {
                     Button(L("覆盖")) {
                         decide(ConflictDecision(.overwrite, applyToRemaining: applyToRemaining))
                     }
+                    .background(ToolbarFrameAnchor(id: "conflict.overwrite"))
                 }
                 Button(L("保留两者")) {
                     decide(ConflictDecision(.keepBoth, applyToRemaining: applyToRemaining))
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
+                .background(ToolbarFrameAnchor(id: "conflict.keepBoth"))
             }
             .dialogFoot()
         }
