@@ -73,7 +73,7 @@ v2.0 重写了引擎。ZIP 只读中央目录就能列出，解压时并行进�
 
 需要搭载 **Apple 芯片（arm64）**、运行 **macOS 26 或以上版本**的 Mac。
 
-1. 前往 [GitHub Releases](https://github.com/smkzw/Mac-Unzip/releases)，下载 `MacUnzip-2.1.0.dmg`。旁边的 `.sha256` 文件是它的校验值。
+1. 从 GitHub Releases 下载 [MacUnzip-3.0.0.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.0.0/MacUnzip-3.0.0.dmg) 和 [SHA-256 校验文件](https://github.com/smkzw/Mac-Unzip/releases/download/v3.0.0/MacUnzip-3.0.0.dmg.sha256)。
 2. 打开 DMG：窗口里就是分四步的安装与配置指引，和同一作者的其他 App 是同一套安装窗口；旁边的《安装与配置指引》有中英文的详细步骤。将 **Mac 解霸**拖入 **应用程序**。
 3. 此版本采用 ad-hoc 签名，未经过 Apple 公证。macOS 拦截时点「完成」（不要点蓝色的「移到废纸篓」，也别直接按回车），确认下载来源是本仓库，再双击安装窗口里的「放行入口」，在「系统设置 → 隐私与安全」选择「仍要打开」。只需一次。
 
