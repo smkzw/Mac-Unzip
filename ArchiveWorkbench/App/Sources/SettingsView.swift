@@ -7,12 +7,12 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 HStack(alignment: .top, spacing: 14) {
                     ExtractionSettings()
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .background(ToolbarFrameAnchor(id: "settings.extractionCard"))
-                    VStack(spacing: 12) {
+                    VStack(spacing: 10) {
                         AppearanceSettings()
                         DefaultAppSettings()
                             .frame(maxHeight: .infinity, alignment: .top)
@@ -21,9 +21,10 @@ struct SettingsView: View {
                     .background(ToolbarFrameAnchor(id: "settings.rightTopColumn"))
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                FinderExtensionSettings()
                 PasswordBookSettings()
                 HStack(alignment: .top, spacing: 14) {
-                    VStack(spacing: 12) {
+                    VStack(spacing: 10) {
                         CreationSettings()
                         CacheSettings()
                             .frame(maxHeight: .infinity, alignment: .top)
@@ -36,13 +37,76 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .padding(14)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(width: 820, height: 780)
+        .frame(width: 820, height: 860)
         .foregroundStyle(Theme.ink)
         .buttonStyle(SecondaryButtonStyle())
         .canvasWindow()
+    }
+}
+
+private struct FinderExtensionSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let status = model.finderExtensionStatus
+        Card(
+            L("Finder 右键扩展"),
+            trailing: AnyView(
+                Badge(
+                    status.isExtensionEnabled ? L("已启用") : L("未启用"),
+                    tone: status.isExtensionEnabled ? .ok : .warn
+                )
+            )
+        ) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(L("最近一次收到操作"))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink3)
+                        Text(lastRequestText(status.lastFinderRequestAt))
+                            .font(Theme.caption.weight(.medium))
+                            .foregroundStyle(Theme.ink2)
+                            .monospacedDigit()
+                    }
+                    if !status.isInstalledInApplications {
+                        Text(L("当前未安装到“应用程序”文件夹，建议移至 /Applications 后再启用 Finder 扩展。"))
+                            .font(Theme.micro)
+                            .foregroundStyle(Theme.ink3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 8) {
+                    Button(L("刷新")) {
+                        model.refreshFinderExtensionStatus()
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .background(ToolbarFrameAnchor(id: "settings.finder.refresh"))
+                    .accessibilityIdentifier("settings.finder.refresh")
+                    Button(L("在系统设置中打开…")) {
+                        model.openFinderExtensionSettings()
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .background(ToolbarFrameAnchor(id: "settings.finder.openSystemSettings"))
+                    .accessibilityIdentifier("settings.finder.openSystemSettings")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 4)
+            .padding(.bottom, 10)
+        }
+        .background(ToolbarFrameAnchor(id: "settings.finderExtensionCard"))
+        .accessibilityIdentifier("settings.finderExtensionCard")
+        .onAppear { model.refreshFinderExtensionStatus() }
+    }
+
+    private func lastRequestText(_ date: Date?) -> String {
+        guard let date else { return L("尚未收到操作") }
+        return Format.date(Int64(date.timeIntervalSince1970))
     }
 }
 
@@ -103,8 +167,8 @@ private struct Card<Content: View>: View {
                 trailing
             }
             .padding(.horizontal, 14)
-            .padding(.top, 13)
-            .padding(.bottom, 4)
+            .padding(.top, 10)
+            .padding(.bottom, 3)
             content()
             if let note {
                 Rule()
@@ -113,7 +177,7 @@ private struct Card<Content: View>: View {
                     .foregroundStyle(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 8)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -138,7 +202,7 @@ private struct Setting<Control: View>: View {
             control()
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 7)
+        .padding(.vertical, 5.5)
     }
 }
 
@@ -555,13 +619,15 @@ struct PasswordBookCard: View {
 
                 HStack(spacing: 8) {
                     FamilyField {
-                        SecureField(L("新密码"), text: $viewModel.newPassword)
+                        SecureField("", text: $viewModel.newPassword, prompt: Text(L("新密码")).foregroundStyle(Theme.ink3))
+                            .accessibilityLabel(L("新密码"))
                             .onSubmit { viewModel.addEntry() }
                     }
                     .frame(maxWidth: 240)
                     .background(ToolbarFrameAnchor(id: "settings.pb.addPassword"))
                     FamilyField {
-                        TextField(L("备注（可选）"), text: $viewModel.newLabel)
+                        TextField("", text: $viewModel.newLabel, prompt: Text(L("备注（可选）")).foregroundStyle(Theme.ink3))
+                            .accessibilityLabel(L("备注（可选）"))
                             .onSubmit { viewModel.addEntry() }
                     }
                     .background(ToolbarFrameAnchor(id: "settings.pb.addLabel"))
@@ -690,9 +756,9 @@ struct PasswordBookCard: View {
             }
         }
         return Group {
-            if entries.count > 4 {
+            if entries.count > 3 {
                 ScrollView { listContent }
-                    .frame(maxHeight: 196)
+                    .frame(maxHeight: 152)
             } else {
                 listContent
             }
@@ -707,10 +773,11 @@ struct PasswordBookCard: View {
         let isRevealed = viewModel.revealedID == entry.id
         let isEditing = viewModel.editingID == entry.id
 
-        HStack(spacing: 10) {
-            if isEditing {
+        if isEditing {
+            HStack(spacing: 10) {
                 FamilyField(autofocus: true) {
-                    TextField(L("备注（可选）"), text: $viewModel.editingLabel)
+                    TextField("", text: $viewModel.editingLabel, prompt: Text(L("备注（可选）")).foregroundStyle(Theme.ink3))
+                        .accessibilityLabel(L("备注（可选）"))
                         .onSubmit { viewModel.commitEdit() }
                 }
                 .frame(maxWidth: 260)
@@ -722,7 +789,11 @@ struct PasswordBookCard: View {
                 Button(L("取消")) { viewModel.cancelEdit() }
                     .buttonStyle(SecondaryButtonStyle())
                     .background(ToolbarFrameAnchor(id: "settings.pb.editCancel"))
-            } else {
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        } else {
+            HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(PasswordBookViewModel.displayLabel(for: entry))
                         .font(Theme.body.weight(.medium))
@@ -781,9 +852,22 @@ struct PasswordBookCard: View {
                     .accessibilityLabel(L("删除"))
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .contentShape(.rect)
+            .contextMenu {
+                Button(isRevealed ? L("隐藏密码") : L("显示密码")) {
+                    viewModel.toggleReveal(for: entry.id)
+                }
+                Button(L("编辑备注")) {
+                    viewModel.beginEdit(entry)
+                }
+                Divider()
+                Button(L("删除"), role: .destructive) {
+                    viewModel.requestDelete(entry)
+                }
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
     }
 
     private func lastUsedText(for entry: PasswordBookEntry) -> String {
@@ -1018,11 +1102,13 @@ private struct AboutSettings: View {
             HStack {
                 Button(L("恢复全部默认设置…"), role: .destructive) { confirmingReset = true }
                     .buttonStyle(SecondaryButtonStyle(danger: true))
+                    .background(ToolbarFrameAnchor(id: "settings.resetDefaultsButton"))
+                    .accessibilityIdentifier("settings.resetDefaultsButton")
                 Spacer()
             }
             .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
         }
         .sheet(isPresented: $confirmingReset) {
             ResetDefaultsConfirmView {

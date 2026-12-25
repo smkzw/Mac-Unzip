@@ -89,6 +89,8 @@ struct DocumentView: View {
                 if session.rows.isEmpty && session.hiddenSystemJunkCount > 0 {
                     StateView(symbol: "eye.slash", title: L("已隐藏 %lld 个系统文件", session.hiddenSystemJunkCount),
                               actionTitle: L("显示系统文件"), action: { model.hideSystemJunkInBrowser = false })
+                        .contentShape(.rect)
+                        .contextMenu { ArchiveBlankContextMenuContent(session: session) }
                         .background(Theme.dataSurface)
                 } else if session.rows.isEmpty {
                     StateView(
@@ -97,6 +99,8 @@ struct DocumentView: View {
                         actionTitle: session.isSearching ? L("清除搜索") : nil,
                         action: session.isSearching ? { session.searchText = "" } : nil
                     )
+                    .contentShape(.rect)
+                    .contextMenu { ArchiveBlankContextMenuContent(session: session) }
                     .background(Theme.dataSurface)
                 } else if session.viewMode == .list {
                     EntryListView(session: session)
@@ -137,11 +141,10 @@ struct ArchiveWarningBanner: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Button(L("校验完整性"), action: onVerify)
-                    .buttonStyle(.plain)
+                    .buttonStyle(FlatNoDimButtonStyle())
                     .font(Theme.caption.weight(.medium))
-                    .foregroundStyle(Theme.warn)
+                    .foregroundStyle(canVerify ? Theme.warn : Theme.disabledInk)
                     .disabled(!canVerify)
-                    .opacity(canVerify ? 1 : 0.45)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -228,6 +231,18 @@ struct BottomStatusBar: View {
                             .contentShape(.rect)
                         }
                         .buttonStyle(PathSegmentButtonStyle(active: crumbs.count == 1))
+                        .contextMenu {
+                            if session.folder != nil {
+                                Button(L("前往根目录")) { session.enter(nil) }
+                                Divider()
+                            }
+                            Button(L("在 Finder 中显示压缩包")) { model.reveal(session.url) }
+                            Button(L("拷贝压缩包路径")) { ArchiveContextMenuBuilder.copyToPasteboard(session.url.path) }
+                            if session.canOperate {
+                                Divider()
+                                Button(L("全部解压到…")) { model.extract(session, scope: .all, askingWhere: true) }
+                            }
+                        }
 
                         let deeper = Array(crumbs.dropFirst())
                         ForEach(Array(deeper.enumerated()), id: \.offset) { index, crumb in
@@ -246,6 +261,19 @@ struct BottomStatusBar: View {
                                     .contentShape(.rect)
                             }
                             .buttonStyle(PathSegmentButtonStyle(active: isLast))
+                            .contextMenu {
+                                if !isLast {
+                                    Button(L("进入此文件夹")) { session.enter(crumb.id) }
+                                }
+                                if let folderID = crumb.id, session.canOperate, session.canExtractNode(folderID) {
+                                    Button(L("解压此文件夹到…")) { session.extractSingleElsewhere(folderID) }
+                                }
+                                Divider()
+                                if let folderID = crumb.id, let path = session.path(of: folderID) {
+                                    Button(L("拷贝包内路径")) { ArchiveContextMenuBuilder.copyToPasteboard(path) }
+                                }
+                                Button(L("拷贝文件夹名称")) { ArchiveContextMenuBuilder.copyToPasteboard(crumb.name) }
+                            }
                         }
                     }
                 }
@@ -372,7 +400,7 @@ private struct RiskPopoverView: View {
 
             Text(L("解压时会自动跳过这些项目，不会写入目标文件夹之外的位置。"))
                 .font(Theme.caption)
-                .foregroundStyle(Theme.ink3)
+                .foregroundStyle(Theme.ink2)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
@@ -630,7 +658,8 @@ struct LockView: View, Redacted {
                     .multilineTextAlignment(.center)
                 VStack(alignment: .leading, spacing: 8) {
                     FamilyField(autofocus: true) {
-                        SecureField(L("密码"), text: $draft.password)
+                        SecureField("", text: $draft.password, prompt: Text(L("密码")).foregroundStyle(Theme.ink3))
+                            .accessibilityLabel(L("密码"))
                             .onSubmit { submit() }
                     }
                     .background(ToolbarFrameAnchor(id: "lock.passwordField"))
@@ -642,7 +671,8 @@ struct LockView: View, Redacted {
                         .accessibilityIdentifier("lock.saveToggle")
                     if draft.saveToPasswordBook {
                         FamilyField {
-                            TextField(L("备注（可选），如：某 CRO / 项目代号"), text: $draft.label)
+                            TextField("", text: $draft.label, prompt: Text(L("备注（可选），如：某 CRO / 项目代号")).foregroundStyle(Theme.ink3))
+                                .accessibilityLabel(L("备注（可选），如：某 CRO / 项目代号"))
                                 .onSubmit { submit() }
                         }
                         .accessibilityIdentifier("lock.labelField")

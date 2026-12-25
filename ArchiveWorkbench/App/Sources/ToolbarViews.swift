@@ -233,9 +233,8 @@ private struct ArchiveTitleMenu: View {
             }
             Divider()
             Button(L("在 Finder 中显示压缩包")) { model.reveal(session.url) }
-            Button(L("拷贝压缩包的路径")) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(session.url.path, forType: .string)
+            Button(L("拷贝压缩包路径")) {
+                ArchiveContextMenuBuilder.copyToPasteboard(session.url.path)
             }
             Divider()
             Button(L("打开压缩包…")) { model.chooseArchives() }
@@ -263,6 +262,14 @@ private struct ArchiveTitleMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        .contextMenu {
+            Button(L("在 Finder 中显示压缩包")) { model.reveal(session.url) }
+            Button(L("拷贝压缩包路径")) {
+                ArchiveContextMenuBuilder.copyToPasteboard(session.url.path)
+            }
+            Divider()
+            Button(L("欢迎屏幕")) { model.showWelcome() }
+        }
         .onHover { hovering = $0 }
         .help(session.url.path)
         .accessibilityIdentifier("toolbar.archiveTitle")
@@ -291,7 +298,8 @@ private struct ToolbarSearchCapsule: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(focused ? Theme.textAccent : Theme.ink3)
-                    TextField(L("搜索"), text: $session.searchText)
+                    TextField("", text: $session.searchText, prompt: Text(L("搜索")).foregroundStyle(Theme.ink3))
+                        .accessibilityLabel(L("搜索"))
                         .textFieldStyle(.plain)
                         .font(.system(size: 12.5))
                         .focused($focused)
@@ -374,6 +382,7 @@ private struct ToolbarUtilityGroup: View {
                 Image(systemName: "sidebar.right")
             }
             .buttonStyle(ToolbarIconButtonStyle(on: session.showsPreview))
+            .disabled(session.lock != nil)
             .accessibilityLabel(L("预览"))
             .accessibilityIdentifier("toolbar.previewToggle")
             .help(L("显示或隐藏预览面板"))
@@ -438,9 +447,8 @@ private struct ToolbarUtilityGroup: View {
             }
             Section {
                 Button(L("在 Finder 中显示压缩包")) { model.reveal(session.url) }
-                Button(L("拷贝压缩包的路径")) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(session.url.path, forType: .string)
+                Button(L("拷贝压缩包路径")) {
+                    ArchiveContextMenuBuilder.copyToPasteboard(session.url.path)
                 }
                 Button(L("欢迎屏幕")) { model.showWelcome() }
             }
@@ -480,7 +488,7 @@ private struct SplitExtractPrimaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(Theme.inkOnAccent)
+            .foregroundStyle(isDisabled ? Theme.disabledInk : Theme.inkOnAccent)
             .padding(.leading, 13)
             .padding(.trailing, 10)
             .frame(height: Theme.toolbarControlHeight)
@@ -547,7 +555,7 @@ struct SplitExtractCTA: View {
         }
     }
 
-    private var isDisabled: Bool { !session.canOperate }
+    private var isDisabled: Bool { !session.canExtractCurrentScope }
 
     var body: some View {
         let isFocused = (mainFocused || menuFocused) && !isDisabled
@@ -576,7 +584,7 @@ struct SplitExtractCTA: View {
             .accessibilityIdentifier("toolbar.extractPrimary")
 
             Rectangle()
-                .fill(Theme.inkOnAccent.opacity(0.18))
+                .fill(isDisabled ? Theme.disabledBorder : Theme.inkOnAccent.opacity(0.18))
                 .frame(width: 1, height: 14)
 
             SplitExtractMenuButton(
@@ -596,19 +604,28 @@ struct SplitExtractCTA: View {
         }
         .frame(height: Theme.toolbarControlHeight)
         .background {
-            Capsule()
-                .fill(LinearGradient(colors: [Theme.accentGradientStart, Theme.accentGradientEnd], startPoint: .top, endPoint: .bottom))
-                .overlay {
-                    Capsule()
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.42 : 0.48), .clear],
-                                startPoint: .top,
-                                endPoint: .center
-                            ),
-                            lineWidth: 0.5
-                        )
-                }
+            if isDisabled {
+                Capsule()
+                    .fill(Theme.disabledFill)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Theme.disabledBorder, lineWidth: 1)
+                    }
+            } else {
+                Capsule()
+                    .fill(LinearGradient(colors: [Theme.accentGradientStart, Theme.accentGradientEnd], startPoint: .top, endPoint: .bottom))
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.42 : 0.48), .clear],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                ),
+                                lineWidth: 0.5
+                            )
+                    }
+            }
         }
         .clipShape(.capsule)
         .overlay {
@@ -620,11 +637,10 @@ struct SplitExtractCTA: View {
             }
         }
         .shadow(
-            color: Theme.accent.opacity(scheme == .dark ? (mainHover || menuHover ? 0.34 : 0.20) : (mainHover || menuHover ? 0.28 : 0.16)),
+            color: isDisabled ? .clear : Theme.accent.opacity(scheme == .dark ? (mainHover || menuHover ? 0.34 : 0.20) : (mainHover || menuHover ? 0.28 : 0.16)),
             radius: mainHover || menuHover ? 7 : 2.5,
             y: mainHover || menuHover ? 3 : 1
         )
-        .opacity(isDisabled ? 0.48 : 1)
         .scaleEffect(pressingMain && !isDisabled ? 0.985 : 1)
         .animation(.easeOut(duration: 0.12), value: pressingMain)
         .animation(.easeOut(duration: 0.12), value: mainHover || menuHover)
@@ -835,23 +851,30 @@ struct SplitExtractMenuButton: NSViewRepresentable {
         }
 
         override func draw(_ dirtyRect: NSRect) {
-            if (isPressed || isHovered) && !isDisabled {
-                let alpha: CGFloat = isPressed ? 0.14 : 0.08
-                Theme.ns("inkOnAccent").withAlphaComponent(alpha).setFill()
-                rightHalfCapsulePath().fill()
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                if (isPressed || isHovered) && !isDisabled {
+                    let alpha: CGFloat = isPressed ? 0.14 : 0.08
+                    Theme.ns("inkOnAccent").withAlphaComponent(alpha).setFill()
+                    rightHalfCapsulePath().fill()
+                }
+                guard let symbol = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(pointSize: 9, weight: .bold)) else { return }
+                let tint = isDisabled ? Theme.disabledInkNS : Theme.ns("inkOnAccent")
+                let sized = symbol.size
+                let rect = NSRect(x: (bounds.width - sized.width) / 2, y: (bounds.height - sized.height) / 2, width: sized.width, height: sized.height)
+                let tinted = NSImage(size: sized, flipped: false) { r in
+                    symbol.draw(in: r)
+                    tint.set()
+                    r.fill(using: .sourceAtop)
+                    return true
+                }
+                tinted.draw(in: rect)
             }
-            guard let symbol = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 9, weight: .bold)) else { return }
-            let tint = Theme.ns("inkOnAccent")
-            let sized = symbol.size
-            let rect = NSRect(x: (bounds.width - sized.width) / 2, y: (bounds.height - sized.height) / 2, width: sized.width, height: sized.height)
-            let tinted = NSImage(size: sized, flipped: false) { r in
-                symbol.draw(in: r)
-                tint.set()
-                r.fill(using: .sourceAtop)
-                return true
-            }
-            tinted.draw(in: rect)
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            needsDisplay = true
         }
 
         override func mouseDown(with event: NSEvent) {
@@ -1005,7 +1028,7 @@ struct MinimalTabStrip: View {
                     .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(model.current == nil ? Theme.textAccent : Theme.ink3)
+            .foregroundStyle(model.current == nil ? Theme.accentTextOnSubtle : Theme.ink3)
             .background(model.current == nil ? Theme.accentSoft : .clear, in: .rect(cornerRadius: Theme.radiusSM, style: .continuous))
             .help(L("欢迎屏幕"))
             .accessibilityLabel(L("欢迎屏幕"))
@@ -1092,13 +1115,6 @@ private struct TabStripItem: View {
             .foregroundStyle(selected ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
             .help(session.url.path)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .contextMenu {
-                Button(L("在 Finder 中显示")) { model.reveal(session.url) }
-                Button(L("关闭标签页")) { model.close(session) }
-                Button(L("关闭其他标签页")) {
-                    model.closeOthers(session)
-                }
-            }
 
             Button { model.close(session) } label: {
                 Image(systemName: "xmark")
@@ -1128,6 +1144,18 @@ private struct TabStripItem: View {
             radius: 1.5,
             y: 0.5
         )
+        .contentShape(shape)
+        .contextMenu {
+            Button(L("在 Finder 中显示")) { model.reveal(session.url) }
+            Button(L("拷贝压缩包路径")) { ArchiveContextMenuBuilder.copyToPasteboard(session.url.path) }
+            Divider()
+            Button(L("关闭标签页")) { model.close(session) }
+            if model.sessions.count > 1 {
+                Button(L("关闭其他标签页")) {
+                    model.closeOthers(session)
+                }
+            }
+        }
         .onHover { hovering = $0 }
     }
 }

@@ -64,13 +64,13 @@ private struct MacUnzipCommands: Commands {
                 model.current?.extractBesideArchive()
             }
             .keyboardShortcut("e", modifiers: [.command, .option])
-            .disabled(model.current?.canOperate != true)
+            .disabled(model.current?.canExtractCurrentScope != true)
             Button("解压到指定文件夹…") {
                 guard !AppModel.shouldSuppressArchiveShortcut() else { return }
                 model.current?.extractElsewhere()
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(model.current?.canOperate != true)
+            .disabled(model.current?.canExtractCurrentScope != true)
             Button("校验完整性…") { model.current?.verify() }
                 .disabled(model.current?.canOperate != true)
             Button("添加到压缩包…") { model.current?.chooseFilesToAdd() }
@@ -87,7 +87,7 @@ private struct MacUnzipCommands: Commands {
             Divider()
             Button("显示或隐藏预览面板") { model.current?.toggleInspector() }
                 .keyboardShortcut("p", modifiers: [.command, .option])
-                .disabled(model.current == nil)
+                .disabled(model.current == nil || model.current?.lock != nil)
             Divider()
             Button("下一个标签页") { model.step(1) }
                 .keyboardShortcut("]", modifiers: [.command, .shift])
@@ -101,6 +101,9 @@ private struct MacUnzipCommands: Commands {
 @MainActor
 enum MainAppWindow {
     static var open: OpenWindowAction?
+    #if DEBUG
+    static var openSettings: OpenSettingsAction?
+    #endif
     private static weak var attachedDocument: NSWindow?
     // On a URL launch SwiftUI can create its scene before the drop adapter
     // attaches. Match the actual Window(id:) and never a settings or panel window.
@@ -456,16 +459,112 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
                     Task { @MainActor in
                         NSApp.activate(ignoringOtherApps: true)
                         try? await Task.sleep(for: .milliseconds(150))
-                        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-                        try? await Task.sleep(for: .milliseconds(550))
-                        for win in NSApp.windows where win !== MainAppWindow.document && win.isVisible {
-                            win.appearance = NSApp.appearance
-                            win.makeKeyAndOrderFront(nil)
+                        if let openSettings = MainAppWindow.openSettings {
+                            openSettings()
+                        } else {
+                            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                        }
+                        for _ in 0..<25 {
+                            if let settingsWin = NSApp.windows.first(where: { $0 !== MainAppWindow.document && $0.isVisible && abs($0.frame.width - 820) < 40 }) {
+                                settingsWin.appearance = NSApp.appearance
+                                settingsWin.makeKeyAndOrderFront(nil)
+                                break
+                            }
+                            try? await Task.sleep(for: .milliseconds(100))
+                        }
+                    }
+                } else if flag == "create-empty-tar" {
+                    let cm = CreateModel(inputs: [], in: model, format: .tar)
+                    model.enqueuePrompt(.create(cm))
+                } else if flag == "queue-mixed" {
+                    let paths = ProcessInfo.processInfo.arguments.first { $0.hasPrefix("queue-paths=") }
+                        .map { $0.dropFirst(12).split(separator: ",").map { URL(fileURLWithPath: String($0)) } } ?? []
+                    if !paths.isEmpty {
+                        let q = ExtractionQueue(urls: paths, in: model, destination: .besideArchive)
+                        model.enqueuePrompt(.queue(q))
+                        q.start()
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(900))
+                            if let lockedIdx = q.jobs.firstIndex(where: { if case .locked = $0.state { return true }; return false }) {
+                                if let secondLocked = q.jobs.indices.last(where: { idx in
+                                    guard idx != lockedIdx else { return false }
+                                    if case .locked = q.jobs[idx].state { return true }
+                                    return false
+                                }) {
+                                    q.skip(secondLocked)
+                                }
+                            }
+                        }
+                    }
+                } else if flag.hasPrefix("ctx-list-row="), let session = model.current {
+                    let needle = String(flag.dropFirst(13))
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(600))
+                        guard let win = MainAppWindow.document,
+                              let table = Self.findTable(in: win.contentView),
+                              let idx = session.rows.firstIndex(where: { $0.name.contains(needle) }) else { return }
+                        session.select(session.rows[idx].id)
+                        table.reloadData()
+                        win.contentView?.layoutSubtreeIfNeeded()
+                        let rect = table.rect(ofRow: idx)
+                        let pt = NSPoint(x: rect.minX + 140, y: rect.midY)
+                        if let menu = ArchiveContextMenuBuilder.itemMenu(for: session, ids: [session.rows[idx].id]) {
+                            menu.popUp(positioning: nil, at: pt, in: table)
+                        }
+                    }
+                } else if flag == "ctx-list-blank", let session = model.current {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(600))
+                        guard let win = MainAppWindow.document,
+                              let table = Self.findTable(in: win.contentView),
+                              let first = session.rows.first else { return }
+                        session.select(first.id)
+                        table.reloadData()
+                        win.contentView?.layoutSubtreeIfNeeded()
+                        let lastRowMaxY = table.rect(ofRow: max(0, session.rows.count - 1)).maxY
+                        let pt = NSPoint(x: 160, y: min(table.bounds.maxY - 24, max(lastRowMaxY + 40, 180)))
+                        if let event = NSEvent.mouseEvent(
+                            with: .rightMouseDown,
+                            location: table.convert(pt, to: nil),
+                            modifierFlags: [],
+                            timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: win.windowNumber,
+                            context: nil,
+                            eventNumber: 99,
+                            clickCount: 1,
+                            pressure: 1
+                        ), let menu = table.menu(for: event) {
+                            menu.popUp(positioning: nil, at: pt, in: table)
+                        }
+                    }
+                } else if flag.hasPrefix("ctx-unsafe="), let session = model.current {
+                    let needle = String(flag.dropFirst(11))
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(600))
+                        guard let win = MainAppWindow.document,
+                              let table = Self.findTable(in: win.contentView),
+                              let idx = session.rows.firstIndex(where: { $0.name.contains(needle) }) else { return }
+                        session.select(session.rows[idx].id)
+                        table.reloadData()
+                        win.contentView?.layoutSubtreeIfNeeded()
+                        let rect = table.rect(ofRow: idx)
+                        let pt = NSPoint(x: rect.minX + 140, y: rect.midY)
+                        if let menu = ArchiveContextMenuBuilder.itemMenu(for: session, ids: [session.rows[idx].id]) {
+                            menu.popUp(positioning: nil, at: pt, in: table)
                         }
                     }
                 }
             }
         }
+    }
+
+    private static func findTable(in view: NSView?) -> NSTableView? {
+        guard let view else { return nil }
+        if let table = view as? NSTableView { return table }
+        for child in view.subviews {
+            if let found = findTable(in: child) { return found }
+        }
+        return nil
     }
     #endif
 }
@@ -570,6 +669,9 @@ final class ArchiveServiceProvider: NSObject {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    #if DEBUG
+    @Environment(\.openSettings) private var openSettings
+    #endif
     @State private var windowWidth: CGFloat = 1120
 
     var body: some View {
@@ -634,6 +736,9 @@ struct RootView: View {
         }) { _ in PromptView(prompt: $model.prompt) }
         .onAppear {
             MainAppWindow.open = openWindow
+            #if DEBUG
+            MainAppWindow.openSettings = openSettings
+            #endif
             MacUnzipAppDelegate.shared?.windowContentAppeared()
         }
     }

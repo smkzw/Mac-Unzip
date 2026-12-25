@@ -42,6 +42,7 @@ struct DropShieldOverlay: View {
     private func fullShield(for plan: DropPlan) -> some View {
         let isReadOnlyRedirect = plan.action == .create && state.targetSessionID != nil
         let borderColor = isReadOnlyRedirect ? Theme.warn : Theme.accent
+        let symbolColor = isReadOnlyRedirect ? Theme.warn : Theme.textAccent
         let tintColor = isReadOnlyRedirect ? Theme.warnSoft : Theme.accentSoft
         let symbol: String = {
             switch plan.action {
@@ -68,9 +69,9 @@ struct DropShieldOverlay: View {
             VStack(spacing: 10) {
                 Image(systemName: symbol)
                     .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(borderColor)
+                    .foregroundStyle(symbolColor)
                     .frame(width: 56, height: 56)
-                    .background(borderColor.opacity(0.14), in: .circle)
+                    .background(symbolColor.opacity(0.14), in: .circle)
 
                 Text(plan.feedback)
                     .font(Theme.section)

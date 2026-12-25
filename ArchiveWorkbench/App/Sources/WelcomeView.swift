@@ -30,6 +30,12 @@ struct WelcomeView: View {
             .scrollIndicators(.automatic)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(.rect)
+        .contextMenu {
+            Button(L("打开压缩包…")) { model.chooseArchives() }
+            Button(L("新建压缩包…")) { model.createArchive() }
+            Button(L("批量解压…")) { model.chooseToExtract() }
+        }
         .navigationTitle(L("Mac 解霸"))
         .onAppear { recents = RecentArchives.list() }
         .onChange(of: model.sessions.count) { _, _ in recents = RecentArchives.list() }
@@ -221,6 +227,7 @@ private struct RecentCardRow: View {
         .contextMenu {
             Button(L("打开")) { open() }
             Button(L("在 Finder 中显示")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            Button(L("拷贝路径")) { ArchiveContextMenuBuilder.copyToPasteboard(url.path) }
             Divider()
             Button(L("从“最近打开”移除")) { remove(url) }
         }
@@ -506,7 +513,10 @@ struct NameField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextField {
         let field = NSTextField(string: text)
-        field.placeholderString = L("名称")
+        field.placeholderAttributedString = NSAttributedString(
+            string: L("名称"),
+            attributes: [.foregroundColor: Theme.ns("ink3")]
+        )
         field.font = .systemFont(ofSize: 13)
         field.isBordered = false
         field.drawsBackground = false

@@ -81,7 +81,18 @@ final class EntryRowView: NSTableRowView {
 
     override var isSelected: Bool {
         didSet {
-            if oldValue != isSelected { needsDisplay = true }
+            if oldValue != isSelected {
+                needsDisplay = true
+                syncTextCellSelection(isSelected)
+            }
+        }
+    }
+
+    private func syncTextCellSelection(_ selected: Bool) {
+        for subview in subviews {
+            if let textCell = subview as? EntryTableRepresentable.TextCell {
+                textCell.setSelected(selected)
+            }
         }
     }
 
@@ -119,21 +130,28 @@ final class EntryRowView: NSTableRowView {
         }
 
         if chosen {
+            syncTextCellSelection(true)
             let path = NSBezierPath(roundedRect: pill, xRadius: Theme.radiusSM, yRadius: Theme.radiusSM)
             let fill: NSColor
             if isActivelyEmphasized {
                 fill = Theme.ns("rowSelected")
             } else {
                 fill = isDark
-                    ? NSColor(white: 1, alpha: 0.08)
-                    : NSColor(srgbRed: 15 / 255, green: 17 / 255, blue: 21 / 255, alpha: 0.06)
+                    ? NSColor(white: 1, alpha: 0.09)
+                    : NSColor(srgbRed: 15 / 255, green: 17 / 255, blue: 21 / 255, alpha: 0.09)
             }
             fill.setFill()
             path.fill()
-        } else if hovering {
-            let path = NSBezierPath(roundedRect: pill, xRadius: Theme.radiusSM, yRadius: Theme.radiusSM)
-            Theme.ns("rowHover").setFill()
-            path.fill()
+        } else {
+            syncTextCellSelection(false)
+            if hovering {
+                let path = NSBezierPath(roundedRect: pill, xRadius: Theme.radiusSM, yRadius: Theme.radiusSM)
+                let hoverFill = isDark
+                    ? Theme.ns("rowHover")
+                    : NSColor(srgbRed: 180 / 255, green: 83 / 255, blue: 9 / 255, alpha: 0.075)
+                hoverFill.setFill()
+                path.fill()
+            }
         }
     }
 
@@ -391,15 +409,42 @@ struct EntryTableRepresentable: NSViewRepresentable {
         weak var coordinator: Coordinator?
         var applying = false
         private var fittedWidth: CGFloat = 0
+        private(set) var focusRefreshCount = 0
+
+        func refreshVisibleSelectionRows() {
+            focusRefreshCount += 1
+            enumerateAvailableRowViews { rowView, _ in
+                rowView.needsDisplay = true
+            }
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            let result = super.becomeFirstResponder()
+            refreshVisibleSelectionRows()
+            DispatchQueue.main.async { [weak self] in self?.refreshVisibleSelectionRows() }
+            return result
+        }
+
+        override func resignFirstResponder() -> Bool {
+            let result = super.resignFirstResponder()
+            refreshVisibleSelectionRows()
+            DispatchQueue.main.async { [weak self] in self?.refreshVisibleSelectionRows() }
+            return result
+        }
 
         override func menu(for event: NSEvent) -> NSMenu? {
             let point = convert(event.locationInWindow, from: nil)
             let clicked = row(at: point)
-            if clicked >= 0, !selectedRowIndexes.contains(clicked) {
-                selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
-                coordinator?.selectionChanged(self)
+            if clicked >= 0 {
+                if !selectedRowIndexes.contains(clicked) {
+                    selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
+                    coordinator?.selectionChanged(self)
+                }
+                return coordinator?.itemMenu()
             }
-            return coordinator?.menu()
+            deselectAll(nil)
+            coordinator?.session.clearSelection()
+            return coordinator?.blankMenu()
         }
 
         override func keyDown(with event: NSEvent) {
@@ -496,6 +541,7 @@ struct EntryTableRepresentable: NSViewRepresentable {
         private let icon = NSImageView()
         private let label = NSTextField(labelWithString: "")
         private let statusIcon = NSImageView()
+        private var statusTintName: String?
         private var iconInsetConstraints: [NSLayoutConstraint] = []
         private var usesGenericBacking = false
 
@@ -537,7 +583,7 @@ struct EntryTableRepresentable: NSViewRepresentable {
                 label.trailingAnchor.constraint(lessThanOrEqualTo: statusIcon.leadingAnchor, constant: -6),
                 label.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-                statusIcon.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+                statusIcon.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
                 statusIcon.centerYAnchor.constraint(equalTo: centerYAnchor),
                 statusIcon.widthAnchor.constraint(equalToConstant: 12),
                 statusIcon.heightAnchor.constraint(equalToConstant: 12),
@@ -549,6 +595,9 @@ struct EntryTableRepresentable: NSViewRepresentable {
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
             label.textColor = Theme.ns("ink")
+            if let statusTintName {
+                statusIcon.contentTintColor = Theme.ns(statusTintName)
+            }
             updateIconAppearance()
         }
 
@@ -583,18 +632,34 @@ struct EntryTableRepresentable: NSViewRepresentable {
 
             if row.isUnsafe {
                 statusIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+                statusTintName = "risk"
                 statusIcon.contentTintColor = Theme.ns("risk")
+                statusIcon.isHidden = false
+            } else if row.isExternalSymlink {
+                statusIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+                statusTintName = "high"
+                statusIcon.contentTintColor = Theme.ns("high")
                 statusIcon.isHidden = false
             } else if row.isEncrypted {
                 statusIcon.image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)
+                statusTintName = "warn"
                 statusIcon.contentTintColor = Theme.ns("warn")
                 statusIcon.isHidden = false
             } else {
+                statusTintName = nil
                 statusIcon.image = nil
                 statusIcon.isHidden = true
             }
 
-            toolTip = row.isUnsafe ? L("路径不安全，解压时会跳过") : (row.isSymlink ? L("链接") : row.path)
+            if row.isUnsafe {
+                toolTip = L("路径不安全，解压时会跳过")
+            } else if row.isExternalSymlink {
+                toolTip = L("外部符号链接，解压时会跳过")
+            } else if row.isSymlink {
+                toolTip = L("链接")
+            } else {
+                toolTip = row.path
+            }
         }
     }
 
@@ -602,6 +667,7 @@ struct EntryTableRepresentable: NSViewRepresentable {
     final class TextCell: NSTableCellView {
         private let label = NSTextField(labelWithString: "")
         private let colorName: String
+        private var isRowSelected = false
 
         init(alignment: NSTextAlignment, font: NSFont, colorName: String = "ink3") {
             self.colorName = colorName
@@ -624,12 +690,17 @@ struct EntryTableRepresentable: NSViewRepresentable {
 
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
-            label.textColor = Theme.ns(colorName)
+            label.textColor = Theme.ns(isRowSelected ? "ink2" : colorName)
         }
 
-        func setText(_ text: String) {
+        func setSelected(_ selected: Bool) {
+            isRowSelected = selected
+            label.textColor = Theme.ns(selected ? "ink2" : colorName)
+        }
+
+        func setText(_ text: String, selected: Bool = false) {
             label.stringValue = text
-            label.textColor = Theme.ns(colorName)
+            setSelected(selected)
         }
     }
 
@@ -702,6 +773,7 @@ struct EntryTableRepresentable: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard rows.indices.contains(row), let tableColumn else { return nil }
             let item = rows[row]
+            let isSelected = session.selection.contains(item.id)
             let columnID = tableColumn.identifier.rawValue
             switch columnID {
             case ColumnID.name:
@@ -711,23 +783,23 @@ struct EntryTableRepresentable: NSViewRepresentable {
                 return cell
             case ColumnID.kind:
                 let cell = Self.textCell(columnID, alignment: .left, font: .systemFont(ofSize: 12, weight: .regular), in: tableView)
-                cell.setText(item.kind)
+                cell.setText(item.kind, selected: isSelected)
                 return cell
             case ColumnID.size:
                 let cell = Self.textCell(columnID, alignment: .right, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), in: tableView)
-                cell.setText(item.size)
+                cell.setText(item.size, selected: isSelected)
                 return cell
             case ColumnID.packedSize:
                 let cell = Self.textCell(columnID, alignment: .right, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), in: tableView)
-                cell.setText(item.packedSizeText)
+                cell.setText(item.packedSizeText, selected: isSelected)
                 return cell
             case ColumnID.ratio:
                 let cell = Self.textCell(columnID, alignment: .right, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), in: tableView)
-                cell.setText(item.ratioText)
+                cell.setText(item.ratioText, selected: isSelected)
                 return cell
             default:
                 let cell = Self.textCell(columnID, alignment: .left, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), in: tableView)
-                cell.setText(item.modified)
+                cell.setText(item.modified, selected: isSelected)
                 return cell
             }
         }
@@ -879,44 +951,12 @@ struct EntryTableRepresentable: NSViewRepresentable {
 
         // MARK: Menu
 
-        func menu() -> NSMenu? {
-            let ids = selectedIDs
-            guard !ids.isEmpty, let tree = session.tree else { return nil }
-            let node = ids.count == 1 ? tree.node(ids[0]) : nil
-            let menu = NSMenu()
-            if case .enterFolder = session.resolveOpenAction(for: ids) {
-                menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
-            } else if session.resolveOpenAction(for: ids) != .none {
-                let isNestedArchive = ids.count == 1 && ArchiveFileTypes.isArchive(path: node?.path ?? "")
-                menu.addItem(withTitle: isNestedArchive ? L("打开") : L("打开（临时副本）"), action: #selector(openAction), keyEquivalent: "")
-                menu.addItem(withTitle: L("快速查看"), action: #selector(quickLookAction), keyEquivalent: " ")
-            }
-            menu.addItem(.separator())
-            if session.canOperate { menu.addItem(withTitle: L("解压到…"), action: #selector(extractAction), keyEquivalent: "") }
-            menu.addItem(.separator())
-            if session.canDelete(ids) {
-                if ids.count == 1, session.canRename(ids[0]) {
-                    menu.addItem(withTitle: L("重新命名…"), action: #selector(renameAction), keyEquivalent: "")
-                }
-                menu.addItem(withTitle: L("从压缩包移除…"), action: #selector(deleteAction), keyEquivalent: "")
-                menu.addItem(.separator())
-            }
-            menu.addItem(withTitle: L("拷贝项目名称"), action: #selector(copyNameAction), keyEquivalent: "")
-            for item in menu.items { item.target = self }
-            return menu
+        func itemMenu() -> NSMenu? {
+            ArchiveContextMenuBuilder.itemMenu(for: session, ids: selectedIDs)
         }
 
-        @objc private func openAction(_ sender: NSMenuItem?) { open() }
-        @objc private func quickLookAction(_ sender: NSMenuItem?) { quickLook() }
-        @objc private func extractAction(_ sender: NSMenuItem?) { session.extractSelectedElsewhere() }
-        @objc private func deleteAction(_ sender: NSMenuItem?) { session.delete(selectedIDs) }
-        @objc private func renameAction(_ sender: NSMenuItem?) {
-            if let id = selectedIDs.first { session.askRename(id) }
-        }
-        @objc private func copyNameAction(_ sender: NSMenuItem?) {
-            let names = selectedIDs.compactMap { session.tree?.node($0)?.name }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(names.joined(separator: "\n"), forType: .string)
+        func blankMenu() -> NSMenu? {
+            ArchiveContextMenuBuilder.blankMenu(for: session, model: AppModel.shared)
         }
     }
 }

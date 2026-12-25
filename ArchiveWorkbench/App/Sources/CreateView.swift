@@ -124,14 +124,17 @@ struct CreateView: View {
                                         .truncationMode(.head)
                                 }
                                 Spacer()
-                                Button { model.remove(url) } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(Theme.ink4)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(L("移除"))
+                                RemoveInputRowButton { model.remove(url) }
                             }
                             .padding(.vertical, 2)
+                            .contentShape(.rect)
+                            .contextMenu {
+                                Button(L("在 Finder 中显示")) { app.reveal(url) }
+                                Button(L("拷贝路径")) { ArchiveContextMenuBuilder.copyToPasteboard(url.path) }
+                                Divider()
+                                Button(L("从列表移除")) { model.remove(url) }
+                                    .disabled(model.isRunning)
+                            }
                             .listRowBackground(Theme.dataSubtle)
                         }
                     }
@@ -167,7 +170,8 @@ struct CreateView: View {
                     Text(L("名称"))
                         .foregroundStyle(Theme.ink2)
                     FamilyField {
-                        TextField(L("名称"), text: $model.name)
+                        TextField("", text: $model.name, prompt: Text(L("名称")).foregroundStyle(Theme.ink3))
+                            .accessibilityLabel(L("名称"))
                     }
                     .background(ToolbarFrameAnchor(id: "create.nameField"))
                 }
@@ -200,10 +204,12 @@ struct CreateView: View {
                 if model.encrypt {
                     VStack(alignment: .leading, spacing: 8) {
                         FamilyField {
-                            SecureField(L("密码"), text: $model.password)
+                            SecureField("", text: $model.password, prompt: Text(L("密码")).foregroundStyle(Theme.ink3))
+                                .accessibilityLabel(L("密码"))
                         }
                         FamilyField {
-                            SecureField(L("确认密码"), text: $model.confirmation)
+                            SecureField("", text: $model.confirmation, prompt: Text(L("确认密码")).foregroundStyle(Theme.ink3))
+                                .accessibilityLabel(L("确认密码"))
                         }
                         if model.format == .zip {
                             Text(L("ZIP 仅支持英文、数字和符号密码"))
@@ -351,6 +357,22 @@ struct CreateView: View {
     }
 }
 
+/// Remove button for CreateView input rows with WCAG-compliant resting/hover contrast.
+private struct RemoveInputRowButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark.circle.fill")
+                .foregroundStyle(hovering ? Theme.risk : Theme.ink3)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(L("移除"))
+    }
+}
+
 /// A form's line: what is set, and on the right the way to set it.
 private struct OptionRow<Control: View>: View {
     let label: String
@@ -376,8 +398,8 @@ struct QueueView: View, Redacted {
     @Environment(AppModel.self) private var app
     @Bindable var queue: ExtractionQueue
     let close: () -> Void
-    @State private var passwords: [Int: String] = [:]
-    @State private var expandedRows: Set<Int> = []
+    @State private var passwords: [UUID: String] = [:]
+    @State private var expandedRows: Set<UUID> = []
     @State private var confirmingCloseLocked = false
 
     private enum Mode: Hashable { case beside, unified }
@@ -453,8 +475,8 @@ struct QueueView: View, Redacted {
             .padding(.bottom, 12)
 
             List {
-                ForEach(queue.jobs.indices, id: \.self) { index in
-                    row(index)
+                ForEach(queue.jobs) { job in
+                    row(job)
                         .listRowBackground(Color.clear)
                 }
             }
@@ -491,6 +513,7 @@ struct QueueView: View, Redacted {
                     Button(L("取消")) { queue.cancel(); close() }
                     Button(L("开始解压")) { queue.start() }
                         .buttonStyle(PrimaryButtonStyle())
+                        .disabled(queue.jobs.isEmpty)
                 } else {
                     Button(L("完成")) {
                         if queue.hasLockedItems {
@@ -584,8 +607,8 @@ struct QueueView: View, Redacted {
     }
 
     @ViewBuilder
-    private func row(_ index: Int) -> some View {
-        let job = queue.jobs[index]
+    private func row(_ job: ExtractionQueue.Job) -> some View {
+        let jobID = job.id
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Image(systemName: symbol(job.state))
@@ -601,7 +624,7 @@ struct QueueView: View, Redacted {
                     }
                     switch job.state {
                     case let .done(destination), let .partial(destination):
-                        Text(L("落盘至：%@", Format.abbreviatedPath(destination)))
+                        Text(L("已解压至：%@", Format.abbreviatedPath(destination)))
                             .font(Theme.caption)
                             .foregroundStyle(Theme.ink3)
                             .lineLimit(1)
@@ -644,11 +667,11 @@ struct QueueView: View, Redacted {
                     if let report = job.report {
                         HStack(spacing: 6) {
                             if !report.problems.isEmpty {
-                                Button(expandedRows.contains(index) ? L("收起明细") : L("查看 %lld 条明细", report.problems.count)) {
-                                    if expandedRows.contains(index) {
-                                        expandedRows.remove(index)
+                                Button(expandedRows.contains(jobID) ? L("收起明细") : L("查看 %lld 条明细", report.problems.count)) {
+                                    if expandedRows.contains(jobID) {
+                                        expandedRows.remove(jobID)
                                     } else {
-                                        expandedRows.insert(index)
+                                        expandedRows.insert(jobID)
                                     }
                                 }
                                 .buttonStyle(SecondaryButtonStyle(small: true))
@@ -687,7 +710,7 @@ struct QueueView: View, Redacted {
             if case .partial = job.state,
                let report = job.report,
                !report.problems.isEmpty,
-               expandedRows.contains(index) {
+               expandedRows.contains(jobID) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(Array(report.problems.enumerated()), id: \.offset) { _, problem in
@@ -713,22 +736,87 @@ struct QueueView: View, Redacted {
                             .foregroundStyle(Theme.risk)
                     }
                     FamilyField {
-                        SecureField(L("密码"), text: Binding(get: { passwords[index] ?? "" }, set: { passwords[index] = $0 }))
-                            .onSubmit { unlock(index) }
+                        SecureField("", text: Binding(get: { passwords[jobID] ?? "" }, set: { passwords[jobID] = $0 }), prompt: Text(L("密码")).foregroundStyle(Theme.ink3))
+                            .accessibilityLabel(L("密码"))
+                            .onSubmit { unlock(jobID) }
                     }
                     .frame(width: 210)
                     .background(ToolbarFrameAnchor(id: "queue.lockPassword"))
-                    Button(L("解锁"), action: { unlock(index) })
+                    Button(L("解锁"), action: { unlock(jobID) })
                         .buttonStyle(SecondaryButtonStyle())
-                        .disabled((passwords[index] ?? "").isEmpty)
+                        .disabled((passwords[jobID] ?? "").isEmpty)
                         .background(ToolbarFrameAnchor(id: "queue.lockUnlock"))
-                    Button(L("跳过")) { passwords[index] = nil; queue.skip(index) }
+                    Button(L("跳过")) {
+                        passwords[jobID] = nil
+                        if let idx = queue.jobs.firstIndex(where: { $0.id == jobID }) {
+                            queue.skip(idx)
+                        }
+                    }
                         .buttonStyle(SecondaryButtonStyle())
                         .background(ToolbarFrameAnchor(id: "queue.lockSkip"))
                 }
             }
         }
         .padding(.vertical, 6)
+        .contentShape(.rect)
+        .contextMenu {
+            rowContextMenu(job)
+        }
+    }
+
+    @ViewBuilder
+    private func rowContextMenu(_ job: ExtractionQueue.Job) -> some View {
+        let jobID = job.id
+        switch job.state {
+        case let .done(destination), let .partial(destination):
+            Button(L("在 Finder 中显示解压结果")) { app.reveal(destination) }
+        default:
+            EmptyView()
+        }
+        Button(L("在 Finder 中显示压缩包")) { app.reveal(job.url) }
+        Button(L("拷贝压缩包路径")) { ArchiveContextMenuBuilder.copyToPasteboard(job.url.path) }
+
+        let canSkip: Bool = {
+            if case .locked = job.state, !queue.isCancelled { return true }
+            return false
+        }()
+        let canRetry: Bool = {
+            switch job.state {
+            case .failed, .manuallySkipped, .cancelled: return true
+            default: return false
+            }
+        }()
+        let canRemove = !queue.isStarted && job.state == .waiting
+
+        if canSkip || canRetry || canRemove {
+            Divider()
+        }
+        if canSkip {
+            Button(L("跳过")) {
+                passwords[jobID] = nil
+                if let idx = queue.jobs.firstIndex(where: { $0.id == jobID }) {
+                    queue.skip(idx)
+                }
+            }
+        }
+        if canRetry {
+            Button(L("重试")) {
+                passwords[jobID] = nil
+                if let idx = queue.jobs.firstIndex(where: { $0.id == jobID }) {
+                    queue.retry(at: idx)
+                }
+            }
+            .disabled(queue.isCancelled && queue.isRunning)
+        }
+        if canRemove {
+            Button(L("从队列移除")) {
+                passwords[jobID] = nil
+                expandedRows.remove(jobID)
+                if let idx = queue.jobs.firstIndex(where: { $0.id == jobID }) {
+                    queue.remove(at: idx)
+                }
+            }
+        }
     }
 
     private func symbolColor(_ state: ExtractionQueue.State) -> Color {
@@ -752,8 +840,11 @@ struct QueueView: View, Redacted {
         }
     }
 
-    private func unlock(_ index: Int) {
-        queue.unlock(index, with: passwords[index] ?? "")
-        passwords[index] = nil
+    private func unlock(_ jobID: UUID) {
+        let secret = passwords[jobID] ?? ""
+        passwords[jobID] = nil
+        if let idx = queue.jobs.firstIndex(where: { $0.id == jobID }) {
+            queue.unlock(idx, with: secret)
+        }
     }
 }

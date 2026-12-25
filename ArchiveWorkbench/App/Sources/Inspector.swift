@@ -194,6 +194,10 @@ struct PreviewPane: View {
             .padding(.vertical, 10)
             .background(Theme.dataSurface)
         }
+        .contentShape(.rect)
+        .contextMenu {
+            itemContextMenu(id: id, node: node)
+        }
     }
 
     private func directoryCard(id: Int, node: EntryTree.Node) -> some View {
@@ -249,12 +253,16 @@ struct PreviewPane: View {
                     Text(L("解压到…"))
                         .background(EnabledStateAnchor(id: "preview.directoryExtract"))
                 }
-                .disabled(!session.canOperate)
+                .disabled(!session.canOperate || !session.canExtractNode(id))
             }
             .buttonStyle(SecondaryButtonStyle())
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(Theme.dataSurface)
+        }
+        .contentShape(.rect)
+        .contextMenu {
+            itemContextMenu(id: id, node: node)
         }
         .accessibilityIdentifier("preview.directoryCard")
     }
@@ -262,7 +270,7 @@ struct PreviewPane: View {
     private func symlinkCard(id: Int, node: EntryTree.Node) -> some View {
         let entry = session.entry(id)
         let target = entry?.linkTarget?.isEmpty == false ? entry?.linkTarget : nil
-        let isExternal = target.map { !(entry?.hasInternalLinkTarget($0) ?? false) } ?? false
+        let isExternal = node.isExternalSymlink || (target.map { !(entry?.hasInternalLinkTarget($0) ?? false) } ?? false)
 
         return VStack(spacing: 0) {
             ScrollView {
@@ -296,13 +304,17 @@ struct PreviewPane: View {
                         }
                         .padding(.top, 2)
                         if isExternal {
-                            Badge(L("外部链接，解压时将跳过"), tone: .warn)
+                            Badge(L("外部链接，解压时将跳过"), tone: .high)
                         }
                     } else {
-                        Text(L("这是一个符号链接，不支持直接预览。"))
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.ink3)
-                            .multilineTextAlignment(.center)
+                        if isExternal {
+                            Badge(L("外部链接，解压时将跳过"), tone: .high)
+                        } else {
+                            Text(L("这是一个符号链接，不支持直接预览。"))
+                                .font(Theme.caption)
+                                .foregroundStyle(Theme.ink3)
+                                .multilineTextAlignment(.center)
+                        }
                     }
                 }
                 .padding(.horizontal, 18)
@@ -321,6 +333,10 @@ struct PreviewPane: View {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.dataSubtle)
+        }
+        .contentShape(.rect)
+        .contextMenu {
+            itemContextMenu(id: id, node: node)
         }
         .accessibilityIdentifier("preview.symlinkCard")
     }
@@ -354,7 +370,34 @@ struct PreviewPane: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.dataSurface)
+        .contentShape(.rect)
+        .contextMenu {
+            Button(L("拷贝包内路径")) { ArchiveContextMenuBuilder.copyToPasteboard(node.path) }
+            Button(L("拷贝项目名称")) { ArchiveContextMenuBuilder.copyToPasteboard(node.name) }
+        }
         .accessibilityIdentifier("preview.unsafeCard")
+    }
+
+    @ViewBuilder
+    private func itemContextMenu(id: Int, node: EntryTree.Node) -> some View {
+        let entry = session.entry(id)
+        let isRegularFile = !node.isDirectory && !node.isSymlink && !node.isUnsafe
+        let isNestedArchive = isRegularFile && ArchiveFileTypes.isArchive(path: node.path)
+        let canExtract = session.canOperate && session.canExtractNode(id)
+        if isRegularFile {
+            Button(L("快速查看")) { session.quickLook([id]) }
+            Button(isNestedArchive ? L("打开") : L("打开（临时副本）")) { session.openItems([id]) }
+        }
+        if canExtract {
+            if isRegularFile { Divider() }
+            Button(L("解压此项到…")) { session.extractSingleElsewhere(id) }
+        }
+        if isRegularFile || canExtract { Divider() }
+        if let entry, entry.isSymlink, let target = entry.linkTarget, !target.isEmpty {
+            Button(L("拷贝链接目标")) { ArchiveContextMenuBuilder.copyToPasteboard(target) }
+        }
+        Button(L("拷贝包内路径")) { ArchiveContextMenuBuilder.copyToPasteboard(node.path) }
+        Button(L("拷贝项目名称")) { ArchiveContextMenuBuilder.copyToPasteboard(node.name) }
     }
 
     private func metadataGrid(node: EntryTree.Node, entry: Entry?) -> some View {
@@ -521,7 +564,8 @@ struct InfoPane: View {
         } else if ids.count == 1, let node = session.tree?.node(ids.first!) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    Image(nsImage: Icons.icon(node.isDirectory ? "folder" : node.name.pathExtensionLowercased, size: 36))
+                    let itemIconKey = node.isUnsafe ? "unsafe" : (node.isDirectory ? "folder" : (node.isSymlink ? "alias" : node.name.pathExtensionLowercased))
+                    Image(nsImage: Icons.icon(itemIconKey, size: 36))
                         .resizable()
                         .frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 2) {
@@ -550,12 +594,52 @@ struct InfoPane: View {
                         if entry.isEncrypted { Badge(L("已加密"), tone: .warn) }
                         if entry.encodingRepaired { Badge(L("文件名编码已修正"), tone: .info) }
                         if entry.isUnsafe { Badge(L("路径不安全"), tone: .risk) }
+                        if node.isExternalSymlink { Badge(L("外部符号链接"), tone: .high) }
                     }
                 }
             }
+            .contentShape(.rect)
+            .contextMenu {
+                let itemID = ids.first!
+                let entry = session.entry(itemID)
+                let isRegularFile = !node.isDirectory && !node.isSymlink && !node.isUnsafe
+                let isNestedArchive = isRegularFile && ArchiveFileTypes.isArchive(path: node.path)
+                let canExtract = session.canOperate && session.canExtractNode(itemID)
+                if isRegularFile {
+                    Button(L("快速查看")) { session.quickLook([itemID]) }
+                    Button(isNestedArchive ? L("打开") : L("打开（临时副本）")) { session.openItems([itemID]) }
+                }
+                if canExtract {
+                    if isRegularFile { Divider() }
+                    Button(L("解压此项到…")) { session.extractSingleElsewhere(itemID) }
+                }
+                if isRegularFile || canExtract { Divider() }
+                if let entry, entry.isSymlink, let target = entry.linkTarget, !target.isEmpty {
+                    Button(L("拷贝链接目标")) { ArchiveContextMenuBuilder.copyToPasteboard(target) }
+                }
+                Button(L("拷贝包内路径")) { ArchiveContextMenuBuilder.copyToPasteboard(node.path) }
+                Button(L("拷贝项目名称")) { ArchiveContextMenuBuilder.copyToPasteboard(node.name) }
+            }
         } else {
-            Detail(L("所选项目"), value: L("%lld 个", ids.count))
-            Detail(L("大小"), value: Format.size(session.selectedSize), last: true)
+            VStack(alignment: .leading, spacing: 0) {
+                Detail(L("所选项目"), value: L("%lld 个", ids.count))
+                Detail(L("大小"), value: Format.size(session.selectedSize), last: true)
+            }
+            .contentShape(.rect)
+            .contextMenu {
+                let idList = Array(ids).sorted()
+                let canExtract = session.canOperate && session.hasExtractableItems(in: ids)
+                if canExtract {
+                    Button(L("解压选中项到…")) { session.extractSelectionElsewhere(ids) }
+                    Divider()
+                }
+                Button(L("拷贝包内路径")) {
+                    ArchiveContextMenuBuilder.copyToPasteboard(idList.compactMap { session.tree?.node($0)?.path }.joined(separator: "\n"))
+                }
+                Button(L("拷贝项目名称")) {
+                    ArchiveContextMenuBuilder.copyToPasteboard(idList.compactMap { session.tree?.node($0)?.name }.joined(separator: "\n"))
+                }
+            }
         }
     }
 
@@ -612,9 +696,13 @@ struct InfoPane: View {
             .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 12)
+            .contentShape(.rect)
+            .contextMenu {
+                archiveContextMenu(info)
+            }
 
             HStack(spacing: 0) {
-                Stat(value: L("%lld", info.fileCount + info.directoryCount), label: L("项目"))
+                Stat(value: L("%lld", info.entries.count), label: L("项目"))
                 Rule(vertical: true)
                 Stat(value: Format.size(info.totalSize), label: L("解压后大小"))
                 Rule(vertical: true)
@@ -656,7 +744,18 @@ struct InfoPane: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+            .contentShape(.rect)
+            .contextMenu {
+                archiveContextMenu(info)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func archiveContextMenu(_ info: ArchiveInfo) -> some View {
+        Button(L("在 Finder 中显示压缩包")) { app.reveal(info.url) }
+        Button(L("拷贝压缩包路径")) { ArchiveContextMenuBuilder.copyToPasteboard(info.url.path) }
+        Button(L("拷贝文件名")) { ArchiveContextMenuBuilder.copyToPasteboard(info.fileName) }
     }
 }
 
@@ -869,6 +968,13 @@ final class GalleryBackgroundView: NSView {
         }
     }
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let session else { return nil }
+        window?.makeFirstResponder(self)
+        session.clearSelection()
+        return ArchiveContextMenuBuilder.blankMenu(for: session, model: AppModel.shared)
+    }
+
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if !handleKey(keyCode: event.keyCode, modifiers: modifiers) {
@@ -969,6 +1075,9 @@ struct GalleryCell: View {
                 if row.isUnsafe {
                     microBadge(symbol: "exclamationmark.triangle.fill", color: Theme.risk, background: Theme.riskSoft, border: Theme.riskLine)
                         .offset(x: -6, y: -4)
+                } else if row.isExternalSymlink {
+                    microBadge(symbol: "exclamationmark.triangle.fill", color: Theme.high, background: Theme.highSoft, border: Theme.highLine)
+                        .offset(x: -6, y: -4)
                 } else if row.isEncrypted {
                     microBadge(symbol: "lock.fill", color: Theme.warn, background: Theme.warnSoft, border: Theme.warnLine)
                         .offset(x: -6, y: -4)
@@ -988,7 +1097,7 @@ struct GalleryCell: View {
                     .truncationMode(.middle)
                 Text(row.size)
                     .font(Theme.micro)
-                    .foregroundStyle(Theme.ink3)
+                    .foregroundStyle(selected ? Theme.ink2 : Theme.ink3)
                     .monospacedDigit()
                     .lineLimit(1)
             }
@@ -1343,73 +1452,7 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
         if !session.selection.contains(row.id) { session.select(row.id) }
         let selectedIDs = session.rows.map(\.id).filter { session.selection.contains($0) }
         let ids = selectedIDs.isEmpty ? [row.id] : selectedIDs
-        let singleNode = ids.count == 1 ? session.tree?.node(ids[0]) : nil
-        let menu = NSMenu()
-        if case .enterFolder = session.resolveOpenAction(for: ids) {
-            menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
-        } else if session.resolveOpenAction(for: ids) != .none {
-            let isNestedArchive = ids.count == 1 && ArchiveFileTypes.isArchive(path: singleNode?.path ?? "")
-            menu.addItem(withTitle: isNestedArchive ? L("打开") : L("打开（临时副本）"), action: #selector(openAction), keyEquivalent: "")
-            menu.addItem(withTitle: L("快速查看"), action: #selector(quickLookAction), keyEquivalent: " ")
-        }
-        if onRetry != nil {
-            menu.addItem(withTitle: L("重新加载缩略图"), action: #selector(retryAction), keyEquivalent: "")
-        }
-        menu.addItem(.separator())
-        if session.canOperate { menu.addItem(withTitle: L("解压到…"), action: #selector(extractAction), keyEquivalent: "") }
-        menu.addItem(.separator())
-        if session.canDelete(ids) {
-            if ids.count == 1, session.canRename(ids[0]) {
-                menu.addItem(withTitle: L("重新命名…"), action: #selector(renameAction), keyEquivalent: "")
-            }
-            menu.addItem(withTitle: L("从压缩包移除…"), action: #selector(deleteAction), keyEquivalent: "")
-            menu.addItem(.separator())
-        }
-        menu.addItem(withTitle: L("拷贝项目名称"), action: #selector(copyNameAction), keyEquivalent: "")
-        for item in menu.items { item.target = self }
-        return menu
-    }
-
-    @objc private func openAction() {
-        guard let session, let row else { return }
-        let selectedIDs = session.rows.map(\.id).filter { session.selection.contains($0) }
-        openSelected(selectedIDs.isEmpty ? [row.id] : selectedIDs, in: session)
-    }
-
-    @objc private func quickLookAction() {
-        guard let session else { return }
-        session.quickLook(session.rows.map(\.id).filter { session.selection.contains($0) })
-    }
-
-    @objc private func retryAction() {
-        onRetry?()
-    }
-
-    @objc private func extractAction() {
-        session?.extractSelectedElsewhere()
-    }
-
-    @objc private func renameAction() {
-        guard let session else { return }
-        let selectedIDs = session.rows.map(\.id).filter { session.selection.contains($0) }
-        if let id = selectedIDs.first ?? row?.id {
-            session.askRename(id)
-        }
-    }
-
-    @objc private func deleteAction() {
-        guard let session else { return }
-        let selectedIDs = session.rows.map(\.id).filter { session.selection.contains($0) }
-        let targets = selectedIDs.isEmpty ? row.map { [$0.id] } ?? [] : selectedIDs
-        session.delete(targets)
-    }
-
-    @objc private func copyNameAction() {
-        guard let session else { return }
-        let selectedNames = session.rows.filter { session.selection.contains($0.id) }.map(\.name)
-        let text = selectedNames.isEmpty ? (row?.name ?? "") : selectedNames.joined(separator: "\n")
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        return ArchiveContextMenuBuilder.itemMenu(for: session, ids: ids, onRetryThumbnail: onRetry)
     }
 
     private func openRow(_ row: Row, in session: DocumentSession) {

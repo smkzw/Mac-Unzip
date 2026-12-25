@@ -229,6 +229,121 @@ enum Prompt: Identifiable {
     }
 }
 
+/// Custom `NSButtonCell` rendering the KV v1.1 amber checkbox with dark ink checkmark (`#0F1115`, AAA).
+final class AmberCheckboxCell: NSButtonCell {
+    private let boxSize: CGFloat = 16
+    private let spacing: CGFloat = 7
+
+    private func labelAttributes(isEnabled: Bool) -> [NSAttributedString.Key: Any] {
+        [
+            .font: font ?? NSFont.systemFont(ofSize: 12.5),
+            .foregroundColor: isEnabled ? Theme.ns("ink") : Theme.disabledInkNS,
+        ]
+    }
+
+    override var cellSize: NSSize {
+        let attrs = labelAttributes(isEnabled: isEnabled)
+        let titleSize = (title as NSString).size(withAttributes: attrs)
+        let w = boxSize + (title.isEmpty ? 0 : spacing + ceil(titleSize.width)) + 2
+        let h = max(20, ceil(titleSize.height) + 4)
+        return NSSize(width: w, height: h)
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        controlView.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = controlView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let checked = state == .on
+            let enabled = isEnabled
+            let boxRect = NSRect(
+                x: cellFrame.minX,
+                y: cellFrame.midY - boxSize / 2,
+                width: boxSize,
+                height: boxSize
+            )
+            let boxPath = NSBezierPath(roundedRect: boxRect, xRadius: Theme.radiusXS, yRadius: Theme.radiusXS)
+            let fill: NSColor = enabled
+                ? (checked ? Theme.ns("accent") : (isDark ? Theme.ns("dataSubtle") : Theme.ns("dataSurface")))
+                : Theme.disabledFillNS
+            let border: NSColor = enabled
+                ? (checked ? Theme.ns("accent") : Theme.checkboxBorderNS)
+                : Theme.disabledBorderNS
+            fill.setFill()
+            boxPath.fill()
+            border.setStroke()
+            boxPath.lineWidth = 1
+            boxPath.stroke()
+
+            if checked {
+                let mark = NSBezierPath()
+                mark.move(to: NSPoint(x: boxRect.minX + 4.1, y: boxRect.midY + 0.1))
+                mark.line(to: NSPoint(x: boxRect.minX + 6.9, y: boxRect.midY + 3.0))
+                mark.line(to: NSPoint(x: boxRect.maxX - 3.9, y: boxRect.midY - 3.1))
+                mark.lineWidth = 1.9
+                mark.lineCapStyle = .round
+                mark.lineJoinStyle = .round
+                (enabled ? Theme.ns("inkOnAccent") : Theme.disabledInkNS).setStroke()
+                mark.stroke()
+            }
+
+            if !title.isEmpty {
+                let attrs = labelAttributes(isEnabled: enabled)
+                let size = (title as NSString).size(withAttributes: attrs)
+                let textRect = NSRect(
+                    x: boxRect.maxX + spacing,
+                    y: cellFrame.midY - size.height / 2,
+                    width: max(0, cellFrame.maxX - (boxRect.maxX + spacing)),
+                    height: size.height
+                )
+                (title as NSString).draw(in: textRect, withAttributes: attrs)
+            }
+        }
+    }
+}
+
+/// `NSButton` subclass preserving standard AppKit API (`.state`, `.sendAction`, Auto Layout)
+/// while drawing KV v1.1 amber checkboxes with dark ink checkmarks across Light and Dark modes.
+final class AmberCheckboxButton: NSButton {
+    override class var cellClass: AnyClass? {
+        get { AmberCheckboxCell.self }
+        set {}
+    }
+
+    init(title: String) {
+        super.init(frame: .zero)
+        let customCell = AmberCheckboxCell(textCell: title)
+        customCell.setButtonType(.switch)
+        customCell.title = title
+        customCell.font = .systemFont(ofSize: 12.5)
+        customCell.isBordered = false
+        customCell.focusRingType = .none
+        self.cell = customCell
+        setButtonType(.switch)
+        self.title = title
+        font = .systemFont(ofSize: 12.5)
+        controlSize = .regular
+        isBordered = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { false }
+
+    override var state: NSControl.StateValue {
+        didSet { needsDisplay = true }
+    }
+
+    override var intrinsicContentSize: NSSize {
+        cell?.cellSize ?? super.intrinsicContentSize
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
 /// Target helper for the enhanced `NSOpenPanel` accessory view.
 @MainActor
 final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NSTextFieldDelegate {
@@ -262,8 +377,7 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
         defaultCreateFolder: Bool? = nil,
         defaultFolderName: String? = nil
     ) {
-        createFolderCheckbox = NSButton(checkboxWithTitle: L("自动创建文件夹"), target: nil, action: nil)
-        createFolderCheckbox.controlSize = .regular
+        createFolderCheckbox = AmberCheckboxButton(title: L("自动创建文件夹"))
         let shouldCreate = defaultCreateFolder ?? (selectionEmpty && AppPreferences.createContainingFolder)
         createFolderCheckbox.state = shouldCreate ? .on : .off
 
@@ -271,17 +385,18 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
         folderNameField.controlSize = .regular
         folderNameField.font = .systemFont(ofSize: 12.5)
         folderNameField.isEnabled = shouldCreate
-        folderNameField.placeholderString = L("文件夹名称")
+        folderNameField.placeholderAttributedString = NSAttributedString(
+            string: L("文件夹名称"),
+            attributes: [.foregroundColor: Theme.ns("ink3")]
+        )
         folderNameField.translatesAutoresizingMaskIntoConstraints = false
         folderNameField.widthAnchor.constraint(greaterThanOrEqualToConstant: 210).isActive = true
 
-        skipSystemJunkCheckbox = NSButton(checkboxWithTitle: L("忽略系统隐藏文件（.DS_Store、__MACOSX 等）"), target: nil, action: nil)
-        skipSystemJunkCheckbox.controlSize = .regular
+        skipSystemJunkCheckbox = AmberCheckboxButton(title: L("忽略系统隐藏文件（.DS_Store、__MACOSX 等）"))
         skipSystemJunkCheckbox.state = AppPreferences.skipSystemJunk ? .on : .off
         skipSystemJunkCheckbox.setAccessibilityIdentifier("openPanel.skipSystemJunk")
 
-        revealCheckbox = NSButton(checkboxWithTitle: L("完成后在 Finder 中显示"), target: nil, action: nil)
-        revealCheckbox.controlSize = .regular
+        revealCheckbox = AmberCheckboxButton(title: L("完成后在 Finder 中显示"))
         revealCheckbox.state = AppPreferences.revealAfterExtraction ? .on : .off
 
         conflictPopup = NSPopUpButton(frame: .zero, pullsDown: false)

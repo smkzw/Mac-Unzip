@@ -568,7 +568,7 @@ final class UIAlignAndDragTests: XCTestCase {
         let settingsHosting = NSHostingController(rootView: SettingsView().environment(model))
         let settingsWin = NSWindow(contentViewController: settingsHosting)
         settingsWin.isReleasedWhenClosed = false
-        settingsWin.setContentSize(NSSize(width: 820, height: 780))
+        settingsWin.setContentSize(NSSize(width: 820, height: 860))
         settingsWin.orderFront(nil)
         defer { settingsWin.close() }
         pumpLayout(settingsWin, duration: 0.35)
@@ -580,12 +580,34 @@ final class UIAlignAndDragTests: XCTestCase {
         print("GEOM-01 [Settings] topLeft.h=\(leftRect.height) topRight.h=\(rightRect.height)")
         XCTAssertLessThanOrEqual(abs(leftRect.height - rightRect.height), 1.0, "Top settings cards unequal height")
         try assertSameRowGeom(["settings.appearance"], in: settingsWin, expectedHeight: 34, label: "SettingsAppearance")
+        try assertSameRowGeom(["settings.finder.refresh", "settings.finder.openSystemSettings"], in: settingsWin, expectedHeight: 34, label: "SettingsFinderExtension")
         try assertSameRowGeom(["settings.pb.addPassword", "settings.pb.addLabel", "settings.pb.addButton"], in: settingsWin, expectedHeight: 34, label: "SettingsPBAdd")
 
         let contentRect = screenFrame(of: try XCTUnwrap(settingsWin.contentView), in: settingsWin)
         let aboutRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.aboutCard", in: settingsWin.contentView)), in: settingsWin)
-        print("GEOM-01 [Settings] aboutMinY=\(aboutRect.minY) contentMinY=\(contentRect.minY)")
+        let resetRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.resetDefaultsButton", in: settingsWin.contentView)), in: settingsWin)
+        print("GEOM-01 [Settings] aboutMinY=\(aboutRect.minY) resetMinY=\(resetRect.minY) contentMinY=\(contentRect.minY)")
         XCTAssertGreaterThanOrEqual(aboutRect.minY, contentRect.minY - 1.0, "Settings bottom About card clipped!")
+        XCTAssertGreaterThanOrEqual(resetRect.minY, contentRect.minY - 1.0, "Settings reset defaults button clipped!")
+
+        // Verify full visibility with 3 PasswordBook entries as well
+        let filledModel = AppModel(
+            engine: ArchiveEngine(configuration: .ephemeral),
+            passwordBook: PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        )
+        for i in 1...3 {
+            try filledModel.passwordBook.save(password: "pw-\(i)", label: "Key \(i)")
+        }
+        let filledSettingsWin = NSWindow(contentViewController: NSHostingController(rootView: SettingsView().environment(filledModel)))
+        filledSettingsWin.isReleasedWhenClosed = false
+        filledSettingsWin.setContentSize(NSSize(width: 820, height: 860))
+        filledSettingsWin.orderFront(nil)
+        defer { filledSettingsWin.close() }
+        pumpLayout(filledSettingsWin, duration: 0.35)
+        let filledContentRect = screenFrame(of: try XCTUnwrap(filledSettingsWin.contentView), in: filledSettingsWin)
+        let filledResetRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.resetDefaultsButton", in: filledSettingsWin.contentView)), in: filledSettingsWin)
+        print("GEOM-01 [Settings-3PB] resetMinY=\(filledResetRect.minY) contentMinY=\(filledContentRect.minY)")
+        XCTAssertGreaterThanOrEqual(filledResetRect.minY, filledContentRect.minY - 1.0, "Settings reset defaults button clipped with 3 password entries!")
 
         // PasswordBook inline edit row 34pt
         let vm = PasswordBookViewModel(store: pbStore)
@@ -1210,5 +1232,223 @@ final class UIAlignAndDragTests: XCTestCase {
 
         let reenabledAnchor = try XCTUnwrap(findView(identifier: "preview.directoryExtract", in: window.contentView))
         XCTAssertEqual(reenabledAnchor.accessibilityValue() as? String, "enabled")
+    }
+
+    // MARK: - Phase 2B UX-02 & Focus & Queue Regressions
+
+    private func assertNoBadSeparators(in menu: NSMenu, label: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(menu.items.first?.isSeparatorItem == true, "\(label): leading separator", file: file, line: line)
+        XCTAssertFalse(menu.items.last?.isSeparatorItem == true, "\(label): trailing separator", file: file, line: line)
+        for index in 1..<menu.items.count {
+            XCTAssertFalse(menu.items[index - 1].isSeparatorItem && menu.items[index].isSeparatorItem,
+                           "\(label): consecutive separators at \(index)", file: file, line: line)
+        }
+    }
+
+    private func makeRiskWithSymlinkZip() throws -> URL {
+        let zipURL = root.appendingPathComponent("risk-symlink.zip")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = ["-c", """
+        import stat, sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], 'w') as z:
+            z.writestr('safe.txt', b'hello world')
+            z.writestr('../escape.txt', b'bad')
+            s = zipfile.ZipInfo('ext_link')
+            s.create_system = 3
+            s.external_attr = (stat.S_IFLNK | 0o777) << 16
+            z.writestr(s, b'../../outside')
+        """, zipURL.path]
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        return zipURL
+    }
+
+    func testContextMenuQuickLookPureSpaceAndBlankRightClickClearsSelection() async throws {
+        let archive = try await makeFixtureArchive()
+        let model = AppModel.shared
+        model.open(archive)
+        try await settle { model.current?.isReady == true && (model.current?.rows.count ?? 0) >= 2 }
+        let session = try XCTUnwrap(model.current)
+        let fileRow = try XCTUnwrap(session.rows.first { !$0.isDirectory })
+        let window = try mainWindow()
+        window.setContentSize(NSSize(width: 1120, height: 720))
+
+        // 1. List view item menu & blank menu
+        session.viewMode = .list
+        session.select(fileRow.id)
+        pumpLayout(window, duration: 0.3)
+
+        let table = try XCTUnwrap(findSubview(of: EntryTableRepresentable.EntryTable.self, in: window.contentView))
+        table.reloadData()
+        pumpLayout(window, duration: 0.2)
+        guard let fileIndex = session.rows.firstIndex(where: { $0.id == fileRow.id }) else {
+            return XCTFail("Missing fileRow index")
+        }
+        let rowRect = table.rect(ofRow: fileIndex)
+        let rowPtInWin = table.convert(NSPoint(x: rowRect.midX, y: rowRect.midY), to: nil)
+        let rowRightClick = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: rowPtInWin, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 10, clickCount: 1, pressure: 1
+        ))
+        let rowMenu = try XCTUnwrap(table.menu(for: rowRightClick))
+        assertNoBadSeparators(in: rowMenu, label: "ListRowMenu")
+        let qlItem = try XCTUnwrap(rowMenu.items.first { $0.title == L("快速查看") })
+        XCTAssertEqual(qlItem.keyEquivalent, " ")
+        XCTAssertEqual(qlItem.keyEquivalentModifierMask, [])
+        XCTAssertTrue(rowMenu.items.contains { $0.title == L("快速解压到原目录") })
+        XCTAssertTrue(rowMenu.items.contains { $0.title == L("拷贝包内路径") })
+
+        // Right-click blank space below rows clears selection and returns blank directory menu
+        let blankPtInTable = NSPoint(x: 80, y: table.bounds.maxY - 20)
+        XCTAssertEqual(table.row(at: blankPtInTable), -1)
+        let blankPtInWin = table.convert(blankPtInTable, to: nil)
+        let blankRightClick = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: blankPtInWin, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 11, clickCount: 1, pressure: 1
+        ))
+        XCTAssertFalse(session.selection.isEmpty)
+        let blankMenu = try XCTUnwrap(table.menu(for: blankRightClick))
+        XCTAssertTrue(session.selection.isEmpty, "Blank right-click must clear previous selection")
+        assertNoBadSeparators(in: blankMenu, label: "ListBlankMenu")
+        XCTAssertTrue(blankMenu.items.contains { $0.title == L("全部解压到…") })
+        XCTAssertTrue(blankMenu.items.contains { $0.title == L("排序方式") })
+        XCTAssertTrue(blankMenu.items.contains { $0.title == L("显示系统文件") })
+        XCTAssertTrue(blankMenu.items.contains { $0.title == L("全选") })
+        XCTAssertTrue(blankMenu.items.contains { $0.title == L("拷贝压缩包路径") })
+        XCTAssertFalse(blankMenu.items.contains { $0.title == L("从压缩包移除…") })
+
+        // 2. Icon grid item menu & blank menu
+        session.viewMode = .grid
+        session.select(fileRow.id)
+        pumpLayout(window, duration: 0.3)
+
+        let cellsByID = Dictionary(uniqueKeysWithValues: findAllSubviews(of: GalleryDragSourceView.self, in: window.contentView).compactMap { view in
+            view.row.map { ($0.id, view) }
+        })
+        let fileCell = try XCTUnwrap(cellsByID[fileRow.id])
+        let cellRightClick = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: center(of: fileCell), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 12, clickCount: 1, pressure: 1
+        ))
+        let galleryMenu = try XCTUnwrap(fileCell.menu(for: cellRightClick))
+        assertNoBadSeparators(in: galleryMenu, label: "GalleryItemMenu")
+        let galleryQL = try XCTUnwrap(galleryMenu.items.first { $0.title == L("快速查看") })
+        XCTAssertEqual(galleryQL.keyEquivalent, " ")
+        XCTAssertEqual(galleryQL.keyEquivalentModifierMask, [])
+
+        let bg = try XCTUnwrap(findSubview(of: GalleryBackgroundView.self, in: window.contentView))
+        let bgRightClick = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: center(of: bg), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 13, clickCount: 1, pressure: 1
+        ))
+        let galleryBlankMenu = try XCTUnwrap(bg.menu(for: bgRightClick))
+        XCTAssertTrue(session.selection.isEmpty, "Gallery blank right-click must clear previous selection")
+        assertNoBadSeparators(in: galleryBlankMenu, label: "GalleryBlankMenu")
+        XCTAssertTrue(galleryBlankMenu.items.contains { $0.title == L("全部解压到…") })
+        XCTAssertTrue(galleryBlankMenu.items.contains { $0.title == L("排序方式") })
+    }
+
+    func testUnsafeAndExternalSymlinkContextMenuAndSplitCTAAndInfoCount() async throws {
+        let zipURL = try makeRiskWithSymlinkZip()
+        let model = AppModel.shared
+        model.open(zipURL)
+        try await settle { model.current?.isReady == true && model.current?.safetySummary != nil }
+        let session = try XCTUnwrap(model.current)
+        let info = try XCTUnwrap(session.info)
+        XCTAssertEqual(info.entries.count, 3, "Expected safe + unsafe + external symlink entries")
+
+        let safeRow = try XCTUnwrap(session.rows.first { $0.name == "safe.txt" })
+        let unsafeRow = try XCTUnwrap(session.rows.first { $0.isUnsafe })
+        let symlinkRow = try XCTUnwrap(session.rows.first { $0.isExternalSymlink })
+
+        // Unsafe-only selection hides Open / Quick Look / Extract and disables primary CTA
+        let unsafeMenu = try XCTUnwrap(ArchiveContextMenuBuilder.itemMenu(for: session, ids: [unsafeRow.id]))
+        assertNoBadSeparators(in: unsafeMenu, label: "UnsafeMenu")
+        XCTAssertFalse(unsafeMenu.items.contains { $0.title == L("打开") || $0.title == L("打开（临时副本）") })
+        XCTAssertFalse(unsafeMenu.items.contains { $0.title == L("快速查看") })
+        XCTAssertFalse(unsafeMenu.items.contains { $0.title == L("解压到…") || $0.title == L("快速解压到原目录") })
+        XCTAssertTrue(unsafeMenu.items.contains { $0.title == L("拷贝包内路径") })
+        session.selection = [unsafeRow.id]
+        XCTAssertFalse(session.canExtractCurrentScope)
+
+        // External symlink-only selection hides Open / Quick Look / Extract and disables primary CTA
+        let linkMenu = try XCTUnwrap(ArchiveContextMenuBuilder.itemMenu(for: session, ids: [symlinkRow.id]))
+        assertNoBadSeparators(in: linkMenu, label: "ExternalSymlinkMenu")
+        XCTAssertFalse(linkMenu.items.contains { $0.title == L("打开") || $0.title == L("打开（临时副本）") })
+        XCTAssertFalse(linkMenu.items.contains { $0.title == L("快速查看") })
+        XCTAssertFalse(linkMenu.items.contains { $0.title == L("解压到…") || $0.title == L("快速解压到原目录") })
+        XCTAssertTrue(linkMenu.items.contains { $0.title == L("拷贝包内路径") })
+        if let entry = session.entry(symlinkRow.id), let target = entry.linkTarget, !target.isEmpty {
+            XCTAssertTrue(linkMenu.items.contains { $0.title == L("拷贝链接目标") })
+        }
+        session.selection = [symlinkRow.id]
+        XCTAssertFalse(session.canExtractCurrentScope)
+
+        // Mixed selection including a safe file re-enables extract
+        session.selection = [unsafeRow.id, safeRow.id]
+        XCTAssertTrue(session.canExtractCurrentScope)
+        let mixedMenu = try XCTUnwrap(ArchiveContextMenuBuilder.itemMenu(for: session, ids: [unsafeRow.id, safeRow.id]))
+        XCTAssertTrue(mixedMenu.items.contains { $0.title == L("解压选中项到…") })
+    }
+
+    func testEntryTableFocusSwitchRefreshesSelectionRows() async throws {
+        let archive = try await makeFixtureArchive()
+        let model = AppModel.shared
+        model.open(archive)
+        try await settle { model.current?.isReady == true && (model.current?.rows.count ?? 0) >= 2 }
+        let session = try XCTUnwrap(model.current)
+        session.viewMode = .list
+        session.select(session.rows[0].id)
+
+        let window = try mainWindow()
+        window.makeKeyAndOrderFront(nil)
+        pumpLayout(window, duration: 0.25)
+
+        let table = try XCTUnwrap(findSubview(of: EntryTableRepresentable.EntryTable.self, in: window.contentView))
+        let before = table.focusRefreshCount
+        XCTAssertTrue(window.makeFirstResponder(table))
+        let afterBecome = table.focusRefreshCount
+        XCTAssertGreaterThan(afterBecome, before)
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertGreaterThan(table.focusRefreshCount, afterBecome)
+    }
+
+    func testExtractionQueueRetryAndRemoveByJobID() async throws {
+        let good = root.appendingPathComponent("q-good.txt")
+        try Data("ok".utf8).write(to: good)
+        let model = AppModel.shared
+        let archiveA = try await model.engine.create(CreationRequest(folder: root, name: "QA", format: .zip, inputs: [good])).archives[0]
+        let missing = root.appendingPathComponent("missing.zip")
+
+        // Pre-start remove by job.id
+        let preQueue = ExtractionQueue(urls: [archiveA, missing], in: model, destination: .besideArchive)
+        let firstID = preQueue.jobs[0].id
+        let secondID = preQueue.jobs[1].id
+        let idxToRemove = try XCTUnwrap(preQueue.jobs.firstIndex { $0.id == firstID })
+        preQueue.remove(at: idxToRemove)
+        XCTAssertEqual(preQueue.jobs.map(\.id), [secondID])
+
+        // Failure then retry by job.id
+        preQueue.start()
+        try await settle { !preQueue.isRunning }
+        if case .failed = preQueue.jobs[0].state {
+            // expected
+        } else {
+            return XCTFail("Expected failed state for missing archive, got \(preQueue.jobs[0].state)")
+        }
+        let retryIdx = try XCTUnwrap(preQueue.jobs.firstIndex { $0.id == secondID })
+        preQueue.retry(at: retryIdx)
+        try await settle { !preQueue.isRunning }
+        if case .failed = preQueue.jobs[0].state {
+            XCTAssertEqual(preQueue.jobs[0].attempts, 0)
+        } else {
+            XCTFail("Expected failed again after retrying missing archive")
+        }
     }
 }

@@ -135,6 +135,86 @@ final class ThemeTests: XCTestCase {
         }
     }
 
+    func testVis01DisabledSelectedAndSubtleAccentContrast() {
+        func linearize(_ v: Float) -> Float {
+            v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+
+        func toSRGB(_ linear: Float) -> Float {
+            linear <= 0.0031308 ? linear * 12.92 : 1.055 * pow(max(0, linear), 1.0 / 2.4) - 0.055
+        }
+
+        func resolveNS(_ color: NSColor, isDark: Bool) -> [Float] {
+            let appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)!
+            var out: [Float] = [0, 0, 0, 1]
+            appearance.performAsCurrentDrawingAppearance {
+                let srgb = color.usingColorSpace(.sRGB) ?? color
+                out = [Float(srgb.redComponent), Float(srgb.greenComponent), Float(srgb.blueComponent), Float(srgb.alphaComponent)]
+            }
+            return out
+        }
+
+        func resolvedSRGB(_ name: String, in scheme: ColorScheme) -> [Float] {
+            let c = resolved(name, in: scheme)
+            return [toSRGB(c.linearRed), toSRGB(c.linearGreen), toSRGB(c.linearBlue), c.opacity]
+        }
+
+        func compositeSRGB(_ fg: [Float], over bg: [Float]) -> [Float] {
+            let a = fg[3]
+            return [
+                fg[0] * a + bg[0] * (1 - a),
+                fg[1] * a + bg[1] * (1 - a),
+                fg[2] * a + bg[2] * (1 - a),
+                1,
+            ]
+        }
+
+        func lumSRGB(_ c: [Float]) -> Float {
+            0.2126 * linearize(c[0]) + 0.7152 * linearize(c[1]) + 0.0722 * linearize(c[2])
+        }
+
+        func cr(_ a: [Float], _ b: [Float]) -> Float {
+            let x = lumSRGB(a), y = lumSRGB(b)
+            return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+
+        func hexSRGB(_ hex: UInt32) -> [Float] {
+            [Float((hex >> 16) & 0xFF) / 255, Float((hex >> 8) & 0xFF) / 255, Float(hex & 0xFF) / 255, 1]
+        }
+
+        for isDark in [false, true] {
+            let scheme: ColorScheme = isDark ? .dark : .light
+            let disabledInk = resolveNS(Theme.disabledInkNS, isDark: isDark)
+            let disabledFill = resolveNS(Theme.disabledFillNS, isDark: isDark)
+            let dataSurface = resolvedSRGB("dataSurface", in: scheme)
+            let dataSubtle = resolvedSRGB("dataSubtle", in: scheme)
+            let warnSoft = compositeSRGB(resolvedSRGB("warnSoft", in: scheme), over: dataSurface)
+            let rowSelected = compositeSRGB(resolvedSRGB("rowSelected", in: scheme), over: dataSurface)
+            let accentSoftOnSubtle = compositeSRGB(resolvedSRGB("accentSoft", in: scheme), over: dataSubtle)
+            let ink2 = resolvedSRGB("ink2", in: scheme)
+            let ink3 = resolvedSRGB("ink3", in: scheme)
+            let accentTextOnSubtle = resolveNS(Theme.accentTextOnSubtleNS, isDark: isDark)
+            let checkboxBorder = resolveNS(Theme.checkboxBorderNS, isDark: isDark)
+            let inkOnAccent = resolvedSRGB("inkOnAccent", in: scheme)
+            let accent = resolvedSRGB("accent", in: scheme)
+
+            XCTAssertGreaterThanOrEqual(cr(disabledInk, disabledFill), 4.5, "\(scheme) disabledInk on disabledFill")
+            XCTAssertGreaterThanOrEqual(cr(disabledInk, dataSurface), 4.5, "\(scheme) disabledInk on dataSurface")
+            XCTAssertGreaterThanOrEqual(cr(disabledInk, dataSubtle), 4.5, "\(scheme) disabledInk on dataSubtle")
+            XCTAssertGreaterThanOrEqual(cr(disabledInk, warnSoft), 4.5, "\(scheme) disabledInk on warnSoft")
+            XCTAssertGreaterThanOrEqual(cr(ink2, rowSelected), 4.5, "\(scheme) ink2 on rowSelected")
+            XCTAssertGreaterThanOrEqual(cr(accentTextOnSubtle, accentSoftOnSubtle), 4.5, "\(scheme) accentTextOnSubtle on accentSoft/dataSubtle")
+            XCTAssertGreaterThanOrEqual(cr(ink3, dataSurface), 4.5, "\(scheme) ink3 on dataSurface")
+            XCTAssertGreaterThanOrEqual(cr(checkboxBorder, dataSurface), 3.0, "\(scheme) checkboxBorder on dataSurface")
+            XCTAssertGreaterThanOrEqual(cr(checkboxBorder, dataSubtle), 3.0, "\(scheme) checkboxBorder on dataSubtle")
+            XCTAssertGreaterThanOrEqual(cr(inkOnAccent, accent), 7.0, "\(scheme) inkOnAccent on accent")
+            if isDark {
+                XCTAssertGreaterThanOrEqual(cr(ink2, hexSRGB(0x31343C)), 4.5, "dark ink2 on popover #31343C")
+                XCTAssertGreaterThanOrEqual(cr(disabledInk, hexSRGB(0x3B3C41)), 4.5, "dark disabledInk on toolbar glass #3B3C41")
+            }
+        }
+    }
+
     private static func close(_ resolved: [Float], _ token: [Float], _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(resolved.count, token.count, what, file: file, line: line)
         for (index, pair) in zip(resolved, token).enumerated() {

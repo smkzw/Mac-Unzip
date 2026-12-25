@@ -199,6 +199,17 @@
         }
       }
     },
+    "Finder 右键扩展": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder Extension"
+          }
+        }
+      }
+    },
     "Mac 解霸": {
       "extractionState": "manual",
       "localizations": {
@@ -584,6 +595,17 @@
         }
       }
     },
+    "从列表移除": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from List"
+          }
+        }
+      }
+    },
     "从压缩包移除 %lld 个项目？": {
       "extractionState": "manual",
       "localizations": {
@@ -602,6 +624,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remove from Archive…"
+          }
+        }
+      }
+    },
+    "从队列移除": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from Queue"
           }
         }
       }
@@ -749,6 +782,17 @@
         }
       }
     },
+    "全选": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select All"
+          }
+        }
+      }
+    },
     "全部": {
       "extractionState": "manual",
       "localizations": {
@@ -767,6 +811,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apply to all remaining conflicts"
+          }
+        }
+      }
+    },
+    "全部解压到…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract All to…"
           }
         }
       }
@@ -1053,6 +1108,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete password “%@”?"
+          }
+        }
+      }
+    },
+    "刷新": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh"
+          }
+        }
+      }
+    },
+    "前往根目录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to Archive Root"
           }
         }
       }
@@ -1530,6 +1607,28 @@
         }
       }
     },
+    "在 Finder 中显示解压结果": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Extracted Files in Finder"
+          }
+        }
+      }
+    },
+    "在系统设置中打开…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings…"
+          }
+        }
+      }
+    },
     "备注（可选）": {
       "extractionState": "manual",
       "localizations": {
@@ -1570,6 +1669,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "External symbolic links"
+          }
+        }
+      }
+    },
+    "外部符号链接，解压时会跳过": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External symlink; will be skipped on extraction"
           }
         }
       }
@@ -1827,6 +1937,17 @@
         }
       }
     },
+    "尚未收到操作": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No action received yet"
+          }
+        }
+      }
+    },
     "展开详情": {
       "extractionState": "manual",
       "localizations": {
@@ -1922,6 +2043,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extraction cancelled"
+          }
+        }
+      }
+    },
+    "已启用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled"
           }
         }
       }
@@ -2032,6 +2164,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld extracted, %2$lld skipped, %3$lld failed"
+          }
+        }
+      }
+    },
+    "已解压至：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extracted to: %@"
           }
         }
       }
@@ -2190,6 +2333,17 @@
         }
       }
     },
+    "当前未安装到“应用程序”文件夹，建议移至 /Applications 后再启用 Finder 扩展。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not installed in /Applications. Move the app to /Applications before enabling the Finder extension."
+          }
+        }
+      }
+    },
     "当前格式仅支持只读浏览，释放将用这 %lld 个项目创建新压缩包": {
       "extractionState": "manual",
       "localizations": {
@@ -2263,6 +2417,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quick Extract Beside Archive"
+          }
+        }
+      }
+    },
+    "快速解压到原目录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Extract Here"
           }
         }
       }
@@ -2542,13 +2707,68 @@
         }
       }
     },
-    "拷贝压缩包的路径": {
+    "拷贝包内路径": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Path in Archive"
+          }
+        }
+      }
+    },
+    "拷贝压缩包路径": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Copy Archive Path"
+          }
+        }
+      }
+    },
+    "拷贝文件名": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy File Name"
+          }
+        }
+      }
+    },
+    "拷贝文件夹名称": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Folder Name"
+          }
+        }
+      }
+    },
+    "拷贝路径": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Path"
+          }
+        }
+      }
+    },
+    "拷贝链接目标": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Link Target"
           }
         }
       }
@@ -3037,6 +3257,17 @@
         }
       }
     },
+    "最近一次收到操作": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last action received"
+          }
+        }
+      }
+    },
     "最近使用的目录": {
       "extractionState": "manual",
       "localizations": {
@@ -3088,6 +3319,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Some Items Couldn’t Be Written"
+          }
+        }
+      }
+    },
+    "未启用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disabled"
           }
         }
       }
@@ -3565,6 +3807,17 @@
         }
       }
     },
+    "添加文件到此文件夹…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Files to This Folder…"
+          }
+        }
+      }
+    },
     "添加文件到这个文件夹…": {
       "extractionState": "manual",
       "localizations": {
@@ -3950,17 +4203,6 @@
         }
       }
     },
-    "落盘至：%@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved to: %@"
-          }
-        }
-      }
-    },
     "西文（CP437）": {
       "extractionState": "manual",
       "localizations": {
@@ -4232,6 +4474,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extract Item to…"
+          }
+        }
+      }
+    },
+    "解压此文件夹到…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract This Folder to…"
+          }
+        }
+      }
+    },
+    "解压此项到…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract This Item to…"
           }
         }
       }
@@ -4672,6 +4936,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "This is a symbolic link and cannot be previewed directly."
+          }
+        }
+      }
+    },
+    "进入此文件夹": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open This Folder"
           }
         }
       }

@@ -234,6 +234,37 @@ final class DocumentSession: Redacted {
 
     func canPreview(_ id: Int) -> Bool { entry(id)?.isRegularFile == true }
 
+    /// Strict extractability check: unsafe paths, external symlinks, and any symlink
+    /// (including unread targets) cannot be extracted; folders require at least one
+    /// extractable descendant (or a real empty directory).
+    func canExtractNode(_ id: Int) -> Bool {
+        guard let tree, let node = tree.node(id) else { return false }
+        if node.isUnsafe || node.isExternalSymlink || node.isSymlink { return false }
+        if node.isDirectory {
+            let descendants = tree.descendants(of: id).filter { $0 != id }
+            if descendants.isEmpty { return !node.isImplied }
+            return descendants.contains { childID in
+                guard let child = tree.node(childID) else { return false }
+                return !child.isUnsafe && !child.isExternalSymlink && !child.isSymlink
+            }
+        }
+        return true
+    }
+
+    func hasExtractableItems(in ids: Set<Int>) -> Bool {
+        guard canOperate else { return false }
+        return ids.contains { canExtractNode($0) }
+    }
+
+    var canExtractCurrentScope: Bool {
+        switch extractionScope {
+        case .all:
+            return canOperate
+        case let .selected(ids):
+            return !ids.isEmpty && hasExtractableItems(in: ids)
+        }
+    }
+
     func canDelete(_ ids: [Int]) -> Bool {
         canEdit && !ids.isEmpty && ids.allSatisfy { tree?.node($0)?.isUnsafe == false }
     }
@@ -353,10 +384,10 @@ final class DocumentSession: Redacted {
         return true
     }
 
-    func chooseFilesToAdd() {
+    func chooseFilesToAdd(to directory: Int? = nil) {
         guard canEdit else { return }
-        let directory = folder
-        let target = snapshot(directory.map { [$0] } ?? [])
+        let targetDirectory = directory ?? folder
+        let target = snapshot(targetDirectory.map { [$0] } ?? [])
         let panel = NSOpenPanel()
         panel.appearance = NSApp.appearance
         panel.canChooseDirectories = true
@@ -366,7 +397,7 @@ final class DocumentSession: Redacted {
         Task { @MainActor in
             guard panel.runModal() == .OK else { return }
             guard validate(target) else { return }
-            add(panel.urls, to: directory)
+            add(panel.urls, to: targetDirectory)
         }
     }
     var name: String { url.lastPathComponent }
@@ -687,6 +718,8 @@ final class DocumentSession: Redacted {
     func extractSingleElsewhere(_ id: Int) { app.extract(self, scope: .selected([id]), askingWhere: true) }
     func extractToFolder(_ folder: URL) { app.extract(self, scope: extractionScope, toFolder: folder) }
     func extractSelectedElsewhere() { app.extract(self, scope: .selected(selection), askingWhere: true) }
+    func extractSelectionElsewhere(_ ids: Set<Int>) { app.extract(self, scope: .selected(ids), askingWhere: true) }
+    func extractSelectionBesideArchive(_ ids: Set<Int>) { extract(scope: .selected(ids), to: .besideArchive) }
 
     /// Clear guidance when a user attempts to drag out of a locked archive.
     func notifyLockedDrag() {
