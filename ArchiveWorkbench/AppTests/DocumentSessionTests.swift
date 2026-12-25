@@ -442,9 +442,14 @@ final class DocumentSessionTests: XCTestCase {
         try await settle { session.rows.isEmpty }
         XCTAssertTrue(session.selection.isEmpty)
         XCTAssertEqual(session.extractionScope, .selected([]))
+        session.reopen(encoding: .utf8)
+        try await settle { session.canOperate }
+        XCTAssertEqual(session.extractionScope, .selected([]))
         session.extractBesideArchive()
         XCTAssertFalse(session.busy)
         XCTAssertEqual(app.toast?.text, L("项目已变更，请重新选择。"))
+        session.selection = []
+        XCTAssertEqual(session.extractionScope, .all)
         let queue = ExtractionQueue(urls: [junk, unsafe], in: app)
         queue.start()
         AppPreferences.skipSystemJunk = false
@@ -453,6 +458,112 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(queue.doneCount, 0)
         XCTAssertEqual(queue.jobs.first?.report?.skippedSystemJunkCount, 5)
         XCTAssertEqual(queue.jobs.last?.report?.skippedUnsafe, 1)
+    }
+
+    func testFilteredSelectionStillRequiresReselectionAfterReopen() async throws {
+        let zip = root.appendingPathComponent("filtered.zip")
+        try runPython("""
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], 'w') as z:
+            for name in ['a.txt', 'b.txt', 'c.txt', '.DS_Store', 'd.txt']:
+                z.writestr(name, name)
+        """, arguments: [zip.path])
+        let destination = root.appendingPathComponent("output")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        AppPreferences.Destination.set(.folder(destination))
+        let session = try await opened(zip)
+        XCTAssertEqual(session.hiddenSystemJunkCount, 1)
+        session.select(0)
+        session.searchText = "b.txt"
+        try await settle { self.names(session) == ["b.txt"] }
+        XCTAssertEqual(session.extractionScope, .selected([]))
+        session.viewMode = .grid
+        session.reopen(encoding: .utf8)
+        try await settle { session.canOperate }
+        session.viewMode = .list
+        XCTAssertEqual(names(session), ["b.txt"])
+        XCTAssertEqual(session.extractionScope, .selected([]))
+
+        let trigger = SplitExtractMenuButton.MenuTriggerView(frame: .zero)
+        let menu = trigger.buildMenu(session: session, model: app)
+        let quick = try XCTUnwrap(menu.items.firstIndex { $0.keyEquivalent == "e" })
+        let before = try names(in: root)
+        let actions: [() -> Void] = [
+            { session.extractToFolder(destination) },
+            { session.extract() },
+            { session.extractBesideArchive() },
+            { session.extractElsewhere() },
+            { menu.performActionForItem(at: quick) },
+        ]
+        for action in actions {
+            app.toast = nil
+            action()
+            try await settle { !session.busy }
+            XCTAssertEqual(app.toast?.text, L("项目已变更，请重新选择。"))
+            XCTAssertNil(session.lastExtractionReport)
+            XCTAssertEqual(try names(in: destination), [])
+            XCTAssertEqual(try names(in: root), before)
+        }
+        session.searchText = ""
+        try await settle { session.matches == nil }
+        XCTAssertEqual(session.extractionScope, .selected([]))
+        session.select(1)
+        XCTAssertEqual(session.extractionScope, .selected([1]))
+        session.extract()
+        try await finished(session, "reselected file")
+        XCTAssertEqual(try names(in: destination), ["b.txt"])
+    }
+
+    private func duplicateArchive() throws -> URL {
+        let zip = root.appendingPathComponent("duplicates.zip")
+        try runPython("""
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], 'w') as z:
+            z.writestr('a.txt', b'one')
+            z.writestr('a.txt', b'two')
+            z.writestr('b.txt', b'three')
+        """, arguments: [zip.path])
+        return zip
+    }
+
+    func testDuplicatePathsKeepExactMembersAfterReopen() async throws {
+        let zip = try duplicateArchive()
+        let selections: [Set<Int>] = [[0], [1], [0, 1]]
+        for encoding in [LegacyEncodingPreference.automatic, .utf8] {
+            for ids in selections {
+                let session = try await opened(zip)
+                session.selection = ids
+                let version = session.archiveVersion
+                session.reopen(encoding: encoding)
+                try await settle { session.canOperate && session.archiveVersion > version }
+                XCTAssertEqual(session.selection, ids)
+                XCTAssertEqual(session.extractionScope, .selected(ids))
+                let destination = root.appendingPathComponent(UUID().uuidString)
+                try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+                session.extractToFolder(destination)
+                try await finished(session, "duplicate paths")
+                XCTAssertEqual(session.lastExtractionReport?.publishedFiles, ids.count)
+                let files = try names(in: destination)
+                XCTAssertEqual(files.count, ids.count)
+                let contents = try files.map { try Data(contentsOf: destination.appendingPathComponent($0)) }
+                XCTAssertEqual(Set(contents), Set(ids.map { Data(($0 == 0 ? "one" : "two").utf8) }))
+            }
+        }
+    }
+
+    func testReplacedArchiveRequiresReselection() async throws {
+        let zip = try duplicateArchive()
+        let session = try await opened(zip)
+        session.select(1)
+        try Data(contentsOf: zip).write(to: zip, options: .atomic)
+        session.reopen(encoding: .automatic)
+        try await settle { session.canOperate }
+        XCTAssertEqual(session.extractionScope, .selected([]))
+        session.extractBesideArchive()
+        XCTAssertFalse(session.busy)
+        XCTAssertEqual(app.toast?.text, L("项目已变更，请重新选择。"))
+        session.selectAll()
+        XCTAssertEqual(session.extractionScope, .selected([0, 1, 2]))
     }
 
     func testOldConfirmationsAndDestinationSnapshotCannotEditNewVersion() async throws {
@@ -551,6 +662,24 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertNotEqual(first, app.prompt?.id)
         XCTAssertEqual(second.inputs, [b])
         XCTAssertEqual(second.format, .zip)
+    }
+
+    func testDestinationAccessoryFollowsOpenPanelAppearance() async throws {
+        let previous = NSApp.appearance
+        defer { NSApp.appearance = previous }
+        let session = try await opened(try await fixture("appearance"))
+        app.setAppearance(.dark)
+        let (panel, accessory) = app.makeDestinationPanel(for: session, selection: [])
+        defer { panel.close() }
+        XCTAssertTrue(panel.accessoryView === accessory.view)
+        XCTAssertEqual(panel.appearance?.name, .darkAqua)
+        XCTAssertNil(accessory.view.appearance)
+        app.setAppearance(.light)
+        XCTAssertEqual(panel.appearance?.name, .aqua)
+        XCTAssertEqual(accessory.view.appearance?.name, .aqua)
+        app.setAppearance(.system)
+        XCTAssertNil(panel.appearance)
+        XCTAssertNil(accessory.view.appearance)
     }
 
     func testAppearancePersistsTogglesAndResets() throws {
@@ -911,12 +1040,14 @@ final class DocumentSessionTests: XCTestCase {
         let original = try await fixture("old")
         let updated = try await fixture("new")
         let session = try await opened(original)
+        session.select(session.rows[0].id)
         let version = session.archiveVersion
         let data = try Data(contentsOf: updated)
         try data.write(to: original, options: .atomic)
         session.rename(try XCTUnwrap(session.rows.first?.id), to: "renamed")
         try await settle("refresh changed source") { session.archiveVersion > version && session.rows.first?.name == "new" }
         guard case .failure = app.prompt else { return XCTFail("source change not shown") }
+        XCTAssertEqual(session.extractionScope, .selected([]))
         XCTAssertEqual(try Data(contentsOf: original), data)
     }
 

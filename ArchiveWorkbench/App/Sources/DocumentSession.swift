@@ -457,8 +457,7 @@ final class DocumentSession: Redacted {
         await beforeAdoption?(token)
         #endif
         let entries = opened.info.entries
-        // Entry IDs (including implied directory IDs) belong to one listing.
-        // Remember selected nodes themselves, never their expanded descendants.
+        // Edits can renumber entries and rename a selected folder or its ancestor.
         func updatedPath(_ id: Int) -> String? {
             guard let path = tree?.node(id)?.path else { return nil }
             for case let .rename(item, name) in plan?.operations ?? [] {
@@ -469,14 +468,42 @@ final class DocumentSession: Redacted {
             return path
         }
         let folderPath = folder.flatMap(updatedPath)
-        let paths = Set(selection.compactMap(updatedPath))
+        let oldTree = tree, previous = selection
+        let sameVersion = info?.version == opened.info.version
+        let paths = plan == nil ? [] : Set(previous.compactMap(updatedPath))
         let (built, restoredFolder, restoredSelection, summary) = await Task.detached(priority: .userInitiated) {
             let built = EntryTree(entries: entries)
             let folder = folderPath.flatMap { path in
                 built.nodes.firstIndex { $0.isDirectory && $0.path == path }
             }
-            let selected = paths.isEmpty ? Set<Int>() : Set(built.nodes.indices.filter { paths.contains(built.nodes[$0].path) })
-            return (built, folder, selected, ArchiveSafetySummary(archive: opened))
+            func restoreSelection() -> Set<Int> {
+                guard let oldTree, !previous.isEmpty else { return [] }
+                if sameVersion {
+                    // ArchiveKit guarantees stable member ordinals for one FileVersion.
+                    // A different decoding can still regroup a directory's members.
+                    guard oldTree.entryCount == built.entryCount else { return [] }
+                    for id in previous {
+                        guard let old = oldTree.node(id), let new = built.node(id),
+                              old.isDirectory == new.isDirectory, old.isImplied == new.isImplied else { return [] }
+                        if old.isDirectory, oldTree.descendants(of: id) != built.descendants(of: id) { return [] }
+                    }
+                    return previous
+                }
+                // Only our own edits have a known path mapping. Require a unique
+                // match on both sides, even if one of two duplicates was deleted.
+                guard paths.count == previous.count else { return [] }
+                let originals = Set(previous.compactMap { oldTree.node($0)?.path })
+                guard originals.count == previous.count,
+                      oldTree.nodes.count(where: { originals.contains($0.path) }) == previous.count else { return [] }
+                var remaining = paths
+                var selected = Set<Int>()
+                for id in built.nodes.indices where paths.contains(built.nodes[id].path) {
+                    guard remaining.remove(built.nodes[id].path) != nil else { return [] }
+                    selected.insert(id)
+                }
+                return remaining.isEmpty ? selected : []
+            }
+            return (built, folder, restoreSelection(), ArchiveSafetySummary(archive: opened))
         }.value
         guard operationID == token, !Task.isCancelled else { return }
         archiveVersion += 1
@@ -495,7 +522,10 @@ final class DocumentSession: Redacted {
         history = ([], [])
         navigating = true
         folder = restoredFolder
-        selection = restoredSelection
+        // An internal empty selection must not turn a restricted scope into .all.
+        let restricted = extractionScope != .all
+        selection = selection == previous ? restoredSelection : []
+        selectionWasFiltered = restricted && selection.isEmpty
         navigating = false
         lock = nil
         wrongPasswords = 0
@@ -1188,7 +1218,6 @@ final class DocumentSession: Redacted {
             guard operationID == token, !Task.isCancelled else { return }
             handle(error)
             if error as? ArchiveError == .sourceChanged {
-                selection = []
                 folder = nil
                 phase = .loading
                 await load(encoding, saveLabel: nil)

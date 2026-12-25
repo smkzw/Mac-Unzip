@@ -884,7 +884,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
             }
         }
 
-        private func buildMenu(session: DocumentSession, model: AppModel) -> NSMenu {
+        func buildMenu(session: DocumentSession, model: AppModel) -> NSMenu {
             let menu = NSMenu()
             let scope = session.extractionScope
             let target = session.snapshot(scope.ids)

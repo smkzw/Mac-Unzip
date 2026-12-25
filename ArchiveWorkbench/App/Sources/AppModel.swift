@@ -504,7 +504,10 @@ final class AppModel {
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
         for window in NSApp.windows {
-            if let panel = window as? NSOpenPanel { panel.appearance = NSApp.appearance }
+            if let panel = window as? NSOpenPanel {
+                panel.appearance = NSApp.appearance
+                panel.accessoryView?.appearance = NSApp.appearance
+            }
             window.contentView?.needsDisplay = true
             window.invalidateShadow()
         }
@@ -809,7 +812,6 @@ final class AppModel {
         panel.directoryURL = config.directoryURL
 
         let accessory = OpenPanelAccessoryController(session: session, selection: selection)
-        accessory.view.appearance = NSApp.appearance
         panel.accessoryView = accessory.view
         panel.isAccessoryViewDisclosed = config.isAccessoryViewDisclosed
         panel.delegate = accessory
