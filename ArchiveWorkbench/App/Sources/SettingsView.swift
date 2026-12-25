@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 
 /// Single-page preferences window aligned to Visual KV v1.1 + GEOM-01.
 struct SettingsView: View {
+    static let defaultSize = CGSize(width: 820, height: 880)
+
     var body: some View {
         ScrollView {
             VStack(spacing: 10) {
@@ -28,6 +30,7 @@ struct SettingsView: View {
                         CreationSettings()
                         CacheSettings()
                             .frame(maxHeight: .infinity, alignment: .top)
+                            .background(ToolbarFrameAnchor(id: "settings.cacheCard"))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     AboutSettings()
@@ -40,7 +43,7 @@ struct SettingsView: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(width: 820, height: 860)
+        .frame(width: Self.defaultSize.width, height: Self.defaultSize.height)
         .foregroundStyle(Theme.ink)
         .buttonStyle(SecondaryButtonStyle())
         .canvasWindow()

@@ -562,52 +562,80 @@ final class UIAlignAndDragTests: XCTestCase {
             }
         }
 
-        // 2. SettingsView (equal-height top cards, 34pt controls, full visibility without clipping)
+        // 2. SettingsView (equal-height top cards, 34pt controls, full visibility of bottom cards without clipping)
         let pbStore = PasswordBookStore(backend: InMemoryPasswordStorageBackend())
         let entry = try pbStore.save(password: "pw-demo", label: "CRO Alpha")
-        let settingsHosting = NSHostingController(rootView: SettingsView().environment(model))
-        let settingsWin = NSWindow(contentViewController: settingsHosting)
-        settingsWin.isReleasedWhenClosed = false
-        settingsWin.setContentSize(NSSize(width: 820, height: 860))
-        settingsWin.orderFront(nil)
-        defer { settingsWin.close() }
-        pumpLayout(settingsWin, duration: 0.35)
+        func assertSettingsLayout(for testModel: AppModel, expectedEntries: Int, label: String) throws {
+            XCTAssertEqual(testModel.passwordBook.entries().count, expectedEntries, "\(label) entry count mismatch")
+            let settingsWin = NSWindow(contentViewController: NSHostingController(rootView: SettingsView().environment(testModel)))
+            settingsWin.isReleasedWhenClosed = false
+            settingsWin.setContentSize(SettingsView.defaultSize)
+            settingsWin.orderFront(nil)
+            defer { settingsWin.close() }
 
-        let leftTop = try XCTUnwrap(findView(identifier: "settings.extractionCard", in: settingsWin.contentView))
-        let rightTop = try XCTUnwrap(findView(identifier: "settings.rightTopColumn", in: settingsWin.contentView))
-        let leftRect = screenFrame(of: leftTop, in: settingsWin)
-        let rightRect = screenFrame(of: rightTop, in: settingsWin)
-        print("GEOM-01 [Settings] topLeft.h=\(leftRect.height) topRight.h=\(rightRect.height)")
-        XCTAssertLessThanOrEqual(abs(leftRect.height - rightRect.height), 1.0, "Top settings cards unequal height")
-        try assertSameRowGeom(["settings.appearance"], in: settingsWin, expectedHeight: 34, label: "SettingsAppearance")
-        try assertSameRowGeom(["settings.finder.refresh", "settings.finder.openSystemSettings"], in: settingsWin, expectedHeight: 34, label: "SettingsFinderExtension")
-        try assertSameRowGeom(["settings.pb.addPassword", "settings.pb.addLabel", "settings.pb.addButton"], in: settingsWin, expectedHeight: 34, label: "SettingsPBAdd")
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                let caseLabel = "\(label)-\(appearance.rawValue)"
+                settingsWin.appearance = NSAppearance(named: appearance)
+                pumpLayout(settingsWin, duration: 0.35)
 
-        let contentRect = screenFrame(of: try XCTUnwrap(settingsWin.contentView), in: settingsWin)
-        let aboutRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.aboutCard", in: settingsWin.contentView)), in: settingsWin)
-        let resetRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.resetDefaultsButton", in: settingsWin.contentView)), in: settingsWin)
-        print("GEOM-01 [Settings] aboutMinY=\(aboutRect.minY) resetMinY=\(resetRect.minY) contentMinY=\(contentRect.minY)")
-        XCTAssertGreaterThanOrEqual(aboutRect.minY, contentRect.minY - 1.0, "Settings bottom About card clipped!")
-        XCTAssertGreaterThanOrEqual(resetRect.minY, contentRect.minY - 1.0, "Settings reset defaults button clipped!")
+                let contentView = try XCTUnwrap(settingsWin.contentView, "Missing contentView in \(caseLabel)")
+                XCTAssertNotNil(findSubview(of: NSScrollView.self, in: contentView), "SettingsView must retain ScrollView fallback in \(caseLabel)")
 
-        // Verify full visibility with 3 PasswordBook entries as well
+                let contentRect = screenFrame(of: contentView, in: settingsWin)
+                XCTAssertLessThanOrEqual(abs(contentRect.width - SettingsView.defaultSize.width), 1.0, "\(caseLabel) content width mismatch: \(contentRect.width)")
+                XCTAssertLessThanOrEqual(abs(contentRect.height - SettingsView.defaultSize.height), 1.0, "\(caseLabel) content height mismatch: \(contentRect.height)")
+
+                let leftTop = try XCTUnwrap(findView(identifier: "settings.extractionCard", in: contentView))
+                let rightTop = try XCTUnwrap(findView(identifier: "settings.rightTopColumn", in: contentView))
+                let leftRect = screenFrame(of: leftTop, in: settingsWin)
+                let rightRect = screenFrame(of: rightTop, in: settingsWin)
+                print("GEOM-01 [\(caseLabel)] topLeft.h=\(leftRect.height) topRight.h=\(rightRect.height)")
+                XCTAssertLessThanOrEqual(abs(leftRect.height - rightRect.height), 1.0, "Top settings cards unequal height in \(caseLabel)")
+                try assertSameRowGeom(["settings.appearance"], in: settingsWin, expectedHeight: 34, label: "\(caseLabel)-Appearance")
+                try assertSameRowGeom(["settings.finder.refresh", "settings.finder.openSystemSettings"], in: settingsWin, expectedHeight: 34, label: "\(caseLabel)-FinderExtension")
+                try assertSameRowGeom(["settings.pb.addPassword", "settings.pb.addLabel", "settings.pb.addButton"], in: settingsWin, expectedHeight: 34, label: "\(caseLabel)-PBAdd")
+
+                let cacheRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.cacheCard", in: contentView)), in: settingsWin)
+                let aboutRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.aboutCard", in: contentView)), in: settingsWin)
+                let resetRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.resetDefaultsButton", in: contentView)), in: settingsWin)
+                print("GEOM-01 [\(caseLabel)] content=\(contentRect) cacheMinY=\(cacheRect.minY) aboutMinY=\(aboutRect.minY) resetMinY=\(resetRect.minY) cacheMargin=\(cacheRect.minY - contentRect.minY) aboutMargin=\(aboutRect.minY - contentRect.minY)")
+
+                XCTAssertLessThanOrEqual(abs(cacheRect.minY - aboutRect.minY), 1.0, "Settings bottom cards misaligned in \(caseLabel)")
+
+                XCTAssertGreaterThanOrEqual(cacheRect.minY, contentRect.minY + 8.0, "Settings bottom Cache card lacks bottom margin in \(caseLabel)")
+                XCTAssertLessThanOrEqual(cacheRect.maxY, contentRect.maxY + 0.5, "Settings bottom Cache card clipped at top in \(caseLabel)")
+                XCTAssertGreaterThanOrEqual(cacheRect.minX, contentRect.minX - 0.5, "Settings bottom Cache card clipped at left in \(caseLabel)")
+                XCTAssertLessThanOrEqual(cacheRect.maxX, contentRect.maxX + 0.5, "Settings bottom Cache card clipped at right in \(caseLabel)")
+
+                XCTAssertGreaterThanOrEqual(aboutRect.minY, contentRect.minY + 8.0, "Settings bottom About card lacks bottom margin in \(caseLabel)")
+                XCTAssertLessThanOrEqual(aboutRect.maxY, contentRect.maxY + 0.5, "Settings bottom About card clipped at top in \(caseLabel)")
+                XCTAssertGreaterThanOrEqual(aboutRect.minX, contentRect.minX - 0.5, "Settings bottom About card clipped at left in \(caseLabel)")
+                XCTAssertLessThanOrEqual(aboutRect.maxX, contentRect.maxX + 0.5, "Settings bottom About card clipped at right in \(caseLabel)")
+
+                XCTAssertGreaterThanOrEqual(resetRect.minY, contentRect.minY + 8.0, "Settings reset defaults button lacks bottom margin in \(caseLabel)")
+                XCTAssertLessThanOrEqual(resetRect.maxY, contentRect.maxY + 0.5, "Settings reset defaults button clipped at top in \(caseLabel)")
+                XCTAssertGreaterThanOrEqual(resetRect.minY, aboutRect.minY - 0.5, "Settings reset defaults button extends below About card in \(caseLabel)")
+                XCTAssertLessThanOrEqual(resetRect.maxY, aboutRect.maxY + 0.5, "Settings reset defaults button extends above About card in \(caseLabel)")
+            }
+        }
+
+        let emptyModel = AppModel(
+            engine: ArchiveEngine(configuration: .ephemeral),
+            passwordBook: PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        )
+        try assertSettingsLayout(for: emptyModel, expectedEntries: 0, label: "Settings-0PB")
+
         let filledModel = AppModel(
             engine: ArchiveEngine(configuration: .ephemeral),
             passwordBook: PasswordBookStore(backend: InMemoryPasswordStorageBackend())
         )
         for i in 1...3 {
-            try filledModel.passwordBook.save(password: "pw-\(i)", label: "Key \(i)")
+            let saved = try filledModel.passwordBook.save(password: "pw-\(i)", label: "Key \(i)")
+            if i == 1 {
+                try filledModel.passwordBook.recordHit(id: saved.id, at: Date(timeIntervalSinceNow: -120))
+            }
         }
-        let filledSettingsWin = NSWindow(contentViewController: NSHostingController(rootView: SettingsView().environment(filledModel)))
-        filledSettingsWin.isReleasedWhenClosed = false
-        filledSettingsWin.setContentSize(NSSize(width: 820, height: 860))
-        filledSettingsWin.orderFront(nil)
-        defer { filledSettingsWin.close() }
-        pumpLayout(filledSettingsWin, duration: 0.35)
-        let filledContentRect = screenFrame(of: try XCTUnwrap(filledSettingsWin.contentView), in: filledSettingsWin)
-        let filledResetRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.resetDefaultsButton", in: filledSettingsWin.contentView)), in: filledSettingsWin)
-        print("GEOM-01 [Settings-3PB] resetMinY=\(filledResetRect.minY) contentMinY=\(filledContentRect.minY)")
-        XCTAssertGreaterThanOrEqual(filledResetRect.minY, filledContentRect.minY - 1.0, "Settings reset defaults button clipped with 3 password entries!")
+        try assertSettingsLayout(for: filledModel, expectedEntries: 3, label: "Settings-3PB")
 
         // PasswordBook inline edit row 34pt
         let vm = PasswordBookViewModel(store: pbStore)
