@@ -111,7 +111,7 @@ final class ExtractionQueue: Identifiable {
         var total = 0.0
         for job in jobs {
             switch job.state {
-            case .done, .partial, .skipped, .manuallySkipped, .failed: total += 1
+            case .done, .partial, .skipped, .manuallySkipped, .failed, .cancelled: total += 1
             case let .running(progress): total += progress
             default: break
             }
@@ -197,7 +197,6 @@ final class ExtractionQueue: Identifiable {
                 jobs[index].state = .locked(attempts: jobs[index].attempts)
             case .cancelled:
                 jobs[index].state = .cancelled
-                cancel()
             default:
                 jobs[index].state = .failed(Failure.from(error)?.title ?? L("失败"))
             }

@@ -371,11 +371,11 @@ final class DocumentSession: Redacted {
         guard planDrop(input).action != .reject else { return false }
         let plan = dropRouter.accept(input, editable: isEditable, archiveVersion: archiveVersion, directoryName: directory.flatMap { tree?.node($0)?.name })
         guard plan.action != .reject else { return false }
-        let archives = plan.affectedURLs.filter { !AppModel.isDirectory($0) && ArchiveFileTypes.isArchive($0) }
-        let files = plan.affectedURLs.filter { !archives.contains($0) }
-        if !archives.isEmpty {
-            if plan.extractArchives { app.extractAll(archives) }
-            else { app.receive(archives) }
+        let files = plan.files
+        if plan.extractArchives {
+            app.extractAll(plan.archives)
+        } else {
+            for archive in plan.archives { app.open(archive) }
         }
         if !files.isEmpty {
             if isEditable { add(files, to: plan.targetDirectory) }

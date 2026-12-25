@@ -41,17 +41,25 @@ enum ArchiveFileTypes {
     }
 
     private static func isFile(_ url: URL) -> Bool {
-        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
-        return values?.isDirectory == false && values?.isRegularFile == true
+        let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+        return values?.isSymbolicLink == false && values?.isRegularFile == true
     }
 
     static func archives(in urls: [URL]) -> [URL] {
+        classify(urls).archives
+    }
+
+    static func classify(_ urls: [URL]) -> (archives: [URL], files: [URL]) {
         var seen = Set<NSObject>()
-        return urls.compactMap(firstVolume).filter { url in
+        var archives = [URL]()
+        var files = [URL]()
+        for input in urls {
+            guard let url = firstVolume(of: input) else { files.append(input); continue }
             // Different spellings and hard links can refer to the same first volume.
             let values = try? url.resourceValues(forKeys: [.fileResourceIdentifierKey])
             let key = values?.fileResourceIdentifier as? NSObject ?? url.standardizedFileURL as NSURL
-            return seen.insert(key).inserted
+            if seen.insert(key).inserted { archives.append(url) }
         }
+        return (archives, files)
     }
 }

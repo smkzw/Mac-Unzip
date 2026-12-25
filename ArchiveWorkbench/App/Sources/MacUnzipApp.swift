@@ -114,6 +114,10 @@ enum MainAppWindow {
         set { attachedDocument = newValue }
     }
 
+    static func showIfNeeded() {
+        if document?.isVisible != true || document?.isMiniaturized == true { show() }
+    }
+
     static func show() {
         NSApp.unhide(nil)
         if let window = document, window.isVisible || window.isMiniaturized {
@@ -122,6 +126,8 @@ enum MainAppWindow {
             window.attachedSheet?.makeKeyAndOrderFront(nil)
         } else {
             open?(id: "main")
+            // A cached scene may be ordered back in without moving the drop view.
+            if let window = document { MacUnzipAppDelegate.shared?.installCloseGuard(on: window) }
         }
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -138,7 +144,7 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     private var launched = false
     private var draining = false
     private let services = ArchiveServiceProvider()
-    var allowImmediateTermination = false
+    fileprivate private(set) var terminationPending = false
     var closeGuard: MainWindowCloseGuard?
 
     override init() {
@@ -198,16 +204,20 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if allowImmediateTermination {
-            allowImmediateTermination = false
-            return .terminateNow
-        }
+        if terminationPending { return .terminateLater }
+        if closeGuard?.isClosing == true { return .terminateCancel }
         guard AppModel.shared.hasActiveTasks else { return .terminateNow }
-        if Self.confirmDiscardActiveTasks(forQuit: true, window: MainAppWindow.document) {
-            AppModel.shared.cancelAllActiveTasks()
-            return .terminateNow
+        guard Self.confirmDiscardActiveTasks(forQuit: true, window: MainAppWindow.document) else {
+            return .terminateCancel
         }
-        return .terminateCancel
+        terminationPending = true
+        Task { @MainActor in
+            let cleaned = await AppModel.shared.cancelAndWaitForActiveTasks()
+            terminationPending = false
+            sender.reply(toApplicationShouldTerminate: cleaned)
+            if !cleaned { wake() }
+        }
+        return .terminateLater
     }
 
     func installCloseGuard(on window: NSWindow) {
@@ -234,7 +244,7 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { MainAppWindow.show() }
+        MainAppWindow.showIfNeeded()
         return false
     }
 
@@ -261,7 +271,7 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             defer { draining = false }
             let model = AppModel.shared
-            while !pending.isEmpty, let window = MainAppWindow.document,
+            while !terminationPending, closeGuard?.isClosing != true, !pending.isEmpty, let window = MainAppWindow.document,
                   window.isVisible, !window.isMiniaturized, window.attachedSheet == nil,
                   model.prompt == nil {
                 installCloseGuard(on: window)
@@ -595,15 +605,22 @@ final class MainWindowCloseGuard: NSObject, NSWindowDelegate {
         return super.forwardingTarget(for: aSelector)
     }
 
+    private(set) var isClosing = false
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if AppModel.shared.hasActiveTasks {
-            guard MacUnzipAppDelegate.confirmDiscardActiveTasks(forQuit: false, window: sender) else {
-                return false
-            }
-            AppModel.shared.cancelAllActiveTasks()
-            MacUnzipAppDelegate.shared?.allowImmediateTermination = true
+        guard !isClosing, MacUnzipAppDelegate.shared?.terminationPending != true else { return false }
+        guard AppModel.shared.hasActiveTasks else {
+            return originalDelegate?.windowShouldClose?(sender) ?? true
         }
-        return originalDelegate?.windowShouldClose?(sender) ?? true
+        guard MacUnzipAppDelegate.confirmDiscardActiveTasks(forQuit: false, window: sender) else { return false }
+        isClosing = true
+        Task { @MainActor in
+            let cleaned = await AppModel.shared.cancelAndWaitForActiveTasks()
+            isClosing = false
+            if cleaned, sender.delegate === self { sender.performClose(nil) }
+            MacUnzipAppDelegate.shared?.wake()
+        }
+        return false
     }
 
     func windowWillClose(_ notification: Notification) {

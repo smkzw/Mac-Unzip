@@ -25,6 +25,8 @@ struct DropPlan: Sendable {
     let reason: String?
     let archiveVersion: Int
     let extractArchives: Bool
+    var archives: [URL] = []
+    var files: [URL] = []
 }
 
 /// Pure planning; only accepted batches are remembered. Validation never consumes a batch.
@@ -34,13 +36,13 @@ final class DropRouter {
 
     func plan(_ input: DropInput, editable: Bool = false, archiveVersion: Int = 0, directoryName: String? = nil) -> DropPlan {
         let urls = input.urls.filter(\.isFileURL)
-        let archives = urls.filter { !AppModel.isDirectory($0) && ArchiveFileTypes.isArchive($0) }
+        let (archives, files) = ArchiveFileTypes.classify(urls)
         var directory: Int?
         var inArchive = false
         if case let .archiveDirectory(_, nodeID) = input.target { directory = nodeID; inArchive = true }
         let action: DropPlan.Action
         if urls.isEmpty || urls.count != input.urls.count || urls.contains(where: { !FileManager.default.fileExists(atPath: $0.path) }) || (input.archiveVersion != nil && input.archiveVersion != archiveVersion) || accepted.contains(input.batchID) { action = .reject }
-        else if archives.count == urls.count { action = .openTabs }
+        else if files.isEmpty { action = .openTabs }
         else if !archives.isEmpty { action = .mixed }
         else { action = inArchive && editable ? .append : .create }
         let feedback: String
@@ -56,12 +58,13 @@ final class DropRouter {
             feedback = inArchive ? L("当前格式仅支持只读浏览，释放将用这 %lld 个项目创建新压缩包", urls.count) : L("释放以用这 %lld 个项目创建压缩包", urls.count)
         case .mixed:
             feedback = input.modifiers.contains(.option)
-                ? L("释放以先批量解压 %lld 个压缩包，再处理 %lld 个普通项目", archives.count, urls.count - archives.count)
-                : L("释放以打开 %lld 个压缩包，并处理 %lld 个普通项目", archives.count, urls.count - archives.count)
+                ? L("释放以先批量解压 %lld 个压缩包，再处理 %lld 个普通项目", archives.count, files.count)
+                : L("释放以打开 %lld 个压缩包，并处理 %lld 个普通项目", archives.count, files.count)
         }
         return DropPlan(action: action, affectedURLs: urls, targetDirectory: directory,
                         feedback: feedback, reason: action == .reject ? "empty or duplicate batch" : nil,
-                        archiveVersion: archiveVersion, extractArchives: input.modifiers.contains(.option))
+                        archiveVersion: archiveVersion, extractArchives: input.modifiers.contains(.option),
+                        archives: archives, files: files)
     }
 
     func accept(_ input: DropInput, editable: Bool = false, archiveVersion: Int = 0, directoryName: String? = nil) -> DropPlan {

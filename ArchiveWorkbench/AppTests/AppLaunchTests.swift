@@ -69,8 +69,11 @@ final class AppLaunchTests: XCTestCase {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
             XCTAssertFalse(ArchiveFileTypes.isArchiveFile(dir))
         }
-        let link = root.appendingPathComponent("link")
+        let orphan = root.appendingPathComponent("orphan.002")
+        try Data().write(to: orphan)
+        let link = root.appendingPathComponent("link.zip")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: files[0])
+        XCTAssertTrue(ArchiveFileTypes.archives(in: [link, orphan]).isEmpty)
         let alias = root.appendingPathComponent("directoryAlias")
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root)
         XCTAssertEqual(FinderActionPayload(action: .open, paths: files.map(\.path)).validatedURLs(), files)

@@ -171,20 +171,33 @@ enum RecentArchives {
     private static let key = "recent.archives"
     static let limit = 12
 
-    static func list() -> [URL] {
+    private static func canonical(_ url: URL) -> URL {
+        url.resolvingSymlinksInPath().standardizedFileURL
+    }
+
+    private static func stored() -> [URL] {
         let paths = UserDefaults.standard.stringArray(forKey: key) ?? []
-        return paths.map { URL(fileURLWithPath: $0, isDirectory: false) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        var seen = Set<URL>()
+        let urls = paths.map { canonical(URL(fileURLWithPath: $0, isDirectory: false)) }
+            .filter { seen.insert($0).inserted }
+        let normalized = urls.map(\.path)
+        if normalized != paths { UserDefaults.standard.set(normalized, forKey: key) }
+        return urls
+    }
+
+    static func list() -> [URL] {
+        stored().filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     static func note(_ url: URL) {
-        var paths = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != url.path }
-        paths.insert(url.path, at: 0)
-        UserDefaults.standard.set(Array(paths.prefix(limit)), forKey: key)
+        let first = canonical(url)
+        let urls = [first] + stored().filter { $0 != first }
+        UserDefaults.standard.set(urls.prefix(limit).map(\.path), forKey: key)
     }
 
     static func remove(_ url: URL) {
-        let paths = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != url.path }
-        UserDefaults.standard.set(paths, forKey: key)
+        let target = canonical(url)
+        UserDefaults.standard.set(stored().filter { $0 != target }.map(\.path), forKey: key)
     }
 
     static func clear() {
@@ -692,6 +705,7 @@ final class AppModel {
     // MARK: Tabs
 
     func open(_ url: URL, password: SecurePassword? = nil, retryFailed: Bool = false) {
+        ensureDocumentWindow()
         RecentArchives.note(url)
         if let existing = sessions.first(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }) {
             current = existing
@@ -783,14 +797,14 @@ final class AppModel {
         if zipTask != nil || sessions.contains(where: \.busy) { return true }
         if dragExports.contains(where: \.isCancellable) { return true }
         switch prompt {
-        case let .queue(queue): return queue.isRunning && !queue.isCancelled
+        case let .queue(queue): return queue.isRunning
         case let .create(create): return create.isRunning
         default: return false
         }
     }
 
     func cancelAllActiveTasks() {
-        cancelQuickZip()
+        for job in zipJobs { job.worker.cancel() }
         for session in sessions where session.busy {
             session.cancel()
         }
@@ -802,6 +816,18 @@ final class AppModel {
         case let .create(create): create.cancel()
         default: break
         }
+    }
+
+    // Write operations retain their busy state until ArchiveKit has rolled back
+    // publication and removed its staging directories. Keep the main actor free.
+    func cancelAndWaitForActiveTasks(timeout: Duration = .seconds(5)) async -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        cancelAllActiveTasks()
+        while hasActiveTasks {
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
     }
 
     static func isTextInputResponder(_ responder: NSResponder?) -> Bool {
@@ -825,17 +851,16 @@ final class AppModel {
 
     @discardableResult
     func receive(_ input: DropInput) -> Bool {
+        ensureDocumentWindow()
         if case let .archiveDirectory(id, nodeID) = input.target {
             guard let session = sessions.first(where: { $0.id == id }) else { return false }
             return session.drop(input.urls, into: nodeID, batchID: input.batchID, expectedVersion: input.archiveVersion, modifiers: input.modifiers)
         }
         let plan = dropRouter.accept(input)
         guard plan.action != .reject else { return false }
-        let archives = plan.affectedURLs.filter { !Self.isDirectory($0) && ArchiveFileTypes.isArchive($0) }
-        if plan.extractArchives && !archives.isEmpty { extractAll(archives) }
-        else { for archive in archives { open(archive) } }
-        let files = plan.affectedURLs.filter { !archives.contains($0) }
-        if !files.isEmpty { enqueuePrompt(.create(CreateModel(inputs: files, in: self))) }
+        if plan.extractArchives { extractAll(plan.archives) }
+        else { for archive in plan.archives { open(archive) } }
+        if !plan.files.isEmpty { createArchive(inputs: plan.files) }
         return true
     }
 
@@ -857,11 +882,6 @@ final class AppModel {
 
     func reveal(_ url: URL) {
         NSWorkspace.shared.activateFileViewerSelecting([url])
-    }
-
-    static func isDirectory(_ url: URL) -> Bool {
-        var info = stat()
-        return url.withUnsafeFileSystemRepresentation { $0.map { lstat($0, &info) } ?? -1 } == 0 && info.st_mode & S_IFMT == S_IFDIR
     }
 
     // MARK: Extraction
@@ -1020,12 +1040,25 @@ final class AppModel {
         }
     }
 
+    private func ensureDocumentWindow() {
+        if self === AppModel.shared { MainAppWindow.showIfNeeded() }
+    }
+
+    // A content-type whitelist alone cannot admit an arbitrary numbered part.
+    @MainActor private final class ArchivePanelFilter: NSObject, NSOpenSavePanelDelegate {
+        static let shared = ArchivePanelFilter()
+        func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
+            url.hasDirectoryPath || ArchiveFileTypes.isArchive(url)
+        }
+    }
+
     func chooseArchives() {
+        ensureDocumentWindow()
         let panel = NSOpenPanel()
         panel.appearance = NSApp.appearance
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = ArchiveFileTypes.contentTypes
+        panel.delegate = ArchivePanelFilter.shared
         panel.directoryURL = recentsFolder()
         Task { @MainActor in
             guard panel.runModal() == .OK else { return }
@@ -1035,11 +1068,12 @@ final class AppModel {
 
     /// Archives picked to be extracted all at once, without being opened.
     func chooseToExtract() {
+        ensureDocumentWindow()
         let panel = NSOpenPanel()
         panel.appearance = NSApp.appearance
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = ArchiveFileTypes.contentTypes
+        panel.delegate = ArchivePanelFilter.shared
         panel.directoryURL = recentsFolder()
         panel.message = L("选中的压缩包会各自解压到所在的文件夹。")
         Task { @MainActor in
@@ -1053,6 +1087,7 @@ final class AppModel {
     }
 
     func createArchive(inputs: [URL] = [], format: CreationRequest.Format? = nil) {
+        ensureDocumentWindow()
         enqueuePrompt(.create(CreateModel(inputs: inputs, in: self, format: format)))
     }
 
@@ -1152,23 +1187,25 @@ final class AppModel {
         let name: String
         var fraction: Double?
     }
-    private(set) var zipTask: ZipTask?
-    @ObservationIgnored private var zipWorker: Task<Void, Never>?
-    func cancelQuickZip() { zipWorker?.cancel() }
+    private var zipJobs: [(job: ZipTask, worker: Task<Void, Never>)] = []
+    var zipTask: ZipTask? { zipJobs.first?.job }
+    func cancelQuickZip() { zipJobs.first?.worker.cancel() }
 
     private func quickZip(_ urls: [URL], folder: URL) async {
         let name = CreateModel.suggestedName(for: urls)
         let request = CreationRequest(folder: folder, name: name, format: .zip, inputs: urls)
         let job = ZipTask(folder: folder, name: name)
-        zipTask = job
-        defer { zipTask = nil; zipWorker = nil }
-        zipWorker = Task { [self] in
+        let previous = zipJobs.last?.worker
+        let worker = Task { [self] in
+            await previous?.value
+            defer { zipJobs.removeFirst() }
+            guard !Task.isCancelled else { return }
             do {
                 // ArchiveKit chooses a unique stem, tests the temporary ZIP and
                 // publishes exclusively, including if another writer races us.
                 let result = try await engine.create(request) { [weak self] update in
                     Task { @MainActor [weak self] in
-                        if self?.zipTask?.id == job.id { self?.zipTask?.fraction = update.fraction }
+                        if self?.zipTask?.id == job.id { self?.zipJobs[0].job.fraction = update.fraction }
                     }
                 }
                 let output = result.archives[0]
@@ -1180,12 +1217,16 @@ final class AppModel {
                 else { notify("xmark.circle", L("已取消")) }
             }
         }
-        await zipWorker?.value
+        zipJobs.append((job, worker))
+        await worker.value
     }
 
     /// Several archives, one after another, each next to where it is.
     func extractAll(_ urls: [URL], destination: ExtractionDestination = .besideArchive) {
-        enqueuePrompt(.queue(ExtractionQueue(urls: urls, in: self, destination: destination)))
+        let archives = ArchiveFileTypes.archives(in: urls)
+        guard !archives.isEmpty else { return }
+        ensureDocumentWindow()
+        enqueuePrompt(.queue(ExtractionQueue(urls: archives, in: self, destination: destination)))
     }
 
     /// An archive stored inside another one: unpacked for a moment, opened in its own tab.

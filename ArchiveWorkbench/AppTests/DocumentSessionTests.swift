@@ -791,6 +791,216 @@ final class DocumentSessionTests: XCTestCase {
         }
     }
 
+    func testSplitVolumeOpenDropAndBatchUseOnlyTheFirstVolume() async throws {
+        let payload = root.appendingPathComponent("payload.bin")
+        try Self.noise(count: 1_100_000).write(to: payload)
+        var request = CreationRequest(folder: root, name: "split", format: .sevenZip, inputs: [payload])
+        request.volumeMegabytes = 1
+        request.level = 0
+        let parts = try await app.engine.create(request).archives
+        guard parts.count == 2 else { return XCTFail("Expected two volumes") }
+        let first = root.appendingPathComponent("分卷 #A.7Z.001")
+        let second = root.appendingPathComponent("分卷 #A.7Z.002")
+        try FileManager.default.moveItem(at: parts[0], to: first)
+        try FileManager.default.moveItem(at: parts[1], to: second)
+
+        let shared = AppModel.shared
+        let delegate = try XCTUnwrap(MacUnzipAppDelegate.shared)
+        delegate.application(NSApp, open: [second])
+        try await settle("ordinary open") { shared.current?.canOperate == true || shared.prompt != nil }
+        defer {
+            if let session = shared.current, session.url == first { shared.close(session) }
+            shared.prompt = nil
+        }
+        XCTAssertNil(shared.prompt)
+        XCTAssertEqual(shared.current?.url, first)
+        XCTAssertEqual(shared.current?.info?.entries.map(\.name), ["payload.bin"])
+
+        app.receive([first, second])
+        XCTAssertNil(app.prompt)
+        XCTAssertEqual(app.sessions.map(\.url), [first])
+        let session = try XCTUnwrap(app.current)
+        try await settle { session.canOperate }
+        XCTAssertTrue(session.drop([second], modifiers: []))
+        XCTAssertNil(app.prompt)
+        XCTAssertTrue(app.receive(DropInput(batchID: "split", urls: [second, first, payload], target: .welcome)))
+        guard case let .create(create) = app.prompt else { return XCTFail("Missing ordinary input") }
+        XCTAssertEqual(create.inputs, [payload])
+        app.prompt = nil
+        XCTAssertTrue(app.receive(DropInput(batchID: "batch", urls: [second, first], target: .tabBar, modifiers: .option)))
+        guard case let .queue(queue) = app.prompt else { return XCTFail("Expected batch") }
+        XCTAssertEqual(queue.jobs.map(\.url), [first])
+        app.prompt = nil
+        app.extractAll([second, first])
+        guard case let .queue(direct) = app.prompt else { return XCTFail("Expected direct batch") }
+        XCTAssertEqual(direct.jobs.map(\.url), [first])
+        direct.start()
+        try await settle { !direct.isRunning }
+        XCTAssertEqual(direct.doneCount, 1)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("payload 2.bin")), try Data(contentsOf: payload))
+    }
+
+    func testRecentsCanonicalizeExistingAndNewTemporaryAliases() async throws {
+        let path = "/tmp/MacUnzipTests-\(UUID().uuidString).zip"
+        let short = URL(fileURLWithPath: path)
+        let full = URL(fileURLWithPath: "/private" + path)
+        let archive = try await fixture("alias")
+        try Data(contentsOf: archive).write(to: short)
+        defer { try? FileManager.default.removeItem(at: short) }
+        let canonical = full.resolvingSymlinksInPath().standardizedFileURL
+        UserDefaults.standard.set([path, full.path], forKey: "recent.archives")
+        XCTAssertEqual(RecentArchives.list(), [canonical])
+        XCTAssertEqual(UserDefaults.standard.stringArray(forKey: "recent.archives"), [canonical.path])
+        app.open(short)
+        app.open(full)
+        try await settle { app.current?.canOperate == true }
+        XCTAssertEqual(app.sessions.count, 1)
+        XCTAssertEqual(RecentArchives.list(), [canonical])
+        RecentArchives.remove(short)
+        XCTAssertTrue(RecentArchives.list().isEmpty)
+    }
+
+    func testQueueConflictCancelAffectsOneJobAndAllowsRetry() async throws {
+        let first = try await fixture("one")
+        let second = try await fixture("two")
+        let folder = root.appendingPathComponent("target")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let existing = folder.appendingPathComponent("one")
+        try Data("reserved".utf8).write(to: existing)
+        let parent = try XCTUnwrap(MainAppWindow.document)
+        AppPreferences.defaultConflictPolicy = .ask
+        let queue = ExtractionQueue(urls: [first, second], in: app, destination: .into(folder))
+        queue.start()
+        try await settle("first conflict", timeout: 5) { parent.attachedSheet != nil || !queue.isRunning }
+        let sheet = try XCTUnwrap(parent.attachedSheet?.contentViewController as? NSHostingController<ConflictSheetView>)
+        XCTAssertEqual(queue.jobs[1].state, .waiting)
+        sheet.rootView.decide(.cancel)
+        try await settle { !queue.isRunning }
+        XCTAssertFalse(queue.isCancelled)
+        XCTAssertEqual(queue.jobs[0].state, .cancelled)
+        XCTAssertEqual(queue.cancelledCount, 1)
+        XCTAssertEqual(queue.doneCount, 1)
+        XCTAssertEqual(QueueView.headerTitle(for: queue), L("解压完成（含例外）"))
+        XCTAssertEqual(try Data(contentsOf: existing), Data("reserved".utf8))
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("two/README.md")), Data("readme".utf8))
+        try FileManager.default.removeItem(at: existing)
+        queue.retry(at: 0)
+        try await settle { !queue.isRunning }
+        XCTAssertEqual(queue.doneCount, 2)
+        XCTAssertEqual(queue.cancelledCount, 0)
+    }
+
+    func testQuickZipFIFOTracksSecondJobAndPreservesBothOutputs() async throws {
+        let input = root.appendingPathComponent("twice.txt")
+        try Self.noise(count: 512_000).write(to: input)
+        let first = Task { await self.app.performFinderAction(.compressZip, on: [input]) }
+        try await settle { app.zipTask != nil }
+        let firstID = try XCTUnwrap(app.zipTask?.id)
+        let second = Task { await self.app.performFinderAction(.compressZip, on: [input]) }
+        await first.value
+        XCTAssertTrue(app.hasActiveTasks)
+        XCTAssertNotEqual(try XCTUnwrap(app.zipTask?.id), firstID)
+        await second.value
+        XCTAssertFalse(app.hasActiveTasks)
+        for name in ["twice.zip", "twice 2.zip"] {
+            let archive = try await app.engine.open(root.appendingPathComponent(name))
+            XCTAssertEqual(archive.info.entries.map(\.name), ["twice.txt"])
+            let problems = try await archive.verify()
+            XCTAssertTrue(problems.isEmpty)
+        }
+    }
+
+    func testShutdownWaitsForCancelledQueueAndSessionStaging() async throws {
+        let first = try await fixture("staging")
+        let second = try await fixture("waiting")
+        let main = try XCTUnwrap(MainAppWindow.document)
+        AppPreferences.defaultConflictPolicy = .ask
+        app.open(first)
+        let session = try XCTUnwrap(app.current)
+        try await settle { session.canOperate }
+        session.extract(to: .besideArchive)
+        try await settle { main.attachedSheet != nil }
+        app.extractAll([first, second])
+        guard case let .queue(queue) = app.prompt else { return XCTFail("Expected batch") }
+        queue.start()
+        func staging() -> [String] {
+            (try? names(in: root).filter { $0.hasPrefix(".macunzip-partial-") }) ?? []
+        }
+        try await settle("two real extractions", timeout: 5) { staging().count == 2 }
+        let cleaned = await app.cancelAndWaitForActiveTasks()
+        XCTAssertTrue(cleaned)
+        XCTAssertTrue(staging().isEmpty)
+        XCTAssertFalse(app.hasActiveTasks)
+        XCTAssertFalse(queue.isRunning)
+        XCTAssertTrue(queue.isCancelled)
+        XCTAssertEqual(queue.cancelledCount, 2)
+        XCTAssertNil(main.attachedSheet)
+    }
+
+    func testDockAndCreateRestoreDocumentWithSettingsVisible() async throws {
+        let delegate = try XCTUnwrap(MacUnzipAppDelegate.shared)
+        let shared = AppModel.shared
+        let openSettings = try XCTUnwrap(MainAppWindow.openSettings)
+        openSettings()
+        func settingsWindow() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }
+        }
+        try await settle("settings") { settingsWindow() != nil }
+        let settings = try XCTUnwrap(settingsWindow())
+        defer { shared.prompt = nil; settings.close() }
+        let main = try XCTUnwrap(MainAppWindow.document)
+        main.performClose(nil)
+        try await settle("closed before Dock reopen", timeout: 5) { !main.isVisible && MainAppWindow.document == nil }
+        XCTAssertTrue(settings.isVisible)
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true))
+        try await settle("Dock reopen", timeout: 5) { MainAppWindow.document?.isVisible == true }
+        let reopened = try XCTUnwrap(MainAppWindow.document)
+        XCTAssertTrue(reopened.delegate is MainWindowCloseGuard)
+        reopened.performClose(nil)
+        try await settle("closed before create", timeout: 5) { !reopened.isVisible && MainAppWindow.document == nil }
+        XCTAssertTrue(settings.isVisible)
+        shared.createArchive()
+        try await settle("create sheet", timeout: 5) { MainAppWindow.document?.attachedSheet?.isVisible == true }
+        guard case .create = shared.prompt else { return XCTFail("Expected create sheet") }
+        shared.prompt = nil
+        try await settle("dismiss create", timeout: 5) { MainAppWindow.document?.attachedSheet == nil }
+    }
+
+    func testConfirmedWindowCloseWaitsForRealQuickZipCleanup() async throws {
+        let shared = AppModel.shared
+        let main = try XCTUnwrap(MainAppWindow.document)
+        let guardProxy = try XCTUnwrap(main.delegate as? MainWindowCloseGuard)
+        let settings = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 120),
+                                styleMask: .titled, backing: .buffered, defer: false)
+        settings.isReleasedWhenClosed = false
+        settings.orderFront(nil)
+        defer { settings.close(); shared.toast = nil }
+        let input = root.appendingPathComponent("cancel.bin")
+        let block = Self.noise(count: 128 << 10)
+        var bytes = Data()
+        for _ in 0..<256 { bytes.append(block) }
+        try bytes.write(to: input)
+        let request = Task { await shared.performFinderAction(.compressZip, on: [input]) }
+        func staging() -> [String] { (try? names(in: root).filter { $0.hasPrefix(".macunzip-tmp-") }) ?? [] }
+        try await settle("real compression", timeout: 5) { !staging().isEmpty }
+        // Answer the actual confirmation alert without driving another application.
+        let confirm = Timer(timeInterval: 0.05, repeats: false) { _ in
+            MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertSecondButtonReturn) }
+        }
+        RunLoop.main.add(confirm, forMode: .modalPanel)
+        defer { confirm.invalidate() }
+        main.performClose(nil)
+        XCTAssertTrue(main.isVisible)
+        XCTAssertTrue(guardProxy.isClosing)
+        try await settle("deferred close", timeout: 7) { !main.isVisible }
+        XCTAssertFalse(shared.hasActiveTasks)
+        XCTAssertTrue(staging().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("cancel.zip").path))
+        await request.value
+        MainAppWindow.show()
+        try await settle { MainAppWindow.document?.isVisible == true }
+    }
+
     private func submitFinder(_ action: FinderAction, _ urls: [URL]) async throws {
         let payload = FinderActionPayload(action: action, paths: urls.map(\.path))
         let url = try XCTUnwrap(payload.encodedURL())

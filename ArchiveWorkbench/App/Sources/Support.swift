@@ -283,7 +283,7 @@ extension ArchiveFileTypes {
     }
 
     static func isArchive(_ url: URL) -> Bool {
-        extensions.contains(url.pathExtension.lowercased())
+        isArchiveFile(url)
     }
 
     static func isArchive(path: String) -> Bool {
