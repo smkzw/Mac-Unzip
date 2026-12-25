@@ -177,6 +177,17 @@
         }
       }
     },
+    "7z 压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7z Archive"
+          }
+        }
+      }
+    },
     "AES-256（推荐）": {
       "extractionState": "manual",
       "localizations": {
@@ -184,6 +195,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "AES-256 (Recommended)"
+          }
+        }
+      }
+    },
+    "Excel 表格": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excel Spreadsheet"
           }
         }
       }
@@ -199,6 +221,61 @@
         }
       }
     },
+    "Markdown 文档": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown Document"
+          }
+        }
+      }
+    },
+    "PDF 文稿": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF Document"
+          }
+        }
+      }
+    },
+    "PowerPoint 演示文稿": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PowerPoint Presentation"
+          }
+        }
+      }
+    },
+    "RAR 压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RAR Archive"
+          }
+        }
+      }
+    },
+    "TAR 归档": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR Archive"
+          }
+        }
+      }
+    },
     "Windows、macOS 和 Linux 都能直接打开。": {
       "extractionState": "manual",
       "localizations": {
@@ -210,6 +287,17 @@
         }
       }
     },
+    "Word 文稿": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Word Document"
+          }
+        }
+      }
+    },
     "ZIP 仅支持英文、数字和符号密码": {
       "extractionState": "manual",
       "localizations": {
@@ -217,6 +305,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "ZIP passwords support ASCII letters, numbers, and symbols only."
+          }
+        }
+      }
+    },
+    "ZIP 压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP Archive"
           }
         }
       }
@@ -349,6 +448,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Store"
+          }
+        }
+      }
+    },
+    "不可用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable"
           }
         }
       }
@@ -870,6 +980,17 @@
         }
       }
     },
+    "切换浅色与深色外观": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch Between Light and Dark"
+          }
+        }
+      }
+    },
     "列表": {
       "extractionState": "manual",
       "localizations": {
@@ -910,6 +1031,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete"
+          }
+        }
+      }
+    },
+    "删除密码“%@”？": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete password “%@”?"
           }
         }
       }
@@ -1354,6 +1486,17 @@
         }
       }
     },
+    "图标": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icons"
+          }
+        }
+      }
+    },
     "在 Finder 中显示": {
       "extractionState": "manual",
       "localizations": {
@@ -1570,6 +1713,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Set MacUnzip as the Default for %@?"
+          }
+        }
+      }
+    },
+    "将从本机 macOS 钥匙串中移除“%@”，后续打开对应加密压缩包时需要重新输入密码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” will be removed from your local macOS Keychain. You’ll need to enter the password again next time you open a matching encrypted archive."
           }
         }
       }
@@ -1882,24 +2036,13 @@
         }
       }
     },
-    "没有可安全解压的项目": {
+    "已跳过 %lld 条损坏记录，其余密码仍可正常使用。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No items can be safely extracted"
-          }
-        }
-      }
-    },
-    "所选项目均为已排除的系统文件，请选择其他文件。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All selected items are excluded system files. Choose other files."
+            "value": "Skipped %lld records due to corruption. Remaining passwords are still available."
           }
         }
       }
@@ -1922,6 +2065,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld selected · %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "已隐藏 %lld 个系统文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld system items hidden"
           }
         }
       }
@@ -2179,6 +2333,17 @@
         }
       }
     },
+    "所选项目均为已排除的系统文件，请选择其他文件。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All selected items are excluded system files. Choose other files."
+          }
+        }
+      }
+    },
     "打开": {
       "extractionState": "manual",
       "localizations": {
@@ -2186,17 +2351,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open"
-          }
-        }
-      }
-    },
-    "打开临时副本（修改不会写回压缩包）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open temporary copy (changes will not be saved back to the archive)"
           }
         }
       }
@@ -2740,6 +2894,17 @@
         }
       }
     },
+    "无法预览": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview unavailable"
+          }
+        }
+      }
+    },
     "日文（Shift-JIS）": {
       "extractionState": "manual",
       "localizations": {
@@ -2795,6 +2960,17 @@
         }
       }
     },
+    "显示系统文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show System Files"
+          }
+        }
+      }
+    },
     "智能创建同名文件夹": {
       "extractionState": "manual",
       "localizations": {
@@ -2802,6 +2978,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Create Containing Folder Automatically"
+          }
+        }
+      }
+    },
+    "暂时无法访问本机钥匙串密码本": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to access the local Keychain Password Book right now"
           }
         }
       }
@@ -3103,6 +3290,17 @@
         }
       }
     },
+    "正在解压或修改压缩包，请等待完成或先取消任务。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extraction or editing is in progress. Wait for it to finish or cancel the task first."
+          }
+        }
+      }
+    },
     "正在解压选中的项目…": {
       "extractionState": "manual",
       "localizations": {
@@ -3202,17 +3400,6 @@
         }
       }
     },
-    "每次选择文件夹": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask for Folder Each Time"
-          }
-        }
-      }
-    },
     "没有任何改动。": {
       "extractionState": "manual",
       "localizations": {
@@ -3231,6 +3418,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "No Matching Items"
+          }
+        }
+      }
+    },
+    "没有可安全解压的项目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No items can be safely extracted"
           }
         }
       }
@@ -3367,17 +3565,6 @@
         }
       }
     },
-    "点按主按钮默认执行": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Default Action for Main Button"
-          }
-        }
-      }
-    },
     "版本": {
       "extractionState": "manual",
       "localizations": {
@@ -3418,50 +3605,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Protect with a password"
-          }
-        }
-      }
-    },
-    "画廊": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gallery"
-          }
-        }
-      }
-    },
-    "画廊 · 显示 %lld 个媒体文件夹 · %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gallery · Showing %1$lld media folders · %2$@"
-          }
-        }
-      }
-    },
-    "画廊 · 显示 %lld 个媒体项目 · %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gallery · Showing %1$lld media items · %2$@"
-          }
-        }
-      }
-    },
-    "画廊 · 显示 %lld 个媒体项目，%lld 个文件夹 · %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gallery · Showing %1$lld media items, %2$lld folders · %3$@"
           }
         }
       }
@@ -4005,6 +4148,17 @@
         }
       }
     },
+    "解压时将跳过 %lld 个不安全路径和 %lld 个外部链接。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extraction will skip %1$lld unsafe paths and %2$lld external links."
+          }
+        }
+      }
+    },
     "解压时自动跳过": {
       "extractionState": "manual",
       "localizations": {
@@ -4023,6 +4177,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extract Item to…"
+          }
+        }
+      }
+    },
+    "解压设置…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extraction Settings…"
           }
         }
       }
@@ -4126,6 +4291,28 @@
         }
       }
     },
+    "请确认系统钥匙串已解锁且未拒绝访问，随后重新打开设置重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make sure your macOS Keychain is unlocked and access isn’t denied, then reopen Settings to try again."
+          }
+        }
+      }
+    },
+    "请稍后再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please try again shortly."
+          }
+        }
+      }
+    },
     "请等它写完后重试。": {
       "extractionState": "manual",
       "localizations": {
@@ -4188,6 +4375,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Select the file again."
+          }
+        }
+      }
+    },
+    "跟随系统外观": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use System Appearance"
           }
         }
       }
@@ -4342,17 +4540,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "This Folder Is Empty"
-          }
-        }
-      }
-    },
-    "这个文件夹里没有图片或视频": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No Pictures or Video in This Folder"
           }
         }
       }
@@ -4720,6 +4907,17 @@
         }
       }
     },
+    "项目已变更，请重新选择。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The items have changed. Please select them again."
+          }
+        }
+      }
+    },
     "项目数": {
       "extractionState": "manual",
       "localizations": {
@@ -4804,72 +5002,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "; skipped %lld conflicting files"
-          }
-        }
-      }
-    },
-    "不可用": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unavailable"
-          }
-        }
-      }
-    },
-    "已跳过 %lld 条损坏记录，其余密码仍可正常使用。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skipped %lld records due to corruption. Remaining passwords are still available."
-          }
-        }
-      }
-    },
-    "暂时无法访问本机钥匙串密码本": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unable to access the local Keychain Password Book right now"
-          }
-        }
-      }
-    },
-    "请确认系统钥匙串已解锁且未拒绝访问，随后重新打开设置重试。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Make sure your macOS Keychain is unlocked and access isn’t denied, then reopen Settings to try again."
-          }
-        }
-      }
-    },
-    "删除密码“%@”？": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete password “%@”?"
-          }
-        }
-      }
-    },
-    "将从本机 macOS 钥匙串中移除“%@”，后续打开对应加密压缩包时需要重新输入密码。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” will be removed from your local macOS Keychain. You’ll need to enter the password again next time you open a matching encrypted archive."
           }
         }
       }

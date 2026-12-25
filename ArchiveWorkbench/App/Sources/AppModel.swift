@@ -5,7 +5,21 @@ import Observation
 
 /// What the user chose, kept in `UserDefaults`.
 enum AppPreferences {
+    enum AppearanceMode: String, CaseIterable { case system, light, dark }
+
+    static var appearanceMode: AppearanceMode {
+        get { UserDefaults.standard.string(forKey: Key.appearance).flatMap(AppearanceMode.init(rawValue:)) ?? .system }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: Key.appearance) }
+    }
+
+    static var hideSystemJunkInBrowser: Bool {
+        get { UserDefaults.standard.object(forKey: Key.hideSystemJunk) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Key.hideSystemJunk) }
+    }
+
     enum Key {
+        static let appearance = "app.appearance"
+        static let hideSystemJunk = "browser.hideSystemJunk"
         static let extractionDestination = "extraction.destination"
         static let skipSystemJunk = "extraction.skipSystemJunk"
         static let revealAfterExtraction = "extraction.reveal"
@@ -71,7 +85,10 @@ enum AppPreferences {
     }
 
     static var viewMode: ViewMode {
-        get { UserDefaults.standard.string(forKey: Key.viewMode).flatMap(ViewMode.init(rawValue:)) ?? .list }
+        get {
+            let value = UserDefaults.standard.string(forKey: Key.viewMode)
+            return value == "gallery" ? .grid : value.flatMap(ViewMode.init(rawValue:)) ?? .list
+        }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: Key.viewMode) }
     }
 
@@ -87,7 +104,7 @@ enum AppPreferences {
     static func resetAll() {
         for key in [
             Key.extractionDestination, Key.skipSystemJunk, Key.revealAfterExtraction, Key.createFormat, Key.createLevel,
-            Key.createEncryptNames, Key.showPreview, Key.viewMode, Key.sort, Key.kindColumnVisibility,
+            Key.appearance, Key.hideSystemJunk, Key.createEncryptNames, Key.showPreview, Key.viewMode, Key.sort, Key.kindColumnVisibility,
             "extraction.recent", "extraction.conflict", "extraction.container",
         ] {
             UserDefaults.standard.removeObject(forKey: key)
@@ -126,7 +143,17 @@ enum Target: Equatable {
 
 enum ViewMode: String, Sendable {
     case list
-    case gallery
+    case grid
+}
+
+enum ExtractionScope: Equatable, Sendable {
+    case all
+    case selected(Set<Int>)
+
+    var ids: Set<Int> {
+        if case let .selected(ids) = self { return ids }
+        return []
+    }
 }
 
 /// Archives opened lately, for the welcome screen. Paths only: the app is not
@@ -187,8 +214,8 @@ enum Prompt: Identifiable {
         case .failure: "failure"
         case .delete: "delete"
         case .rename: "rename"
-        case .create: "create"
-        case .queue: "queue"
+        case let .create(create): create.id.uuidString
+        case let .queue(queue): queue.id.uuidString
         }
     }
 }
@@ -430,6 +457,7 @@ final class AppModel {
     /// The tab in front; nil shows the welcome screen.
     var current: DocumentSession? {
         didSet {
+            if oldValue !== current { oldValue?.isRiskPopoverPresented = false }
             if let current { lastActiveSessionID = current.id }
         }
     }
@@ -442,10 +470,61 @@ final class AppModel {
     }
     /// Incremented whenever preferences read by toolbar menus/buttons mutate.
     private(set) var preferencesVersion = 0
-    func notifyPreferencesChanged() { preferencesVersion += 1 }
+    var appearanceMode: AppPreferences.AppearanceMode {
+        _ = preferencesVersion
+        return AppPreferences.appearanceMode
+    }
+
+    func setAppearance(_ mode: AppPreferences.AppearanceMode) {
+        AppPreferences.appearanceMode = mode
+        notifyPreferencesChanged()
+        applyAppearance()
+    }
+
+    func toggleAppearance() {
+        let current = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+        setAppearance(current == .darkAqua ? .light : .dark)
+    }
+
+    func applyAppearance() {
+        let args = ProcessInfo.processInfo.arguments
+        var mode = appearanceMode
+        if let i = args.firstIndex(of: "-AppleInterfaceStyle"), args.indices.contains(i + 1),
+           let override = AppPreferences.AppearanceMode(rawValue: args[i + 1].lowercased()) {
+            mode = override
+        }
+        switch mode {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+        for window in NSApp.windows {
+            if let panel = window as? NSOpenPanel { panel.appearance = NSApp.appearance }
+            window.contentView?.needsDisplay = true
+            window.invalidateShadow()
+        }
+    }
+
+    var hideSystemJunkInBrowser: Bool {
+        get {
+            _ = preferencesVersion
+            return AppPreferences.hideSystemJunkInBrowser
+        }
+        set {
+            AppPreferences.hideSystemJunkInBrowser = newValue
+            notifyPreferencesChanged()
+        }
+    }
+
+    func notifyPreferencesChanged() {
+        preferencesVersion += 1
+        for session in sessions { session.refreshBrowserPreferences() }
+    }
+
     func resetAllPreferences() {
         AppPreferences.resetAll()
         notifyPreferencesChanged()
+        applyAppearance()
     }
     @ObservationIgnored var didShowTempOpenHint = false
     @ObservationIgnored private var pendingPrompts: [Prompt] = []
@@ -461,7 +540,7 @@ final class AppModel {
         }
     }
     func enqueuePrompt(_ next: Prompt) {
-        if prompt == nil { prompt = next } else { pendingPrompts.append(next) }
+        if prompt == nil && pendingPrompts.isEmpty { prompt = next } else { pendingPrompts.append(next) }
     }
     var toast: Toast?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -502,7 +581,18 @@ final class AppModel {
         current = sessions[(index + direction + sessions.count) % sessions.count]
     }
 
+    func closeOthers(_ kept: DocumentSession) {
+        let others = sessions.filter { $0 !== kept }
+        for other in others where !other.protectsClose { close(other) }
+        if others.contains(where: \.protectsClose) { notifyProtectedClose() }
+    }
+
+    private func notifyProtectedClose() {
+        notify("info.circle", L("正在解压或修改压缩包，请等待完成或先取消任务。"))
+    }
+
     func close(_ session: DocumentSession) {
+        guard !session.protectsClose else { notifyProtectedClose(); return }
         let oldIndex = sessions.firstIndex { $0 === session }
         session.close()
         sessions.removeAll { $0 === session }
@@ -519,6 +609,7 @@ final class AppModel {
 
     enum CloseCommandOutcome: Equatable {
         case closedOtherWindow
+        case protectedTab
         case closedTab
         case returnedToTab
         case closedMainWindow
@@ -536,7 +627,7 @@ final class AppModel {
         }
         if let current {
             close(current)
-            return .closedTab
+            return current.protectsClose ? .protectedTab : .closedTab
         }
         if let resume = mostRecentSession {
             current = resume
@@ -652,23 +743,25 @@ final class AppModel {
     }
 
     /// The Extract button: to the place the setting names, or wherever is picked.
-    func extract(_ session: DocumentSession, selection: Set<Int>, askingWhere: Bool = false) {
+    func extract(_ session: DocumentSession, scope: ExtractionScope, askingWhere: Bool = false) {
+        guard session.validate(scope) else { return }
         switch askingWhere ? AppPreferences.Destination.ask : AppPreferences.Destination.current {
         case .besideArchive:
-            session.extract(selection: selection, to: .besideArchive)
+            session.extract(scope: scope, to: .besideArchive)
         case let .folder(url):
-            extract(session, selection: selection, toFolder: url)
+            extract(session, scope: scope, toFolder: url)
         case .ask:
-            askDestination(for: session, selection: selection)
+            askDestination(for: session, scope: scope)
         }
     }
 
     /// Quick extraction into a chosen folder (Desktop, Downloads, Documents, recent 3, or fixed folder).
-    func extract(_ session: DocumentSession, selection: Set<Int>, toFolder folder: URL) {
+    func extract(_ session: DocumentSession, scope: ExtractionScope, toFolder folder: URL) {
+        guard session.validate(scope) else { return }
         AppPreferences.recordExtractionDestination(folder)
         notifyPreferencesChanged()
-        let overrides = ExtractionOverrides(folderPolicy: Self.smartFolderPolicy(for: session, selection: selection))
-        session.extract(selection: selection, to: .folder(folder), overrides: overrides)
+        let overrides = ExtractionOverrides(folderPolicy: Self.smartFolderPolicy(for: session, selection: scope.ids))
+        session.extract(scope: scope, to: .folder(folder), overrides: overrides)
     }
 
     struct DestinationPanelConfig: Equatable {
@@ -701,6 +794,7 @@ final class AppModel {
     func makeDestinationPanel(for session: DocumentSession, selection: Set<Int>) -> (panel: NSOpenPanel, accessory: OpenPanelAccessoryController) {
         let config = destinationPanelConfig(for: session)
         let panel = NSOpenPanel()
+        panel.appearance = NSApp.appearance
         panel.title = config.title
         panel.prompt = config.prompt
         panel.canChooseDirectories = config.canChooseDirectories
@@ -717,20 +811,22 @@ final class AppModel {
     }
 
     /// Enhanced directory picker pre-positioned at the archive's parent folder with inline container, reveal, and conflict controls.
-    private func askDestination(for session: DocumentSession, selection: Set<Int>) {
-        let (panel, accessory) = makeDestinationPanel(for: session, selection: selection)
+    private func askDestination(for session: DocumentSession, scope: ExtractionScope) {
+        let target = session.snapshot(scope.ids)
+        let (panel, accessory) = makeDestinationPanel(for: session, selection: scope.ids)
 
         Task { @MainActor in
             let response: NSApplication.ModalResponse
-            if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            if let window = MainAppWindow.document ?? NSApp.keyWindow ?? NSApp.mainWindow {
                 response = await panel.beginSheetModal(for: window)
             } else {
                 response = panel.runModal()
             }
             guard response == .OK, let folder = panel.url, let overrides = accessory.makeOverrides() else { return }
+            guard session.validate(target), session.validate(scope) else { return }
             AppPreferences.recordExtractionDestination(folder)
             notifyPreferencesChanged()
-            session.extract(selection: selection, to: .folder(folder), overrides: overrides)
+            session.extract(scope: scope, to: .folder(folder), overrides: overrides)
         }
     }
 
@@ -790,6 +886,7 @@ final class AppModel {
 
     func chooseArchives() {
         let panel = NSOpenPanel()
+        panel.appearance = NSApp.appearance
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = ArchiveFileTypes.contentTypes
@@ -803,6 +900,7 @@ final class AppModel {
     /// Archives picked to be extracted all at once, without being opened.
     func chooseToExtract() {
         let panel = NSOpenPanel()
+        panel.appearance = NSApp.appearance
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = ArchiveFileTypes.contentTypes
@@ -819,7 +917,7 @@ final class AppModel {
     }
 
     func createArchive(inputs: [URL] = [], format: CreationRequest.Format? = nil) {
-        prompt = .create(CreateModel(inputs: inputs, in: self, format: format))
+        enqueuePrompt(.create(CreateModel(inputs: inputs, in: self, format: format)))
     }
 
     /// What the Finder's menu asked for.

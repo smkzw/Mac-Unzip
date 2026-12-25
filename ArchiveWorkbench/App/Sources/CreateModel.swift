@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 @Observable
 final class CreateModel: Identifiable, Redacted {
     let id = UUID()
-    var inputs: [URL]
+    private(set) var inputs: [URL]
     private(set) var nameEdited = false
     var name: String { didSet { nameEdited = true } }
     private(set) var folderEdited = false
@@ -36,6 +36,7 @@ final class CreateModel: Identifiable, Redacted {
     private(set) var result: CreationResult?
     private(set) var failure: Failure?
     private unowned let app: AppModel
+    @ObservationIgnored private var runID = UUID()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var sizeTask: Task<Void, Never>?
 
@@ -114,6 +115,7 @@ final class CreateModel: Identifiable, Redacted {
     }
 
     func remove(_ url: URL) {
+        guard !isRunning else { return }
         inputs.removeAll { $0.standardizedFileURL.path == url.standardizedFileURL.path }
         updateSuggestedName()
         measureInputs()
@@ -126,6 +128,7 @@ final class CreateModel: Identifiable, Redacted {
     }
 
     func add(_ urls: [URL]) {
+        guard !isRunning else { return }
         if inputs.isEmpty, !folderEdited, let first = urls.first {
             folder = first.deletingLastPathComponent()
             folderEdited = false
@@ -143,6 +146,7 @@ final class CreateModel: Identifiable, Redacted {
         var request = CreationRequest(folder: folder, name: name, format: format, inputs: inputs)
         request.level = level
         request.password = encrypt && format.supportsPassword ? SecurePassword(password) : nil
+        clearPassword()
         request.encryption = encryption
         request.encryptFileNames = hideNames
         request.volumeMegabytes = split && format.supportsVolumes ? volumeSize : nil
@@ -151,13 +155,19 @@ final class CreateModel: Identifiable, Redacted {
         UserDefaults.standard.set(hideNames, forKey: AppPreferences.Key.createEncryptNames)
         app.notifyPreferencesChanged()
 
+        let token = UUID()
+        runID = token
+        progress = nil
         isRunning = true
         failure = nil
         task = Task { [self] in
             defer { isRunning = false }
             do {
                 let result = try await app.engine.create(request) { update in
-                    Task { @MainActor [weak self] in self?.progress = update.fraction }
+                    Task { @MainActor [weak self] in
+                        guard let self, isRunning, runID == token else { return }
+                        progress = update.fraction
+                    }
                 }
                 clearPassword()
                 self.result = result

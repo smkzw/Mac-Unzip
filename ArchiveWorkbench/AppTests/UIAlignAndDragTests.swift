@@ -132,7 +132,7 @@ final class UIAlignAndDragTests: XCTestCase {
                 print("ALIGN [\(appearance.rawValue) \(Int(size.width))x\(Int(size.height))] winFrame=\(window.frame) closeMaxX=\(closeScreen.maxX) cta=\(ctaScreen) deltaY=\(deltaY)")
 
                 XCTAssertLessThanOrEqual(deltaY, 1.0, "Traffic light vs toolbar CTA Δy=\(deltaY) for \(appearance.rawValue) \(size)")
-                XCTAssertLessThanOrEqual(abs(ctaScreen.height - 32.0), 1.0, "CTA height=\(ctaScreen.height) for \(appearance.rawValue) \(size)")
+                XCTAssertLessThanOrEqual(abs(ctaScreen.height - 30.0), 1.0, "CTA height=\(ctaScreen.height) for \(appearance.rawValue) \(size)")
                 XCTAssertLessThanOrEqual(ctaScreen.maxX, window.frame.maxX + 0.5, "CTA clipped right edge at \(size)")
                 XCTAssertGreaterThanOrEqual(ctaScreen.minX, closeScreen.maxX, "CTA overlaps traffic lights at \(size)")
 
@@ -142,7 +142,7 @@ final class UIAlignAndDragTests: XCTestCase {
                     let dy = abs(closeScreen.midY - rect.midY)
                     print("ALIGN [\(appearance.rawValue) \(Int(size.width))x\(Int(size.height))] \(id) midY=\(rect.midY) deltaY=\(dy) h=\(rect.height)")
                     XCTAssertLessThanOrEqual(dy, 1.0, "\(id) Δy=\(dy) for \(appearance.rawValue) \(size)")
-                    XCTAssertLessThanOrEqual(abs(rect.height - 32.0), 1.0, "\(id) height=\(rect.height) for \(appearance.rawValue) \(size)")
+                    XCTAssertLessThanOrEqual(abs(rect.height - 30.0), 1.0, "\(id) height=\(rect.height) for \(appearance.rawValue) \(size)")
                 }
             }
         }
@@ -251,7 +251,7 @@ final class UIAlignAndDragTests: XCTestCase {
             print("NARROW-LONG-CTA [\(appearance.rawValue)] cta=\(ctaScreen) deltaY=\(deltaY)")
             XCTAssertGreaterThanOrEqual(ctaScreen.width, 100, "CTA collapsed too narrow: \(ctaScreen.width)")
             XCTAssertLessThanOrEqual(ctaScreen.width, 240, "CTA grew too wide: \(ctaScreen.width)")
-            XCTAssertLessThanOrEqual(abs(ctaScreen.height - 32.0), 1.0)
+            XCTAssertLessThanOrEqual(abs(ctaScreen.height - 30.0), 1.0)
             XCTAssertLessThanOrEqual(deltaY, 1.0)
             XCTAssertLessThanOrEqual(ctaScreen.maxX, window.frame.maxX + 0.5)
             XCTAssertGreaterThanOrEqual(ctaScreen.minX, closeScreen.maxX)

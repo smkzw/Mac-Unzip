@@ -76,6 +76,18 @@ enum Format {
         if isSymlink { return L("链接") }
         let key = ext.isEmpty ? "_empty" : ext
         return cache.value("k:\(key):\(Locale.current.identifier)") {
+            switch ext.lowercased() {
+            case "doc", "docx": return L("Word 文稿")
+            case "xls", "xlsx": return L("Excel 表格")
+            case "ppt", "pptx": return L("PowerPoint 演示文稿")
+            case "pdf": return L("PDF 文稿")
+            case "md", "markdown": return L("Markdown 文档")
+            case "zip": return L("ZIP 压缩包")
+            case "7z": return L("7z 压缩包")
+            case "rar": return L("RAR 压缩包")
+            case "tar": return L("TAR 归档")
+            default: break
+            }
             if !ext.isEmpty, let description = UTType(filenameExtension: ext)?.localizedDescription, !description.isEmpty {
                 return description
             }
@@ -190,9 +202,10 @@ enum Icons {
     }
 
     /// `key` is an extension, or "folder" / "alias" / "unsafe".
-    static func icon(_ key: String) -> NSImage {
+    static func icon(_ key: String, size: CGFloat = 20) -> NSImage {
+        let cacheKey = "\(size):\(key)"
         lock.lock()
-        if let cached = storage[key] {
+        if let cached = storage[cacheKey] {
             lock.unlock()
             return cached
         }
@@ -209,11 +222,25 @@ enum Icons {
                 icon = NSWorkspace.shared.icon(for: .data)
             }
         }
-        icon.size = NSSize(width: 20, height: 20)
+        let points = NSSize(width: size, height: size)
+        let pixels = Int(ceil(size * 2))
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return icon }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        icon.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
+        NSGraphicsContext.restoreGraphicsState()
+        bitmap.size = points
+        let image = NSImage(size: points)
+        image.addRepresentation(bitmap)
+        image.isTemplate = icon.isTemplate
         lock.lock()
-        storage[key] = icon
+        storage[cacheKey] = image
         lock.unlock()
-        return icon
+        return image
     }
 }
 

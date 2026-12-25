@@ -57,7 +57,7 @@ struct WindowDropAdapter: NSViewRepresentable {
 
 final class WindowDropCatcherView: NSView {
     weak var model: AppModel?
-    private var validatedBatch: (id: String, version: Int)?
+    private var validatedBatch: (input: DropInput, action: DropPlan.Action)?
     private var lastDraggingInfo: (any NSDraggingInfo)?
     private var flagsMonitor: Any?
 
@@ -74,6 +74,7 @@ final class WindowDropCatcherView: NSView {
             MacUnzipAppDelegate.shared?.installCloseGuard(on: newWindow)
         }
         if newWindow == nil {
+            validatedBatch = nil
             removeFlagsMonitor()
             model?.dropOverlay.reset()
         }
@@ -106,19 +107,19 @@ final class WindowDropCatcherView: NSView {
     }
 
     private func evaluate(_ info: any NSDraggingInfo, modifiers: DropInput.Modifiers) -> NSDragOperation {
-        guard let model else { return [] }
         let urls = (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         let batchID = String(info.draggingSequenceNumber)
-        let currentVersion = model.current?.archiveVersion ?? 0
-        if validatedBatch?.id != batchID {
-            validatedBatch = (batchID, currentVersion)
-        }
+        return validateDrop(batchID: batchID, urls: urls, modifiers: modifiers) ? .copy : []
+    }
+
+    func validateDrop(batchID: String, urls: [URL], modifiers: DropInput.Modifiers) -> Bool {
+        guard let model else { return false }
         let input = DropInput(
             batchID: batchID,
             urls: urls,
             target: target(for: model),
             modifiers: modifiers,
-            archiveVersion: validatedBatch?.version
+            archiveVersion: model.current?.archiveVersion ?? 0
         )
         let plan: DropPlan
         if let session = model.current {
@@ -126,12 +127,30 @@ final class WindowDropCatcherView: NSView {
         } else {
             plan = DropRouter().plan(input)
         }
-        guard plan.action != .reject else {
+        if let previous = validatedBatch?.input, previous.batchID == batchID,
+           previous.target != input.target || previous.archiveVersion != input.archiveVersion {
             model.dropOverlay.reset()
-            return []
+            return false
         }
+        guard plan.action != .reject else {
+            validatedBatch = nil
+            model.dropOverlay.reset()
+            return false
+        }
+        validatedBatch = (input, plan.action)
         model.dropOverlay.update(plan: plan, hoveredFolderNodeID: nil, sessionID: model.current?.id)
-        return .copy
+        return true
+    }
+
+    func commitDrop(batchID: String, urls: [URL], modifiers: DropInput.Modifiers) -> Bool {
+        defer { validatedBatch = nil; model?.dropOverlay.reset() }
+        guard let model, let validatedBatch else { return false }
+        let input = DropInput(batchID: batchID, urls: urls, target: target(for: model),
+                              modifiers: modifiers, archiveVersion: model.current?.archiveVersion ?? 0)
+        guard input == validatedBatch.input else { return false }
+        let plan = model.current?.planDrop(input) ?? DropRouter().plan(input)
+        guard plan.action == validatedBatch.action else { return false }
+        return model.receive(input)
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -163,17 +182,8 @@ final class WindowDropCatcherView: NSView {
             validatedBatch = nil
             model?.dropOverlay.reset()
         }
-        guard let model else { return false }
         let urls = (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         let batchID = String(sender.draggingSequenceNumber)
-        let expected = validatedBatch?.id == batchID ? validatedBatch?.version : nil
-        let input = DropInput(
-            batchID: batchID,
-            urls: urls,
-            target: target(for: model),
-            modifiers: NSEvent.modifierFlags.contains(.option) ? .option : [],
-            archiveVersion: expected
-        )
-        return model.receive(input)
+        return commitDrop(batchID: batchID, urls: urls, modifiers: NSEvent.modifierFlags.contains(.option) ? .option : [])
     }
 }

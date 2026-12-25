@@ -257,6 +257,7 @@ private struct ExtractionSettings: View {
 
     private func chooseFolder() {
         let panel = NSOpenPanel()
+        panel.appearance = NSApp.appearance
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true

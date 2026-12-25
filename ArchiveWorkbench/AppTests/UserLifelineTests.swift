@@ -221,7 +221,7 @@ final class UserLifelineTests: XCTestCase {
             } else {
                 XCTAssertEqual(session.autoUnlockedLabel, "first")
                 switch action {
-                case "extract": session.extract(selection: [id], to: .folder(out))
+                case "extract": session.extract(scope: .selected([id]), to: .folder(out))
                 case "open": session.unpack([id], for: .open) { delivered = $0.first }
                 default: await session.previewFile(for: id) { delivered = $0 }
                 }
@@ -300,6 +300,11 @@ final class UserLifelineTests: XCTestCase {
             case "cancel": model.cancel()
             default:
                 model.start()
+                XCTAssertTrue(model.password.isEmpty && model.confirmation.isEmpty)
+                let inputs = model.inputs
+                model.remove(inputs[0])
+                model.add([root])
+                XCTAssertEqual(model.inputs, inputs)
                 try await waitFor { !model.isRunning }
             }
             XCTAssertTrue(model.password.isEmpty && model.confirmation.isEmpty)
@@ -324,6 +329,9 @@ final class UserLifelineTests: XCTestCase {
     }
 
     func testExplicitSidecarNamedFilePromisePreservesBytes() async throws {
+        let previous = AppPreferences.hideSystemJunkInBrowser
+        defer { app.hideSystemJunkInBrowser = previous }
+        app.hideSystemJunkInBrowser = false
         var request = CreationRequest(folder: root, name: "sidecar", format: .zip, inputs: [try file("._.hidden")])
         request.excludeMetadata = false
         let session = try await opened(app.engine.create(request).archives[0])

@@ -2,7 +2,7 @@ import AppKit
 import ArchiveKit
 import SwiftUI
 
-/// Native macOS 26 Unified Toolbar content: every interactive group shares `32pt` height,
+/// Native macOS 26 Unified Toolbar content: every interactive group shares `30pt` height,
 /// pure `Capsule` curvature, and real Liquid Glass translucency without opaque covers.
 struct RootToolbar: ToolbarContent {
     @Environment(AppModel.self) private var model
@@ -25,9 +25,9 @@ struct RootToolbar: ToolbarContent {
                     ToolbarSegmented(
                         selection: Binding(
                             get: { session.viewMode },
-                            set: { session.viewMode = $0; AppPreferences.viewMode = $0 }
+                            set: { session.viewMode = $0 }
                         ),
-                        choices: [ViewMode.list, .gallery],
+                        choices: [ViewMode.list, .grid],
                         name: Self.modeName
                     ) { mode in
                         Image(systemName: mode == .list ? "list.bullet" : "square.grid.2x2")
@@ -39,7 +39,7 @@ struct RootToolbar: ToolbarContent {
 
                     ToolbarSearchCapsule(session: session, windowWidth: windowWidth)
 
-                    ToolbarUtilityGroup(session: session, compact: isCompact)
+                    ToolbarUtilityGroup(session: session)
                 }
             }
             .sharedBackgroundVisibility(.hidden)
@@ -83,7 +83,6 @@ struct RootToolbar: ToolbarContent {
         }
     }
 
-    private var isCompact: Bool { windowWidth > 0 && windowWidth < 960 }
 
     private var titleMaxWidth: CGFloat {
         if windowWidth > 0, windowWidth < 960 { return 118 }
@@ -92,11 +91,11 @@ struct RootToolbar: ToolbarContent {
     }
 
     private static func modeName(_ mode: ViewMode) -> String {
-        mode == .list ? L("列表") : L("画廊")
+        mode == .list ? L("列表") : L("图标")
     }
 }
 
-/// `[ < | > | ↑ ]` navigation capsule (`32pt` height).
+/// `[ < | > | ↑ ]` navigation capsule (`30pt` height).
 private struct NavPillGroup: View {
     @Bindable var session: DocumentSession
 
@@ -136,7 +135,7 @@ private struct NavPillGroup: View {
     }
 }
 
-/// Archive name & breadcrumb dropdown pill (`32pt` height).
+/// Archive name & breadcrumb dropdown pill (`30pt` height).
 private struct ArchiveTitleMenu: View {
     @Environment(AppModel.self) private var model
     @Bindable var session: DocumentSession
@@ -206,7 +205,7 @@ private struct ArchiveTitleMenu: View {
     }
 }
 
-/// Responsive `32pt` capsule search field (collapses to `32×32` circular button below `920pt`).
+/// Responsive `30pt` capsule search field (collapses to `32×32` circular button below `920pt`).
 private struct ToolbarSearchCapsule: View {
     @Bindable var session: DocumentSession
     let windowWidth: CGFloat
@@ -294,32 +293,20 @@ private struct ToolbarSearchCapsule: View {
     }
 }
 
-/// `[ ◫ | ✓ | ⋯ ]` utility glass capsule (`32pt` height).
+/// `[ ◫ | ✓ | ⋯ ]` utility glass capsule (`30pt` height).
 private struct ToolbarUtilityGroup: View {
     @Environment(AppModel.self) private var model
     @Bindable var session: DocumentSession
-    let compact: Bool
 
     var body: some View {
         HStack(spacing: 1) {
-            Button { session.showsPreview.toggle() } label: {
+            Button { session.toggleInspector() } label: {
                 Image(systemName: "sidebar.right")
             }
             .buttonStyle(ToolbarIconButtonStyle(on: session.showsPreview))
             .accessibilityLabel(L("预览"))
             .accessibilityIdentifier("toolbar.previewToggle")
             .help(L("显示或隐藏预览面板"))
-
-            if !compact {
-                Button { session.verify() } label: {
-                    Image(systemName: "checkmark.seal")
-                }
-                .buttonStyle(ToolbarIconButtonStyle())
-                .disabled(!session.isReady || session.busy)
-                .accessibilityLabel(L("校验完整性"))
-                .accessibilityIdentifier("toolbar.verify")
-                .help(L("校验完整性…"))
-            }
 
             moreMenu
         }
@@ -332,11 +319,13 @@ private struct ToolbarUtilityGroup: View {
 
     private var moreMenu: some View {
         Menu {
-            if compact {
-                Section {
-                    Button(L("校验完整性…")) { session.verify() }
-                        .disabled(!session.isReady || session.busy)
-                }
+            Section {
+                Toggle(L("显示系统文件"), isOn: Binding(
+                    get: { !model.hideSystemJunkInBrowser },
+                    set: { model.hideSystemJunkInBrowser = !$0 }
+                ))
+                Button(L("校验完整性…")) { session.verify() }
+                    .disabled(!session.canOperate)
             }
             Section {
                 ForEach(SortRule.Key.allCases, id: \.rawValue) { key in
@@ -366,6 +355,7 @@ private struct ToolbarUtilityGroup: View {
                             Text(option.name)
                         }
                     }
+                    .disabled(!session.canOperate)
                 }
             } header: {
                 Text(L("文件名编码"))
@@ -373,7 +363,7 @@ private struct ToolbarUtilityGroup: View {
             if session.isEditable {
                 Section {
                     Button(L("添加文件到这个文件夹…")) { session.chooseFilesToAdd() }
-                        .disabled(session.busy)
+                        .disabled(!session.canEdit)
                 }
             }
             Section {
@@ -409,7 +399,7 @@ private struct ToolbarUtilityGroup: View {
     }
 }
 
-/// Unique solid deep cobalt split capsule CTA (`32pt` height): `[ ↓ 解压到… │ ▾ ]`.
+/// Unique solid deep cobalt split capsule CTA (`30pt` height): `[ ↓ 解压到… │ ▾ ]`.
 struct SplitExtractCTA: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
@@ -458,7 +448,7 @@ struct SplitExtractCTA: View {
         }
     }
 
-    private var isDisabled: Bool { !session.isReady || session.busy }
+    private var isDisabled: Bool { !session.canOperate }
 
     var body: some View {
         let topFill = scheme == .dark ? Theme.accent : Theme.accent
@@ -557,8 +547,9 @@ extension Notification.Name {
 #endif
 
 /// Native AppKit `NSMenu` trigger for the right half of the split cobalt primary button.
-/// Single source of truth for all quick-destination actions, recent 3 folders, toggles, and policies.
+/// Single source of truth for all quick-destination actions, recent folders, and the settings shortcut.
 struct SplitExtractMenuButton: NSViewRepresentable {
+    @Environment(\.openSettings) private var openSettings
     let session: DocumentSession
     let model: AppModel
     let isDisabled: Bool
@@ -570,6 +561,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
         view.session = session
         view.model = model
         view.isDisabled = isDisabled
+        view.showSettings = { openSettings() }
         view.onHoverChanged = onHoverChanged
         view.onWillPopMenu = onWillPopMenu
         return view
@@ -579,6 +571,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
         view.session = session
         view.model = model
         view.isDisabled = isDisabled
+        view.showSettings = { openSettings() }
         view.onHoverChanged = onHoverChanged
         view.onWillPopMenu = onWillPopMenu
         view.needsDisplay = true
@@ -594,6 +587,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
             }
         }
         var onHoverChanged: ((Bool) -> Void)?
+        var showSettings: (() -> Void)?
         var onWillPopMenu: (() -> Void)?
         #if DEBUG
         var onPopMenuForTesting: (() -> Void)?
@@ -651,7 +645,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
         }
 
         override func keyDown(with event: NSEvent) {
-            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
             if !handleKey(keyCode: event.keyCode, modifiers: modifiers) {
                 super.keyDown(with: event)
             }
@@ -659,7 +653,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
 
         @discardableResult
         func handleKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
-            guard !isDisabled, modifiers.isEmpty else { return false }
+            guard !isDisabled, modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
             switch keyCode {
             case 49, 125, 36, 76: // Space, Down, Return, Enter
                 popMenu()
@@ -748,13 +742,15 @@ struct SplitExtractMenuButton: NSViewRepresentable {
 
         private func buildMenu(session: DocumentSession, model: AppModel) -> NSMenu {
             let menu = NSMenu()
-            let count = session.selection.count
+            let scope = session.extractionScope
+            let target = session.snapshot(scope.ids)
+            let count = scope.ids.count
 
             let pickItem = actionItem(
                 count == 0 ? L("解压到指定文件夹…") : L("解压选中 %lld 项到指定文件夹…", count),
                 symbol: "folder",
                 keyEquivalent: "E"
-            ) { session.extractElsewhere() }
+            ) { if session.validate(target) { model.extract(session, scope: scope, askingWhere: true) } }
             pickItem.keyEquivalentModifierMask = [.command, .shift]
             menu.addItem(pickItem)
 
@@ -762,7 +758,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
                 count == 0 ? L("快速解压到压缩包所在目录") : L("快速解压选中 %lld 项到原目录", count),
                 symbol: "bolt",
                 keyEquivalent: "e"
-            ) { session.extractBesideArchive() }
+            ) { if session.validate(target) { session.extract(scope: scope, to: .besideArchive) } }
             besideItem.keyEquivalentModifierMask = [.command, .option]
             menu.addItem(besideItem)
 
@@ -780,7 +776,7 @@ struct SplitExtractMenuButton: NSViewRepresentable {
             for (title, symbol, dir) in common {
                 guard let url = fm.urls(for: dir, in: .userDomainMask).first else { continue }
                 let label = count == 0 ? L("解压到「%@」", title) : L("解压 %lld 项到「%@」", count, title)
-                menu.addItem(actionItem(label, symbol: symbol) { session.extractToFolder(url) })
+                menu.addItem(actionItem(label, symbol: symbol) { if session.validate(target) { model.extract(session, scope: scope, toFolder: url) } })
             }
 
             let recents = AppPreferences.recentExtractionDestinations
@@ -791,88 +787,15 @@ struct SplitExtractMenuButton: NSViewRepresentable {
                 menu.addItem(recentsHeader)
                 for folder in recents {
                     menu.addItem(actionItem(Format.abbreviatedPath(folder), symbol: "clock") {
-                        session.extractToFolder(folder)
+                        if session.validate(target) { model.extract(session, scope: scope, toFolder: folder) }
                     })
                 }
             }
 
             menu.addItem(.separator())
-            let smartItem = actionItem(L("智能创建同名文件夹")) {
-                AppPreferences.createContainingFolder.toggle()
-                model.notifyPreferencesChanged()
-            }
-            smartItem.state = AppPreferences.createContainingFolder ? .on : .off
-            menu.addItem(smartItem)
-
-            let cleanItem = actionItem(L("干净解压")) {
-                AppPreferences.skipSystemJunk.toggle()
-                model.notifyPreferencesChanged()
-            }
-            cleanItem.state = AppPreferences.skipSystemJunk ? .on : .off
-            menu.addItem(cleanItem)
-
-            let revealItem = actionItem(L("解压完成后在 Finder 中显示")) {
-                AppPreferences.revealAfterExtraction.toggle()
-                model.notifyPreferencesChanged()
-            }
-            revealItem.state = AppPreferences.revealAfterExtraction ? .on : .off
-            menu.addItem(revealItem)
-
-            menu.addItem(.separator())
-            let conflictRoot = NSMenuItem(title: L("文件冲突时"), action: nil, keyEquivalent: "")
-            let conflictMenu = NSMenu()
-            let conflicts: [(AppPreferences.DefaultConflictPolicy, String)] = [
-                (.ask, L("每次询问")),
-                (.keepBoth, L("保留两者")),
-                (.overwrite, L("覆盖已有")),
-                (.skip, L("跳过已有")),
-            ]
-            for (policy, label) in conflicts {
-                let item = actionItem(label) {
-                    AppPreferences.defaultConflictPolicy = policy
-                    model.notifyPreferencesChanged()
-                }
-                item.state = AppPreferences.defaultConflictPolicy == policy ? .on : .off
-                conflictMenu.addItem(item)
-            }
-            conflictRoot.submenu = conflictMenu
-            menu.addItem(conflictRoot)
-
-            let defaultRoot = NSMenuItem(title: L("点按主按钮默认执行"), action: nil, keyEquivalent: "")
-            let defaultMenu = NSMenu()
-            let currentDefault = AppPreferences.defaultExtractAction
-
-            let askDefault = actionItem(L("每次选择文件夹")) {
-                AppPreferences.defaultExtractAction = .askDestination
-                model.notifyPreferencesChanged()
-            }
-            askDefault.state = currentDefault == .askDestination ? .on : .off
-            defaultMenu.addItem(askDefault)
-
-            let besideDefault = actionItem(L("快速解压到压缩包所在目录")) {
-                AppPreferences.defaultExtractAction = .besideArchive
-                model.notifyPreferencesChanged()
-            }
-            besideDefault.state = currentDefault == .besideArchive ? .on : .off
-            defaultMenu.addItem(besideDefault)
-
-            let fixedDefault = actionItem(L("解压到指定文件夹…")) {
-                let panel = NSOpenPanel()
-                panel.canChooseDirectories = true
-                panel.canChooseFiles = false
-                panel.canCreateDirectories = true
-                Task { @MainActor in
-                    guard panel.runModal() == .OK, let folder = panel.url else { return }
-                    AppPreferences.defaultExtractAction = .fixedFolder(folder)
-                    AppPreferences.recordExtractionDestination(folder)
-                    model.notifyPreferencesChanged()
-                }
-            }
-            if case .fixedFolder = currentDefault { fixedDefault.state = .on }
-            defaultMenu.addItem(fixedDefault)
-
-            defaultRoot.submenu = defaultMenu
-            menu.addItem(defaultRoot)
+            menu.addItem(actionItem(L("解压设置…"), symbol: "gearshape") { [weak self] in
+                self?.showSettings?()
+            })
 
             return menu
         }
@@ -1029,7 +952,7 @@ private struct TabStripItem: View {
                 Button(L("在 Finder 中显示")) { model.reveal(session.url) }
                 Button(L("关闭标签页")) { model.close(session) }
                 Button(L("关闭其他标签页")) {
-                    for other in model.sessions where other !== session { model.close(other) }
+                    model.closeOthers(session)
                 }
             }
 

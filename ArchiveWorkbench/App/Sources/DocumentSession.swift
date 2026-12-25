@@ -35,6 +35,13 @@ final class DocumentSession: Redacted {
         var progress: Double?
     }
 
+    enum PreviewState: Equatable {
+        case idle, loading, waitingForUnlock, failed, cancelled, ready(URL)
+    }
+
+    private(set) var previewState: PreviewState = .idle
+    @ObservationIgnored private var previewRequest = UUID()
+
     enum Purpose: Equatable {
         case open, quickLook, nested, preview
     }
@@ -52,7 +59,7 @@ final class DocumentSession: Redacted {
 
     private enum Operation {
         case load(encoding: LegacyEncodingPreference)
-        case extract(selection: Set<Int>, target: Target, overrideLimits: Bool, overrides: ExtractionOverrides?)
+        case extract(scope: ExtractionScope, target: Target, overrideLimits: Bool, overrides: ExtractionOverrides?)
         case unpack([Int], for: Purpose)
         case verify
         case edit(EditPlan)
@@ -99,7 +106,52 @@ final class DocumentSession: Redacted {
             rebuild()
         }
     }
-    var selection: Set<Int> = []
+    private(set) var hideSystemJunkInBrowser = AppPreferences.hideSystemJunkInBrowser
+    private(set) var hiddenSystemJunkCount = 0
+    private(set) var selectionAnchorID: Int?
+    var lastVisibleID: Int?
+    private var selectionWasFiltered = false
+    var selection: Set<Int> = [] {
+        didSet {
+            selectionWasFiltered = false
+            if selection.count <= 1 { selectionAnchorID = selection.first }
+        }
+    }
+
+    func select(_ id: Int, modifiers: NSEvent.ModifierFlags = []) {
+        guard let end = rows.firstIndex(where: { $0.id == id }) else { return }
+        if modifiers.contains(.shift), let anchor = selectionAnchorID,
+           let start = rows.firstIndex(where: { $0.id == anchor }) {
+            let range = Set(rows[min(start, end)...max(start, end)].map(\.id))
+            selection = modifiers.contains(.command) ? selection.union(range) : range
+            selectionAnchorID = anchor
+        } else {
+            selection = modifiers.contains(.command) ? selection.symmetricDifference([id]) : [id]
+            selectionAnchorID = id
+        }
+        lastVisibleID = id
+    }
+
+    func selectAll() {
+        selection = Set(rows.map(\.id))
+        selectionAnchorID = rows.first?.id
+    }
+
+    func syncTableSelection(_ ids: Set<Int>, lead: Int?, extending: Bool) {
+        let anchor = selectionAnchorID
+        selection = ids
+        selectionAnchorID = extending ? anchor ?? lead : lead
+        if let lead { lastVisibleID = lead }
+    }
+
+    func refreshBrowserPreferences() {
+        let hide = AppPreferences.hideSystemJunkInBrowser
+        guard hide != hideSystemJunkInBrowser else { return }
+        hideSystemJunkInBrowser = hide
+        if hide, let folder, tree?.systemJunk.contains(folder) == true { self.folder = nil }
+        else { rebuild() }
+    }
+
     var sort = AppPreferences.sort {
         didSet {
             guard sort != oldValue else { return }
@@ -127,7 +179,6 @@ final class DocumentSession: Redacted {
         didSet {
             guard viewMode != oldValue else { return }
             AppPreferences.viewMode = viewMode
-            rebuild()
         }
     }
     var showsPreview = AppPreferences.showPreview {
@@ -137,9 +188,39 @@ final class DocumentSession: Redacted {
     /// The width of the right preview/info pane.
     var paneWidth: CGFloat = 340
 
-    func showSafetyInspector() {
-        inspectorTab = .info
-        showsPreview = true
+    var isRiskPopoverPresented = false
+
+    func toggleInspector() { showsPreview.toggle() }
+    func closeInspector() { showsPreview = false }
+
+    var selectedSize: UInt64 {
+        guard let tree else { return 0 }
+        return tree.normalizedSelection(selection).reduce(0) { $0 &+ tree.nodes[$1].size }
+    }
+
+    func canPreview(_ id: Int) -> Bool { entry(id)?.isRegularFile == true }
+
+    func canDelete(_ ids: [Int]) -> Bool {
+        canEdit && !ids.isEmpty && ids.allSatisfy { tree?.node($0)?.isUnsafe == false }
+    }
+
+    func canRename(_ id: Int) -> Bool { canDelete([id]) && !isImplied(id) }
+
+    func openItems(_ ids: [Int]) {
+        switch resolveOpenAction(for: ids) {
+        case let .enterFolder(id): enter(id)
+        case let .openNested(id):
+            if let entry = entry(id) { openNested(entry) }
+        case let .unpackFiles(files):
+            unpack(files, for: .open) { [weak self] in self?.openExternally($0) }
+        case .none: break
+        }
+    }
+
+    func quickLook(_ ids: [Int]) {
+        let files = ids.filter { canPreview($0) }
+        guard !files.isEmpty else { return }
+        unpack(files, for: .quickLook) { QuickLookPanel.shared.show($0) }
     }
 
     /// Adjusts the right-hand pane width from a horizontal drag delta (dragging left widens it).
@@ -150,10 +231,10 @@ final class DocumentSession: Redacted {
     /// Resolves double-click, Return, Cmd+Down, and context-menu Open consistently.
     func resolveOpenAction(for ids: [Int]) -> OpenAction {
         guard !ids.isEmpty, let tree else { return .none }
-        if ids.count == 1, tree.node(ids[0])?.isDirectory == true {
+        if ids.count == 1, tree.node(ids[0])?.isDirectory == true, tree.node(ids[0])?.isUnsafe == false {
             return .enterFolder(ids[0])
         }
-        let files = ids.filter { tree.node($0)?.isDirectory == false && tree.node($0)?.isSymlink == false }
+        let files = ids.filter { canPreview($0) }
         guard !files.isEmpty else { return .none }
         if ids.count == 1, files.count == 1,
            ArchiveFileTypes.isArchive(path: tree.node(files[0])?.path ?? ""),
@@ -208,18 +289,22 @@ final class DocumentSession: Redacted {
     /// this archive when it can be changed.
     private let dropRouter = DropRouter()
     func planDrop(_ input: DropInput) -> DropPlan {
+        guard canOperate else {
+            return DropPlan(action: .reject, affectedURLs: input.urls, targetDirectory: nil,
+                            feedback: L("请稍后再试。"), reason: "busy", archiveVersion: archiveVersion, extractArchives: false)
+        }
         if case let .archiveDirectory(sessionID, nodeID) = input.target,
            sessionID != id || (nodeID != nil && tree?.node(nodeID!)?.isDirectory != true) {
             return DropPlan(action: .reject, affectedURLs: input.urls, targetDirectory: nil,
                             feedback: L("这些项目已失效或已处理，请重新拖入"), reason: "stale target", archiveVersion: archiveVersion, extractArchives: false)
         }
-        return dropRouter.plan(input, editable: isEditable && !busy, archiveVersion: archiveVersion,
+        return dropRouter.plan(input, editable: isEditable, archiveVersion: archiveVersion,
                         directoryName: { if case let .archiveDirectory(_, nodeID) = input.target { return nodeID.flatMap { tree?.node($0)?.name } }; return nil }())
     }
     func drop(_ items: [URL], into directory: Int? = nil, batchID: String = UUID().uuidString, expectedVersion: Int? = nil, modifiers: DropInput.Modifiers? = nil) -> Bool {
         let input = DropInput(batchID: batchID, urls: items, target: .archiveDirectory(sessionID: id, nodeID: directory ?? folder), modifiers: modifiers ?? (NSEvent.modifierFlags.contains(.option) ? .option : []), archiveVersion: expectedVersion)
         guard planDrop(input).action != .reject else { return false }
-        let plan = dropRouter.accept(input, editable: isEditable && !busy, archiveVersion: archiveVersion, directoryName: directory.flatMap { tree?.node($0)?.name })
+        let plan = dropRouter.accept(input, editable: isEditable, archiveVersion: archiveVersion, directoryName: directory.flatMap { tree?.node($0)?.name })
         guard plan.action != .reject else { return false }
         let archives = plan.affectedURLs.filter { !AppModel.isDirectory($0) && ArchiveFileTypes.isArchive($0) }
         let files = plan.affectedURLs.filter { !archives.contains($0) }
@@ -228,25 +313,77 @@ final class DocumentSession: Redacted {
             else { app.receive(archives) }
         }
         if !files.isEmpty {
-            if isEditable && !busy { add(files, to: plan.targetDirectory) }
+            if isEditable { add(files, to: plan.targetDirectory) }
             else { app.receive(files) }
         }
         return true
     }
 
     func chooseFilesToAdd() {
+        guard canEdit else { return }
+        let directory = folder
+        let target = snapshot(directory.map { [$0] } ?? [])
         let panel = NSOpenPanel()
+        panel.appearance = NSApp.appearance
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = true
         panel.directoryURL = originDirectoryURL
         Task { @MainActor in
             guard panel.runModal() == .OK else { return }
-            add(panel.urls, to: folder)
+            guard validate(target) else { return }
+            add(panel.urls, to: directory)
         }
     }
     var name: String { url.lastPathComponent }
     var busy: Bool { activity != nil }
+    var canOperate: Bool { isReady && archive != nil && !busy && lock == nil }
+    var canEdit: Bool { canOperate && isEditable }
+    var protectsClose: Bool {
+        guard busy else { return false }
+        switch operation {
+        case .extract, .edit: return true
+        default: return false
+        }
+    }
+
+    struct TargetSnapshot {
+        let sessionID: UUID
+        let archiveVersion: Int
+        let ids: Set<Int>
+        let wasSelection: Bool
+    }
+
+    func snapshot(_ ids: Set<Int>) -> TargetSnapshot {
+        TargetSnapshot(sessionID: id, archiveVersion: archiveVersion, ids: ids, wasSelection: !ids.isEmpty && ids == selection)
+    }
+
+    private func requestReselection() {
+        notify("exclamationmark.circle", L("项目已变更，请重新选择。"))
+    }
+
+    func validate(_ target: TargetSnapshot) -> Bool {
+        guard target.sessionID == id, target.archiveVersion == archiveVersion, canOperate,
+              !target.wasSelection || selection == target.ids,
+              target.ids.allSatisfy({ tree?.contains($0) == true }) else {
+            requestReselection()
+            return false
+        }
+        return true
+    }
+
+    func validate(_ scope: ExtractionScope) -> Bool {
+        guard canOperate else { return false }
+        if case let .selected(ids) = scope {
+            guard let tree, !ids.isEmpty, ids.allSatisfy(tree.contains),
+                  !hideSystemJunkInBrowser || ids.isDisjoint(with: tree.systemJunk) else {
+                requestReselection()
+                return false
+            }
+        }
+        return true
+    }
+
     /// Only a ZIP or 7z on disk, not one nested in another archive, can be changed.
     var isEditable: Bool { archive?.info.isEditable == true && !isNested }
     var canGoBack: Bool { !history.back.isEmpty }
@@ -265,6 +402,11 @@ final class DocumentSession: Redacted {
 
     /// The same archive again, read with another encoding for its names.
     func reopen(encoding: LegacyEncodingPreference) {
+        guard lock == nil else { return }
+        if busy {
+            guard case .load = operation else { return }
+            stopOperation()
+        }
         load(encoding: encoding)
     }
 
@@ -272,11 +414,6 @@ final class DocumentSession: Redacted {
     private func openWithBook(encoding: LegacyEncodingPreference, expected: FileVersion? = nil,
                               selection: Set<Int>? = nil) async throws -> OpenArchive {
         let token = operationID
-        activity = Activity(label: L("正在读取…"), progress: nil)
-        activityStartedAt = .now
-        defer {
-            if operationID == token { activity = nil; activityStartedAt = nil }
-        }
         triedBookRevision = app.passwordBook.revision
         triedBookSelection = selection
         let (opened, label) = try await app.passwordBook.open(url, engine: app.engine, password: expected == nil ? password : nil,
@@ -339,10 +476,15 @@ final class DocumentSession: Redacted {
                 built.nodes.firstIndex { $0.isDirectory && $0.path == path }
             }
             let selected = paths.isEmpty ? Set<Int>() : Set(built.nodes.indices.filter { paths.contains(built.nodes[$0].path) })
-            return (built, folder, selected, ArchiveSafetySummary(entries: entries))
+            return (built, folder, selected, ArchiveSafetySummary(archive: opened))
         }.value
         guard operationID == token, !Task.isCancelled else { return }
         archiveVersion += 1
+        isRiskPopoverPresented = false
+        previewRequest = UUID()
+        previewState = .idle
+        selectionAnchorID = nil
+        lastVisibleID = nil
         for child in unpacking.values { child.cancel() }
         unpacking.removeAll()
         archive = opened
@@ -358,10 +500,10 @@ final class DocumentSession: Redacted {
         lock = nil
         wrongPasswords = 0
         archivePasswordVersion = passwordVersion
-        operation = nil
-        phase = .ready
         // Waited for: what comes after, the notice that a change is through and the end of the progress, says so once the list shows it.
         await relist()
+        guard operationID == token, !Task.isCancelled else { return }
+        phase = .ready
     }
 
     // MARK: The list
@@ -375,12 +517,12 @@ final class DocumentSession: Redacted {
             isSearchTruncated = false
             return
         }
-        let listing = Listing(tree: tree, folder: folder, rule: sort, query: searchText.trimmingCharacters(in: .whitespacesAndNewlines), gallery: viewMode == .gallery)
+        let listing = Listing(tree: tree, folder: folder, rule: sort, query: searchText.trimmingCharacters(in: .whitespacesAndNewlines), hideJunk: hideSystemJunkInBrowser)
         listingTask?.cancel()
         listingTask = Task { [weak self] in
             let made = await listing.made()
             guard let self, self.generation == current else { return }
-            self.show(made.rows, made.matches, truncated: made.truncated, visibleIDs: made.visibleIDs)
+            self.show(made.rows, made.matches, truncated: made.truncated, visibleIDs: made.visibleIDs, hidden: made.hidden)
         }
     }
 
@@ -394,19 +536,25 @@ final class DocumentSession: Redacted {
             isSearchTruncated = false
             return
         }
-        let listing = Listing(tree: tree, folder: folder, rule: sort, query: searchText.trimmingCharacters(in: .whitespacesAndNewlines), gallery: viewMode == .gallery)
+        let listing = Listing(tree: tree, folder: folder, rule: sort, query: searchText.trimmingCharacters(in: .whitespacesAndNewlines), hideJunk: hideSystemJunkInBrowser)
         let made = await listing.made()
         // A newer list was asked for while this one was made: that one is shown.
         guard generation == current else { return }
-        show(made.rows, made.matches, truncated: made.truncated, visibleIDs: made.visibleIDs)
+        show(made.rows, made.matches, truncated: made.truncated, visibleIDs: made.visibleIDs, hidden: made.hidden)
     }
 
-    func show(_ rows: [Row], _ matches: Int?, truncated: Bool, visibleIDs: Set<Int>) {
+    func show(_ rows: [Row], _ matches: Int?, truncated: Bool, visibleIDs: Set<Int>, hidden: Int = 0) {
+        hiddenSystemJunkCount = hidden
         isSearchTruncated = truncated
         self.rows = rows
         rowsVersion += 1
         self.matches = matches
-        if !selection.isEmpty { selection = selection.intersection(visibleIDs) }
+        if !selection.isEmpty {
+            selection.formIntersection(visibleIDs)
+            selectionWasFiltered = selection.isEmpty
+        }
+        if let anchor = selectionAnchorID, !visibleIDs.contains(anchor) { selectionAnchorID = selection.first }
+        if let last = lastVisibleID, !visibleIDs.contains(last) { lastVisibleID = nil }
     }
 
     var isSearching: Bool { matches != nil }
@@ -459,22 +607,21 @@ final class DocumentSession: Redacted {
         return info.entries[id]
     }
 
-    func openNested(_ entry: Entry) { app.openNested(entry, from: self) }
+    func openNested(_ entry: Entry) {
+        guard self.entry(entry.id) == entry, canPreview(entry.id) else { return }
+        app.openNested(entry, from: self)
+    }
 
-    /// The Extract button, to the place the setting names.
-    func extract() { app.extract(self, selection: selection) }
+    var extractionScope: ExtractionScope {
+        selection.isEmpty && !selectionWasFiltered ? .all : .selected(selection)
+    }
 
-    /// The same, after asking where.
-    func extractElsewhere() { app.extract(self, selection: selection, askingWhere: true) }
-
-    /// Quick extract directly beside the archive (`⌥⌘E`).
-    func extractBesideArchive() { extract(selection: selection, to: .besideArchive) }
-
-    /// Extract a single item via the enhanced directory picker (used by Inspector).
-    func extractSingleElsewhere(_ id: Int) { app.extract(self, selection: [id], askingWhere: true) }
-
-    /// Extract current selection (or whole archive) directly into a specific folder.
-    func extractToFolder(_ folder: URL) { app.extract(self, selection: selection, toFolder: folder) }
+    func extract() { app.extract(self, scope: extractionScope) }
+    func extractElsewhere() { app.extract(self, scope: extractionScope, askingWhere: true) }
+    func extractBesideArchive() { extract(scope: extractionScope, to: .besideArchive) }
+    func extractSingleElsewhere(_ id: Int) { app.extract(self, scope: .selected([id]), askingWhere: true) }
+    func extractToFolder(_ folder: URL) { app.extract(self, scope: extractionScope, toFolder: folder) }
+    func extractSelectedElsewhere() { app.extract(self, scope: .selected(selection), askingWhere: true) }
 
     /// Clear guidance when a user attempts to drag out of a locked archive.
     func notifyLockedDrag() {
@@ -482,8 +629,12 @@ final class DocumentSession: Redacted {
     }
 
     func askRename(_ id: Int) {
-        guard let node = tree?.node(id), !node.isImplied else { return }
-        app.prompt = .rename(node.name, isDirectory: node.isDirectory) { [weak self] name in self?.rename(id, to: name) }
+        guard app.prompt == nil, canRename(id), let node = tree?.node(id) else { return }
+        let target = snapshot([id])
+        app.prompt = .rename(node.name, isDirectory: node.isDirectory) { [weak self] name in
+            guard let self, validate(target) else { return }
+            rename(id, to: name)
+        }
     }
 
     func openExternally(_ files: [URL]) {
@@ -528,7 +679,7 @@ final class DocumentSession: Redacted {
     /// what cannot be written as it is: a link, an entry stored at an unsafe
     /// path, or anything of an archive still waiting for its password.
     func promise(for id: Int) -> NSFilePromiseProvider? {
-        if !canDragOut, info?.needsPassword == true {
+        if canOperate, !canDragOut, info?.needsPassword == true {
             lock = Lock(attempts: wrongPasswords)
             operation = .load(encoding: encoding)
         }
@@ -563,6 +714,7 @@ final class DocumentSession: Redacted {
     // MARK: Operations
 
     private func start(_ next: Operation, afterUnpack: (([URL]) -> Void)? = nil) {
+        guard !busy, lock == nil, Self.reads(next) || canOperate else { return }
         self.afterUnpack = afterUnpack
         operation = next
         run()
@@ -570,18 +722,36 @@ final class DocumentSession: Redacted {
 
     private func run(saveLabel: String? = nil) {
         guard let operation else { return }
-        task?.cancel()
         operationID = UUID()
-        activity = nil
         activeDestination = nil
-        activityStartedAt = nil
-        isEditing = false
+        activityStartedAt = .now
+        let label: String
+        switch operation {
+        case .load: label = L("正在读取…")
+        case .edit: label = L("正在修改压缩包…")
+        case .verify: label = L("正在校验…")
+        case .extract: label = L("正在解压…")
+        case .unpack: label = L("正在准备预览…")
+        }
+        activity = Activity(label: label)
+        if case .edit = operation { isEditing = true }
         transferMetrics = TransferMetrics()
         operationUpdate = nil
         let token = operationID
         task = Task { [self] in
+            defer {
+                if operationID == token {
+                    task = nil
+                    activity = nil
+                    activityStartedAt = nil
+                    isEditing = false
+                    activeDestination = nil
+                    if case .unpack(_, .preview) = operation, previewState == .loading {
+                        previewState = lock == nil ? .failed : .waitingForUnlock
+                    }
+                }
+            }
             guard operationID == token, !Task.isCancelled else { return }
-            defer { if operationID == token { task = nil } }
             let targets = info?.needsPassword == true ? passwordTargets(for: operation) : nil
             // A saved password can arrive after listing, or belong to a different member.
             if !Self.reads(operation), let current = archive, current.info.needsPassword,
@@ -634,7 +804,7 @@ final class DocumentSession: Redacted {
     private func passwordTargets(for operation: Operation) -> Set<Int>? {
         switch operation {
         case let .unpack(ids, _): Set(ids)
-        case let .extract(selection, _, _, _) where !selection.isEmpty: entryIDs(for: selection)
+        case let .extract(.selected(ids), _, _, _): entryIDs(for: ids)
         default: nil
         }
     }
@@ -652,11 +822,14 @@ final class DocumentSession: Redacted {
     }
 
     func cancel() {
+        lock = nil
+        if case .unpack(_, .preview) = operation { previewState = .cancelled }
         if phase == .loading {
-            lock = nil
             phase = archive == nil ? .failed(Failure(title: L("已取消"), message: name)) : .ready
         }
         if activity != nil { app.notify("xmark.circle", L("已取消")) }
+        // Keep the write slot until the engine has finished cancellation and rollback.
+        if protectsClose, let task { task.cancel(); return }
         stopOperation()
     }
 
@@ -673,6 +846,8 @@ final class DocumentSession: Redacted {
     }
 
     func close() {
+        previewRequest = UUID()
+        previewState = .cancelled
         stopOperation()
         archive = nil
         password = nil
@@ -716,7 +891,7 @@ final class DocumentSession: Redacted {
             // A queued prompt must never grant an override to a newer extraction.
             guard let self, self.operationID == token, recovery == .overrideLimits else { return }
             if case let .extract(selection, target, _, overrides) = self.operation {
-                self.start(.extract(selection: selection, target: target, overrideLimits: true, overrides: overrides))
+                self.start(.extract(scope: selection, target: target, overrideLimits: true, overrides: overrides))
             }
         }
         return false
@@ -733,6 +908,7 @@ final class DocumentSession: Redacted {
         password = SecurePassword(text)
         passwordVersion += 1
         lock = nil
+        if case .unpack(_, .preview) = operation { previewState = .loading }
         run(saveLabel: saveToPasswordBook ? label : nil)
     }
 
@@ -744,6 +920,8 @@ final class DocumentSession: Redacted {
 
     /// Gives up waiting for a password.
     func dismissLock() {
+        guard lock != nil else { return }
+        if case .unpack(_, .preview) = operation { previewState = .cancelled }
         afterUnpack = nil
         lock = nil
         wrongPasswords = 0
@@ -766,13 +944,14 @@ final class DocumentSession: Redacted {
 
     // MARK: Extracting
 
-    func extract(selection: Set<Int> = [], to target: Target, overrides: ExtractionOverrides? = nil) {
-        start(.extract(selection: selection, target: target, overrideLimits: false, overrides: overrides))
+    func extract(scope: ExtractionScope = .all, to target: Target, overrides: ExtractionOverrides? = nil) {
+        guard validate(scope) else { return }
+        start(.extract(scope: scope, target: target, overrideLimits: false, overrides: overrides))
     }
 
-    private func extract(_ selection: Set<Int>, to target: Target, overrideLimits: Bool, overrides: ExtractionOverrides?) async {
+    private func extract(_ scope: ExtractionScope, to target: Target, overrideLimits: Bool, overrides: ExtractionOverrides?) async {
         guard let archive else { return }
-        let whole = selection.isEmpty
+        let whole = scope == .all
         activityStartedAt = .now
         switch target {
         case .besideArchive:
@@ -788,13 +967,6 @@ final class DocumentSession: Redacted {
         }
         activity = Activity(label: whole ? L("正在解压…") : L("正在解压选中的项目…"), progress: 0)
         let token = operationID
-        defer {
-            if operationID == token {
-                activity = nil
-                activeDestination = nil
-                activityStartedAt = nil
-            }
-        }
         var options = AppPreferences.extractionOptions
         lastExtractionReport = nil
         if let skip = overrides?.skipSystemJunk { options.skipSystemJunk = skip }
@@ -802,8 +974,8 @@ final class DocumentSession: Redacted {
         if let folderPolicy = overrides?.folderPolicy { options.folderPolicy = folderPolicy }
         if let conflictPolicy = overrides?.conflictPolicy { options.conflictPolicy = conflictPolicy }
         options.overrideLimits = overrideLimits
-        let ids = entryIDs(for: selection)
-        guard whole || !ids.isEmpty else { return }
+        let ids = entryIDs(for: scope.ids)
+        guard whole || !ids.isEmpty else { requestReselection(); return }
         let destination: ExtractionDestination
         switch target {
         case .besideArchive: destination = .besideArchive
@@ -835,11 +1007,9 @@ final class DocumentSession: Redacted {
 
     /// Unpacks entries into the scratch folder and hands the files to `use`.
     func unpack(_ ids: [Int], for purpose: Purpose, then use: @escaping ([URL]) -> Void) {
+        guard !ids.isEmpty, ids.allSatisfy({ canPreview($0) }), lock == nil else { return }
         if needsResumableUnpack {
-            guard lock == nil else { return }
-            if task != nil, let operation {
-                guard case .unpack(_, .preview) = operation else { return }
-            }
+            guard canOperate else { return }
             start(.unpack(ids, for: purpose), afterUnpack: use)
             return
         }
@@ -866,7 +1036,6 @@ final class DocumentSession: Redacted {
             label: purpose == .quickLook ? L("正在准备预览…") : L("正在取出项目…"), progress: ids.count > 1 ? 0 : nil
         )
         let token = operationID
-        defer { if operationID == token { activity = nil; activityStartedAt = nil } }
         var files: [URL] = []
         do {
             for id in ids {
@@ -885,7 +1054,13 @@ final class DocumentSession: Redacted {
     func scratchFile(for id: Int) async throws -> URL {
         guard let archive, archive.info.entries.indices.contains(id) else { throw ArchiveError.corrupted("entry is gone") }
         if let file = unpacked[id], FileManager.default.fileExists(atPath: file.path) { return file }
-        if let running = unpacking[id] { return try await running.value }
+        if let running = unpacking[id] {
+            let version = archiveVersion
+            let result = try await running.value
+            try Task.checkCancellation()
+            guard version == archiveVersion else { throw ArchiveError.cancelled }
+            return result
+        }
         let entry = archive.info.entries[id]
         let version = archiveVersion
         let group = "session-\(self.id.uuidString)/v\(version)"
@@ -898,36 +1073,46 @@ final class DocumentSession: Redacted {
         }
         unpacking[id] = task
         defer { if archiveVersion == version { unpacking[id] = nil } }
-        let file = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-        try Task.checkCancellation()
+        // The session owns the producer. Cancelling one reader must not cancel other readers.
+        let file = try await task.value
         guard archiveVersion == version else { throw ArchiveError.cancelled }
         unpacked[id] = file
+        try Task.checkCancellation()
         return file
     }
 
-    /// For a preview: the file if it is there, otherwise a request for it.
     func previewFile(for id: Int, onReady: @escaping @MainActor (URL) -> Void) async {
-        guard let node = tree?.node(id), !node.isDirectory, !node.isSymlink, !node.isUnsafe else { return }
-        if let file = unpacked[id], FileManager.default.fileExists(atPath: file.path) {
+        let request = UUID()
+        previewRequest = request
+        guard canPreview(id) else { previewState = .idle; return }
+        guard !Task.isCancelled else { previewState = .cancelled; return }
+        let version = archiveVersion
+        let requestedSelection = selection
+        previewState = .loading
+        let deliver: @MainActor (URL) -> Void = { [weak self] file in
+            guard let self, previewRequest == request, archiveVersion == version else { return }
+            guard requestedSelection == selection, !Task.isCancelled else { previewState = .cancelled; return }
+            previewState = .ready(file)
             onReady(file)
-            return
         }
-        if needsResumableUnpack {
-            let version = archiveVersion
-            let requestedSelection = selection
-            let previous = operationID
-            unpack([id], for: .preview) { [weak self] files in
-                guard let self, archiveVersion == version, selection == requestedSelection,
-                      let file = files.first else { return }
-                onReady(file)
+        if let file = unpacked[id], FileManager.default.fileExists(atPath: file.path) {
+            deliver(file)
+        } else if needsResumableUnpack {
+            guard canOperate else { previewState = .cancelled; return }
+            unpack([id], for: .preview) { files in
+                if let file = files.first { deliver(file) }
             }
-            if previous != operationID { await task?.value }
-            return
-        }
-        do {
-            onReady(try await scratchFile(for: id))
-        } catch {
-            handle(error)
+            await task?.value
+            if Task.isCancelled, previewRequest == request {
+                previewRequest = UUID()
+                previewState = .cancelled
+            }
+        } else {
+            do { deliver(try await scratchFile(for: id)) }
+            catch {
+                guard previewRequest == request else { return }
+                previewState = Task.isCancelled || error is CancellationError || error as? ArchiveError == .cancelled ? .cancelled : .failed
+            }
         }
     }
 
@@ -940,7 +1125,6 @@ final class DocumentSession: Redacted {
         activityStartedAt = .now
         activity = Activity(label: L("正在校验…"), progress: 0)
         let token = operationID
-        defer { if operationID == token { activity = nil; activityStartedAt = nil } }
         do {
             let problems = try await archive.verify(progress: progress)
             guard operationID == token, !Task.isCancelled else { return }
@@ -961,14 +1145,19 @@ final class DocumentSession: Redacted {
     // MARK: Changing the archive
 
     func delete(_ ids: [Int]) {
-        let doomed = entryIDs(for: Set(ids))
+        guard app.prompt == nil, canDelete(ids) else { return }
+        let target = snapshot(Set(ids))
+        let doomed = entryIDs(for: target.ids)
         guard !doomed.isEmpty, info != nil else { return }
         let names = ids.prefix(3).map { tree?.node($0)?.name ?? "" } + (ids.count > 3 ? [L("以及另外 %lld 个", ids.count - 3)] : [])
-        app.prompt = .delete(names, totalCount: doomed.count) { [weak self] in self?.start(.edit(EditPlan([.delete(doomed)]))) }
+        app.prompt = .delete(names, totalCount: doomed.count) { [weak self] in
+            guard let self, validate(target), canDelete(ids) else { return }
+            start(.edit(EditPlan([.delete(doomed)])))
+        }
     }
 
     func rename(_ id: Int, to name: String) {
-        guard let node = tree?.node(id), !node.isImplied else { return }
+        guard canRename(id) else { return }
         guard let name = EditOperation.renameComponent(name) else {
             handle(ArchiveError.editRejected("invalid name"))
             return
@@ -978,19 +1167,17 @@ final class DocumentSession: Redacted {
 
     /// Puts files and folders inside `folder` (nil is the top level).
     func add(_ urls: [URL], to folder: Int?) {
+        guard canEdit else { return }
+        if let folder {
+            guard let node = tree?.node(folder), node.isDirectory, !node.isUnsafe else { return }
+        }
         let path = folder.flatMap { tree?.node($0)?.path } ?? ""
         start(.edit(EditPlan([.add(urls, to: path)])))
     }
 
     private func apply(_ plan: EditPlan) async {
         guard let archive else { return }
-        isEditing = true
-        activityStartedAt = .now
-        activity = Activity(label: L("正在修改压缩包…"), progress: nil)
         let token = operationID
-        defer {
-            if operationID == token { activity = nil; activityStartedAt = nil; isEditing = false }
-        }
         do {
             let edited = try await archive.apply(plan)
             guard operationID == token, !Task.isCancelled else { return }
@@ -1003,7 +1190,8 @@ final class DocumentSession: Redacted {
             if error as? ArchiveError == .sourceChanged {
                 selection = []
                 folder = nil
-                load(encoding: encoding)
+                phase = .loading
+                await load(encoding, saveLabel: nil)
             }
         }
     }
@@ -1033,14 +1221,19 @@ private struct Listing {
     let folder: Int?
     let rule: SortRule
     let query: String
-    let gallery: Bool
+    let hideJunk: Bool
 
-    func made() async -> (rows: [Row], matches: Int?, truncated: Bool, visibleIDs: Set<Int>) {
+    func made() async -> (rows: [Row], matches: Int?, truncated: Bool, visibleIDs: Set<Int>, hidden: Int) {
         let worker = Task.detached(priority: .userInitiated) {
-            let result = tree.searchResult(query)
-            let ids = query.isEmpty ? tree.children(of: folder) : result.ids
-            let rows = tree.rows(tree.sorted(gallery ? ids.filter(tree.isGalleryItem) : ids, by: rule))
-            return (rows: rows, matches: query.isEmpty ? nil : result.totalMatches, truncated: !query.isEmpty && result.isTruncated, visibleIDs: Set(rows.map(\.id)))
+            let result = tree.searchResult(query, hidingJunk: hideJunk)
+            let children = query.isEmpty ? tree.children(of: folder) : []
+            let ids = query.isEmpty ? (hideJunk ? children.filter { !tree.systemJunk.contains($0) } : children) : result.ids
+            let rows = tree.rows(tree.sorted(ids, by: rule))
+            let hidden = query.isEmpty && hideJunk ? children.filter(tree.systemJunk.contains).reduce(0) {
+                $0 + (tree.nodes[$1].isDirectory ? tree.descendants(of: $1).count : 1)
+            } : result.hiddenCount
+            return (rows: rows, matches: query.isEmpty ? nil : result.totalMatches, truncated: !query.isEmpty && result.isTruncated,
+                    visibleIDs: Set(ids), hidden: hideJunk ? hidden : 0)
         }
         return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
     }

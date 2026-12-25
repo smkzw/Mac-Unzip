@@ -24,11 +24,27 @@ public struct ArchiveSafetySummary: Equatable, Sendable {
     public private(set) var systemJunkCount = 0
     public private(set) var unsafePathCount = 0
     public private(set) var symlinkCount = 0
+    public private(set) var externalSymlinkCount = 0
 
     private static let extensions: Set<String> = [
         "zip", "7z", "rar", "tar", "tgz", "tbz2", "txz", "tzst",
         "gz", "bz2", "xz", "zst", "cab", "iso", "dmg",
     ]
+
+    /// ZIP stores link targets in member data, not the directory. Read bounded
+    /// payloads using the same decoder as extraction, never following a link.
+    public init(archive: OpenArchive) {
+        self.init(entries: archive.info.entries)
+        guard symlinkCount > 0, case let .zip(zip) = archive.source else { return }
+        for link in archive.info.entries where link.isSymlink && link.linkTarget == nil && !link.isUnsafe {
+            guard !Task.isCancelled else { return }
+            guard zip.rawEntries.indices.contains(link.id), zip.rawEntries[link.id].isSymlink,
+                  !link.isEncrypted || archive.password != nil,
+                  let data = try? ZipReader.data(zip, index: link.id, password: archive.password, maxBytes: 4_096),
+                  let target = String(data: data, encoding: .utf8), !target.isEmpty else { continue }
+            if !link.hasInternalLinkTarget(target) { externalSymlinkCount += 1 }
+        }
+    }
 
     public init(entries: [Entry]) {
         totalEntries = entries.count
@@ -38,7 +54,10 @@ public struct ArchiveSafetySummary: Equatable, Sendable {
                 fileCount += 1
                 if Self.extensions.contains(entry.fileExtension) { nestedArchiveCount += 1 }
             }
-            if entry.isSymlink { symlinkCount += 1 }
+            if entry.isSymlink {
+                symlinkCount += 1
+                if !entry.isUnsafe, let target = entry.linkTarget, !target.isEmpty, !entry.hasInternalLinkTarget(target) { externalSymlinkCount += 1 }
+            }
             if entry.isUnsafe { unsafePathCount += 1 }
             if SystemJunkFilter.matches(entry) { systemJunkCount += 1 }
         }

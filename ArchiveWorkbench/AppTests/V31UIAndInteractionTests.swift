@@ -290,7 +290,7 @@ final class V31UIAndInteractionTests: XCTestCase {
         XCTAssertEqual(accessory.makeOverrides()?.skipSystemJunk, false)
     }
 
-    func testSafetySummaryPresentationInspectorJumpToastAndQueueBadges() async throws {
+    func testSafetyPopoverIndependentOfInspectorToastAndQueueBadges() async throws {
         let archive = try makeRiskArchive()
         let model = AppModel(
             engine: ArchiveEngine(configuration: .ephemeral),
@@ -309,8 +309,8 @@ final class V31UIAndInteractionTests: XCTestCase {
         XCTAssertTrue(riskPresentation.showsUnsafeRow)
         XCTAssertTrue(riskPresentation.showsSymlinkRow)
         XCTAssertTrue(riskPresentation.pillText.contains(L("风险 %lld", summary.unsafePathCount)))
-        XCTAssertTrue(riskPresentation.pillText.contains(L("嵌套 %lld", summary.nestedArchiveCount)))
-        XCTAssertTrue(riskPresentation.pillText.contains(L("系统文件 %lld", summary.systemJunkCount)))
+        XCTAssertTrue(riskPresentation.quietSummary.contains(L("嵌套 %lld", summary.nestedArchiveCount)))
+        XCTAssertTrue(riskPresentation.quietSummary.contains(L("系统文件 %lld", summary.systemJunkCount)))
         XCTAssertEqual(riskPresentation.junkStatusText, L("解压时自动跳过"))
 
         let cleanFile = root.appendingPathComponent("readme.txt")
@@ -323,12 +323,21 @@ final class V31UIAndInteractionTests: XCTestCase {
         XCTAssertEqual(cleanPresentation.statusTone, .ok)
         XCTAssertEqual(cleanPresentation.junkStatusText, L("干净解压已关闭"))
 
-        // Clicking bottom pill jumps directly to Inspector Info tab
         session.showsPreview = false
         session.inspectorTab = .preview
-        session.showSafetyInspector()
+        session.isRiskPopoverPresented.toggle()
+        XCTAssertFalse(session.showsPreview)
+        XCTAssertFalse(AppPreferences.showPreview)
+        XCTAssertEqual(session.inspectorTab, .preview)
+        model.showWelcome()
+        XCTAssertFalse(session.isRiskPopoverPresented)
+        session.toggleInspector()
+        session.inspectorTab = .info
+        session.closeInspector()
+        session.toggleInspector()
         XCTAssertTrue(session.showsPreview)
         XCTAssertEqual(session.inspectorTab, .info)
+        session.closeInspector()
 
         // Extraction toast reports skipped system junk and preserves clean zero-junk text
         let out = root.appendingPathComponent("dest", isDirectory: true)
@@ -382,7 +391,7 @@ final class V31UIAndInteractionTests: XCTestCase {
             let ctaView = try XCTUnwrap(findView(identifier: "toolbar.extractSplit", in: rootView))
             let ctaScreen = screenFrame(of: ctaView, in: window)
             XCTAssertLessThanOrEqual(abs(closeScreen.midY - ctaScreen.midY), 1.0)
-            XCTAssertLessThanOrEqual(abs(ctaScreen.height - 32.0), 1.0)
+            XCTAssertLessThanOrEqual(abs(ctaScreen.height - 30.0), 1.0)
             XCTAssertLessThanOrEqual(ctaScreen.maxX, window.frame.maxX + 0.5)
 
             let pillView = try XCTUnwrap(findView(identifier: "statusBar.safetyPill", in: window.contentView))

@@ -77,6 +77,7 @@ struct CreateView: View {
                     .frame(width: 340)
                     .card()
             }
+            .disabled(model.isRunning)
             .padding(14)
             bar
                 .dialogFoot()
@@ -143,6 +144,7 @@ struct CreateView: View {
                     .buttonStyle(SecondaryButtonStyle())
         }
         .dropDestination(for: URL.self) { items, _ in
+            guard !model.isRunning else { return false }
             model.add(items)
             return true
         } isTargeted: { targeted = $0 }
@@ -290,7 +292,7 @@ struct CreateView: View {
                             }
                     }
                 }
-            } else if let problem = model.problem {
+            } else if !model.isRunning, let problem = model.problem {
                 Text(problem)
                     .foregroundStyle(Theme.ink3)
             } else {
@@ -320,6 +322,7 @@ struct CreateView: View {
 
     private func chooseInputs() {
         let panel = NSOpenPanel()
+        panel.appearance = NSApp.appearance
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = true
@@ -332,11 +335,13 @@ struct CreateView: View {
 
     private func chooseFolder() {
         let panel = NSOpenPanel()
+        panel.appearance = NSApp.appearance
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.directoryURL = model.folder
         Task { @MainActor in
             guard panel.runModal() == .OK, let folder = panel.url else { return }
+            guard !model.isRunning else { return }
             model.folder = folder
         }
     }
@@ -556,6 +561,7 @@ struct QueueView: View, Redacted {
 
     private func chooseUnifiedFolder() {
         let panel = NSOpenPanel()
+        panel.appearance = NSApp.appearance
         panel.title = L("解压到…")
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -602,7 +608,7 @@ struct QueueView: View, Redacted {
                             .truncationMode(.head)
                             .help(target.path)
                     }
-                    if let skippedJunk = Self.skippedJunkNotice(for: job) {
+                    if job.state != .skipped, let skippedJunk = Self.skippedJunkNotice(for: job) {
                         Text(skippedJunk)
                             .font(Theme.micro)
                             .foregroundStyle(Theme.ink3)
@@ -623,7 +629,7 @@ struct QueueView: View, Redacted {
                         .font(Theme.caption)
                         .foregroundStyle(Theme.ink3)
                 case .skipped:
-                    Text(L("已跳过全部同名文件"))
+                    Text(job.report.map { AppModel.extractionToast(for: $0, destination: job.url).text } ?? L("已跳过"))
                         .font(Theme.caption)
                         .foregroundStyle(Theme.ink3)
                 case let .partial(destination):

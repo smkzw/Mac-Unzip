@@ -55,17 +55,17 @@ private struct MacUnzipCommands: Commands {
                 model.current?.extractBesideArchive()
             }
             .keyboardShortcut("e", modifiers: [.command, .option])
-            .disabled(model.current?.isReady != true)
+            .disabled(model.current?.canOperate != true)
             Button("解压到指定文件夹…") {
                 guard !AppModel.shouldSuppressArchiveShortcut() else { return }
                 model.current?.extractElsewhere()
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(model.current?.isReady != true)
+            .disabled(model.current?.canOperate != true)
             Button("校验完整性…") { model.current?.verify() }
-                .disabled(model.current?.isReady != true)
+                .disabled(model.current?.canOperate != true)
             Button("添加到压缩包…") { model.current?.chooseFilesToAdd() }
-                .disabled(model.current?.isEditable != true)
+                .disabled(model.current?.canEdit != true)
         }
         CommandGroup(after: .textEditing) {
             Button("搜索") { NotificationCenter.default.post(name: .macUnzipFocusSearch, object: nil) }
@@ -73,7 +73,10 @@ private struct MacUnzipCommands: Commands {
                 .disabled(model.current?.isReady != true)
         }
         CommandGroup(after: .toolbar) {
-            Button("显示或隐藏预览面板") { model.current?.showsPreview.toggle() }
+            Button("切换浅色与深色外观") { model.toggleAppearance() }
+            Button("跟随系统外观") { model.setAppearance(.system) }
+            Divider()
+            Button("显示或隐藏预览面板") { model.current?.toggleInspector() }
                 .keyboardShortcut("p", modifiers: [.command, .option])
                 .disabled(model.current == nil)
             Divider()
@@ -118,10 +121,7 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if ProcessInfo.processInfo.arguments.contains("-AppleInterfaceStyle"),
-           UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" {
-            NSApp.appearance = NSAppearance(named: .darkAqua)
-        }
+        AppModel.shared.applyAppearance()
         NSApp.servicesProvider = ArchiveServiceProvider()
         Scratch.prepare()
         DistributedNotificationCenter.default().addObserver(
@@ -269,7 +269,7 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
             for flag in flags {
                 if flag == "no-preview" { model.current?.showsPreview = false }
                 else if flag == "open-preview" { model.current?.showsPreview = true }
-                else if flag == "gallery" { model.current?.viewMode = .gallery }
+                else if flag == "gallery" || flag == "grid" { model.current?.viewMode = .grid }
                 else if flag == "show-welcome" { model.showWelcome() }
                 else if flag == "select-last-tab" { model.current = model.sessions.last }
                 else if flag == "conflict-real" {
@@ -377,7 +377,8 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
                         model.current?.extractElsewhere()
                     }
                 } else if flag == "show-info" {
-                    model.current?.showSafetyInspector()
+                    model.current?.inspectorTab = .info
+                    model.current?.showsPreview = true
                 } else if flag.hasPrefix("lock-remember=") {
                     continue
                 } else if flag.hasPrefix("seed-book=") {

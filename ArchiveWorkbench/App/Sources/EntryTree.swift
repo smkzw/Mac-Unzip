@@ -69,10 +69,7 @@ struct EntryTree: Sendable, Equatable {
     let entryCount: Int
     /// Entries below each folder.
     let counts: [Int]
-    /// Images and videos in archive order.
-    let media: [Int]
-    /// Folders with a picture or a video somewhere below them.
-    private let galleryFolders: Set<Int>
+    let systemJunk: Set<Int>
     private let parents: [Int?]
     private let sortKeys: [[UInt8]]
     private let folded: [String]
@@ -142,22 +139,16 @@ struct EntryTree: Sendable, Equatable {
 
         let sortKeys = nodes.map { $0.name.nameSortKey }
         let folded = nodes.map { $0.path.precomposedStringWithCanonicalMapping.lowercased() }
-        let media = nodes.indices.filter { Media.isMedia(nodes[$0].name) }
-        var galleryFolders = Set<Int>()
-        for id in media {
-            var parent = parents[id]
-            while let folder = parent, !galleryFolders.contains(folder) {
-                galleryFolders.insert(folder)
-                parent = parents[folder]
-            }
+        // Include implicit __MACOSX ancestors and implied folders containing only hidden files.
+        var junk = Set(entries.filter(SystemJunkFilter.matches).map(\.id))
+        for id in byDepth where nodes[id].isImplied && nodes[id].children.allSatisfy(junk.contains) {
+            junk.insert(id)
         }
-
+        self.systemJunk = junk
         self.nodes = nodes
         self.topLevel = topLevel
         self.entryCount = entryCount
         self.counts = counts
-        self.media = media
-        self.galleryFolders = galleryFolders
         self.parents = parents
         self.sortKeys = sortKeys
         self.folded = folded
@@ -241,6 +232,7 @@ struct EntryTree: Sendable, Equatable {
     struct SearchResult: Sendable {
         let ids: [Int]
         let totalMatches: Int
+        var hiddenCount = 0
         var isTruncated: Bool { totalMatches > ids.count }
     }
 
@@ -260,12 +252,14 @@ struct EntryTree: Sendable, Equatable {
 
     func search(_ text: String, limit: Int = 1_000) -> [Int] { searchResult(text, limit: limit).ids }
 
-    func searchResult(_ text: String, limit: Int = 1_000) -> SearchResult {
+    func searchResult(_ text: String, limit: Int = 1_000, hidingJunk: Bool = false) -> SearchResult {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping.lowercased()
         guard !query.isEmpty else { return SearchResult(ids: [], totalMatches: 0) }
+        var hiddenCount = 0
         var matches: [(id: Int, rank: UInt8, length: Int)] = []
         for id in nodes.indices where !nodes[id].isImplied && folded[id].contains(query) {
             if Task.isCancelled { return SearchResult(ids: [], totalMatches: 0) }
+            if hidingJunk && systemJunk.contains(id) { hiddenCount += 1; continue }
             let name = sortKeys[id]
             let rank: UInt8 = name.starts(with: Array(query.utf8)) ? 0 : 1
             matches.append((id, rank, nodes[id].path.count))
@@ -273,7 +267,7 @@ struct EntryTree: Sendable, Equatable {
         matches.sort { left, right in
             left.rank != right.rank ? left.rank < right.rank : (left.length != right.length ? left.length < right.length : byName(left.id, right.id))
         }
-        return SearchResult(ids: matches.prefix(max(0, limit)).map(\.id), totalMatches: matches.count)
+        return SearchResult(ids: matches.prefix(max(0, limit)).map(\.id), totalMatches: matches.count, hiddenCount: hiddenCount)
     }
 
     private func byName(_ left: Int, _ right: Int) -> Bool {
@@ -311,15 +305,5 @@ struct EntryTree: Sendable, Equatable {
         }
         chain.reverse()
         return [(nil, "")] + chain
-    }
-
-    /// What the gallery lists: pictures, video, and folders holding either.
-    func isGalleryItem(_ id: Int) -> Bool {
-        nodes[id].isDirectory ? galleryFolders.contains(id) : Media.isMedia(nodes[id].name)
-    }
-
-    /// Whether the gallery has anything to show in `folder`.
-    func hasMedia(below folder: Int?) -> Bool {
-        folder.map { galleryFolders.contains($0) } ?? !media.isEmpty
     }
 }

@@ -27,9 +27,11 @@ final class ExtractionQueue: Identifiable {
         var report: ExtractionReport?
         var attempts = 0
 
-        mutating func finish(_ outcome: ExtractionOutcome) {
+        @MainActor mutating func finish(_ outcome: ExtractionOutcome) {
             report = outcome.report
-            if !outcome.report.isComplete || outcome.report.skippedUnsafe + outcome.report.skippedLinks > 0 {
+            if !AppModel.extractionToast(for: outcome).showsReveal {
+                state = .skipped
+            } else if !outcome.report.isComplete || outcome.report.skippedUnsafe + outcome.report.skippedLinks > 0 {
                 state = .partial(outcome.destination)
             } else if outcome.report.skippedConflicts > 0 {
                 state = outcome.report.publishedFiles == 0 ? .skipped : .partial(outcome.destination)
@@ -46,6 +48,7 @@ final class ExtractionQueue: Identifiable {
     private(set) var isCancelled = false
     private(set) var destination: ExtractionDestination
     private unowned let app: AppModel
+    @ObservationIgnored private var batchOptions: ExtractOptions?
     @ObservationIgnored private var worker: Task<Void, Never>?
 
     init(urls: [URL], in app: AppModel, destination: ExtractionDestination = .besideArchive) {
@@ -126,6 +129,7 @@ final class ExtractionQueue: Identifiable {
     /// One worker at a time, whatever is unlocked while it runs.
     func start() {
         guard !isCancelled, worker == nil, jobs.contains(where: { $0.state == .waiting }) else { return }
+        if !isStarted { batchOptions = AppPreferences.extractionOptions }
         isStarted = true
         isRunning = true
         worker = Task { [self] in
@@ -145,6 +149,7 @@ final class ExtractionQueue: Identifiable {
     }
 
     private func run(_ index: Int) async {
+        guard let batchOptions else { return }
         let url = jobs[index].url
         jobs[index].state = .running(0)
         let state = updateState(index)
@@ -153,7 +158,7 @@ final class ExtractionQueue: Identifiable {
             let (opened, label) = try await app.passwordBook.open(url, engine: app.engine, password: jobs[index].password)
             try Task.checkCancellation()
             jobs[index].autoUnlockedLabel = label
-            let outcome = try await opened.extract(to: destination, options: AppPreferences.extractionOptions) { progress in
+            let outcome = try await opened.extract(to: destination, options: batchOptions) { progress in
                 state(progress.fraction)
             }
             jobs[index].finish(outcome)
@@ -186,7 +191,7 @@ final class ExtractionQueue: Identifiable {
     }
 
     func unlock(_ index: Int, with password: String) {
-        guard !isCancelled, jobs.indices.contains(index), case .locked = jobs[index].state else { return }
+        guard !password.isEmpty, !isCancelled, jobs.indices.contains(index), case .locked = jobs[index].state else { return }
         jobs[index].password = SecurePassword(password)
         jobs[index].state = .waiting
         start()

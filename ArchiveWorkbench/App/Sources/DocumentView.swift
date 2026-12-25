@@ -70,7 +70,7 @@ struct DocumentView: View {
         case .ready:
             VStack(spacing: 0) {
                 if let warning = session.info?.warning, !warning.isEmpty {
-                    ArchiveWarningBanner(warning: warning, canVerify: !session.busy) {
+                    ArchiveWarningBanner(warning: warning, canVerify: session.canOperate) {
                         session.verify()
                     }
                 }
@@ -82,10 +82,14 @@ struct DocumentView: View {
                         dismissedNotice = notice
                     }
                 }
-                if session.rows.isEmpty {
+                if session.rows.isEmpty && session.hiddenSystemJunkCount > 0 {
+                    StateView(symbol: "eye.slash", title: L("已隐藏 %lld 个系统文件", session.hiddenSystemJunkCount),
+                              actionTitle: L("显示系统文件"), action: { model.hideSystemJunkInBrowser = false })
+                        .background(Theme.dataSurface)
+                } else if session.rows.isEmpty {
                     StateView(
-                        symbol: session.isSearching ? "magnifyingglass" : (session.viewMode == .gallery ? "photo.on.rectangle" : "folder"),
-                        title: session.isSearching ? L("没有匹配的项目") : (session.viewMode == .gallery ? L("这个文件夹里没有图片或视频") : L("这个文件夹是空的")),
+                        symbol: session.isSearching ? "magnifyingglass" : "folder",
+                        title: session.isSearching ? L("没有匹配的项目") : L("这个文件夹是空的"),
                         actionTitle: session.isSearching ? L("清除搜索") : nil,
                         action: session.isSearching ? { session.searchText = "" } : nil
                     )
@@ -247,7 +251,7 @@ struct BottomStatusBar: View {
 
             if let safety = safetyPresentation {
                 Button {
-                    session.showSafetyInspector()
+                    session.isRiskPopoverPresented.toggle()
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: safety.pillSymbol)
@@ -269,6 +273,12 @@ struct BottomStatusBar: View {
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: true, vertical: false)
                 .help(L("查看解压前检查摘要"))
+                .popover(isPresented: $session.isRiskPopoverPresented) {
+                    Text(L("解压时将跳过 %lld 个不安全路径和 %lld 个外部链接。",
+                           safety.summary.unsafePathCount, safety.summary.externalSymlinkCount))
+                        .padding(12)
+                        .onExitCommand { session.isRiskPopoverPresented = false }
+                }
                 .background(ToolbarFrameAnchor(id: "statusBar.safetyPill"))
                 .accessibilityIdentifier("statusBar.safetyPill")
             }
@@ -296,23 +306,10 @@ struct BottomStatusBar: View {
         }
         guard let info = session.info else { return "" }
         if !session.selection.isEmpty {
-            let selectedBytes = session.selection.reduce(UInt64(0)) { total, id in
-                total &+ (session.tree?.node(id)?.size ?? 0)
-            }
-            return L("已选 %lld 项 · 共 %@ · %@", session.selection.count, Format.size(selectedBytes), info.formatName)
-        }
-        if session.viewMode == .gallery {
-            let mediaCount = session.rows.filter { !$0.isDirectory }.count
-            let folderCount = session.rows.filter(\.isDirectory).count
-            if folderCount > 0 && mediaCount == 0 {
-                return L("画廊 · 显示 %lld 个媒体文件夹 · %@", folderCount, info.formatName)
-            } else if folderCount > 0 {
-                return L("画廊 · 显示 %lld 个媒体项目，%lld 个文件夹 · %@", mediaCount, folderCount, info.formatName)
-            }
-            return L("画廊 · 显示 %lld 个媒体项目 · %@", mediaCount, info.formatName)
+            return L("已选 %lld 项 · 共 %@ · %@", session.selection.count, Format.size(session.selectedSize), info.formatName)
         }
         if session.folder == nil {
-            return L("%lld 个项目 · 共 %@ · %@", info.fileCount + info.directoryCount, Format.size(info.totalSize), info.formatName)
+            return L("%lld 个项目 · 共 %@ · %@", session.rows.count, Format.size(info.totalSize), info.formatName)
         }
         let folders = session.rows.filter(\.isDirectory).count
         let files = session.rows.count - folders

@@ -50,7 +50,10 @@ final class ListContainer: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        layer?.backgroundColor = Theme.ns("dataSurface").cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Theme.ns("dataSurface").cgColor
+        }
+        scroll.contentView.needsDisplay = true
         scroll.backgroundColor = Theme.ns("dataSurface")
         needsDisplay = true
         table?.headerView?.needsDisplay = true
@@ -400,7 +403,7 @@ struct EntryTableRepresentable: NSViewRepresentable {
         }
 
         override func keyDown(with event: NSEvent) {
-            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
             switch event.keyCode {
             case 49 where modifiers.isEmpty:
                 coordinator?.quickLook()
@@ -550,9 +553,11 @@ struct EntryTableRepresentable: NSViewRepresentable {
             iconInsetConstraints[2].constant = inset
             iconInsetConstraints[3].constant = -inset
             if showBacking {
-                iconPlate.layer?.backgroundColor = Theme.ns("dataSubtle").cgColor
-                iconPlate.layer?.borderWidth = 0.75
-                iconPlate.layer?.borderColor = Theme.ns("lineStrong").withAlphaComponent(0.55).cgColor
+                effectiveAppearance.performAsCurrentDrawingAppearance {
+                    iconPlate.layer?.backgroundColor = Theme.ns("dataSubtle").cgColor
+                    iconPlate.layer?.borderWidth = 0.75
+                    iconPlate.layer?.borderColor = Theme.ns("lineStrong").withAlphaComponent(0.55).cgColor
+                }
             } else {
                 iconPlate.layer?.backgroundColor = nil
                 iconPlate.layer?.borderWidth = 0
@@ -665,7 +670,9 @@ struct EntryTableRepresentable: NSViewRepresentable {
             let reloaded = previous?.version != state.version
             if reloaded {
                 table.reloadData()
-                if previous?.folder != state.folder { table.scrollRowToVisible(0) }
+                if previous == nil, let id = session.lastVisibleID, let index = rows.firstIndex(where: { $0.id == id }) {
+                    table.scrollRowToVisible(index)
+                } else if previous?.folder != state.folder { table.scrollRowToVisible(0) }
             }
             if reloaded || previous?.selection != state.selection {
                 table.selectRowIndexes(IndexSet(rows.indices.filter { state.selection.contains(rows[$0].id) }), byExtendingSelection: false)
@@ -727,7 +734,12 @@ struct EntryTableRepresentable: NSViewRepresentable {
 
         func selectionChanged(_ table: EntryTable) {
             guard !table.applying else { return }
-            session.selection = Set(selectedIDs)
+            guard shown?.version == session.rowsVersion, session.viewMode == .list else { return }
+            let ids = Set(selectedIDs)
+            guard ids != session.selection else { return }
+            let index = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
+            let lead = rows.indices.contains(index) ? rows[index].id : nil
+            session.syncTableSelection(ids, lead: lead, extending: NSEvent.modifierFlags.contains(.shift))
         }
 
         func tableViewSelectionDidChange(_ notification: Notification) {
@@ -840,36 +852,12 @@ struct EntryTableRepresentable: NSViewRepresentable {
         @objc func openFromDoubleClick(_ sender: Any?) {
             guard let table, table.clickedRow >= 0, rows.indices.contains(table.clickedRow) else { return }
             let id = rows[table.clickedRow].id
-            if session.tree?.node(id)?.isDirectory == true {
-                open([id])
-            } else {
-                open(selectedIDs.isEmpty ? [id] : selectedIDs)
-            }
+            open([id])
         }
 
-        func open(_ ids: [Int]? = nil) {
-            switch session.resolveOpenAction(for: ids ?? selectedIDs) {
-            case let .enterFolder(id):
-                session.enter(id)
-            case let .openNested(id):
-                if let entry = session.entry(id) { session.openNested(entry) }
-            case let .unpackFiles(files):
-                session.unpack(files, for: .open) { [weak self] unpacked in
-                    self?.session.openExternally(unpacked)
-                }
-            case .none:
-                break
-            }
-        }
+        func open(_ ids: [Int]? = nil) { session.openItems(ids ?? selectedIDs) }
 
-        func quickLook() {
-            let files = selectedIDs.filter {
-                guard let node = session.tree?.node($0) else { return false }
-                return !node.isDirectory && !node.isSymlink && !node.isUnsafe
-            }
-            guard !files.isEmpty else { return }
-            session.unpack(files, for: .quickLook) { QuickLookPanel.shared.show($0) }
-        }
+        func quickLook() { session.quickLook(selectedIDs) }
 
         func goUp() {
             guard session.canGoUp else { return }
@@ -878,7 +866,6 @@ struct EntryTableRepresentable: NSViewRepresentable {
 
         func delete() {
             let ids = selectedIDs
-            guard !ids.isEmpty, session.isEditable else { return }
             session.delete(ids)
         }
 
@@ -889,18 +876,18 @@ struct EntryTableRepresentable: NSViewRepresentable {
             guard !ids.isEmpty, let tree = session.tree else { return nil }
             let node = ids.count == 1 ? tree.node(ids[0]) : nil
             let menu = NSMenu()
-            if ids.count == 1, node?.isDirectory == true {
+            if case .enterFolder = session.resolveOpenAction(for: ids) {
                 menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
-            } else if ids.contains(where: { tree.node($0)?.isDirectory == false && tree.node($0)?.isSymlink == false }) {
+            } else if session.resolveOpenAction(for: ids) != .none {
                 let isNestedArchive = ids.count == 1 && ArchiveFileTypes.isArchive(path: node?.path ?? "")
                 menu.addItem(withTitle: isNestedArchive ? L("打开") : L("打开（临时副本）"), action: #selector(openAction), keyEquivalent: "")
                 menu.addItem(withTitle: L("快速查看"), action: #selector(quickLookAction), keyEquivalent: " ")
             }
             menu.addItem(.separator())
-            menu.addItem(withTitle: L("解压到…"), action: #selector(extractAction), keyEquivalent: "")
+            if session.canOperate { menu.addItem(withTitle: L("解压到…"), action: #selector(extractAction), keyEquivalent: "") }
             menu.addItem(.separator())
-            if session.isEditable {
-                if let node, !node.isImplied {
+            if session.canDelete(ids) {
+                if ids.count == 1, session.canRename(ids[0]) {
                     menu.addItem(withTitle: L("重新命名…"), action: #selector(renameAction), keyEquivalent: "")
                 }
                 menu.addItem(withTitle: L("从压缩包移除…"), action: #selector(deleteAction), keyEquivalent: "")
@@ -913,7 +900,7 @@ struct EntryTableRepresentable: NSViewRepresentable {
 
         @objc private func openAction(_ sender: NSMenuItem?) { open() }
         @objc private func quickLookAction(_ sender: NSMenuItem?) { quickLook() }
-        @objc private func extractAction(_ sender: NSMenuItem?) { session.extractElsewhere() }
+        @objc private func extractAction(_ sender: NSMenuItem?) { session.extractSelectedElsewhere() }
         @objc private func deleteAction(_ sender: NSMenuItem?) { session.delete(selectedIDs) }
         @objc private func renameAction(_ sender: NSMenuItem?) {
             if let id = selectedIDs.first { session.askRename(id) }

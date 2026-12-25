@@ -23,7 +23,7 @@ final class DocumentSessionTests: XCTestCase {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("MacUnzipTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let keys = [
-            AppPreferences.Key.extractionDestination, AppPreferences.Key.skipSystemJunk, AppPreferences.Key.revealAfterExtraction, AppPreferences.Key.createFormat,
+            AppPreferences.Key.appearance, AppPreferences.Key.hideSystemJunk, AppPreferences.Key.extractionDestination, AppPreferences.Key.skipSystemJunk, AppPreferences.Key.revealAfterExtraction, AppPreferences.Key.createFormat,
             AppPreferences.Key.createLevel, AppPreferences.Key.createEncryptNames, AppPreferences.Key.showPreview,
             AppPreferences.Key.viewMode, AppPreferences.Key.sort, AppPreferences.Key.kindColumnVisibility, "recent.archives",
             "extraction.conflict", "extraction.container", "extraction.recent",
@@ -313,18 +313,23 @@ final class DocumentSessionTests: XCTestCase {
         second.close()
     }
 
-    func testReopenSupersedesExtractionWithoutLeavingOldActivity() async throws {
+    func testReopenAndVerificationCannotReplaceExtraction() async throws {
         let session = try await opened(try await fixture("generation"))
         let destination = root.appendingPathComponent("generation-output", isDirectory: true)
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         let version = session.archiveVersion
         session.extract(to: .folder(destination))
-        await Task.yield()
+        XCTAssertTrue(session.busy)
         let previous = session.operationID
         session.reopen(encoding: .automatic)
-        XCTAssertNotEqual(session.operationID, previous)
-        try await settle(until: { session.isReady && session.archiveVersion > version })
-        try await Task.sleep(for: .milliseconds(100))
+        session.verify()
+        session.extract(scope: .all, to: .besideArchive)
+        session.delete([0])
+        XCTAssertNil(app.prompt)
+        XCTAssertEqual(session.operationID, previous)
+        try await finished(session, "extract")
+        XCTAssertEqual(session.archiveVersion, version)
+        XCTAssertEqual(session.lastExtractionReport?.publishedFiles, 3)
         XCTAssertFalse(session.busy)
         XCTAssertFalse(session.isEditing)
     }
@@ -333,7 +338,7 @@ final class DocumentSessionTests: XCTestCase {
         let session = try await opened(try await fixture("selection"))
         let destination = root.appendingPathComponent("empty-output", isDirectory: true)
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        session.extract(selection: [Int.max], to: .folder(destination))
+        session.extract(scope: .selected([Int.max]), to: .folder(destination))
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(try names(in: destination), [])
         XCTAssertFalse(session.busy)
@@ -370,12 +375,213 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertFalse(session.busy)
     }
 
-    func testGalleryFilteringDoesNotClaimSearchWasTruncated() async throws {
+    func testGridPreservesRowsSelectionAndExtractionScope() async throws {
+        UserDefaults.standard.set("gallery", forKey: AppPreferences.Key.viewMode)
+        let session = try await opened(try await fixture("grid"))
+        XCTAssertEqual(session.viewMode, .grid)
+        session.enter(session.rows[0].id)
+        try await settle { session.rows.count == 2 }
+        let rows = session.rows, version = session.rowsVersion
+        let text = try XCTUnwrap(rows.first { $0.name == "README.md" })
+        session.select(text.id)
+        for _ in 0..<20 {
+            session.viewMode = .list
+            session.viewMode = .grid
+            await Task.yield()
+        }
+        XCTAssertEqual(session.rowsVersion, version)
+        XCTAssertEqual(session.rows, rows)
+        XCTAssertEqual(session.selection, [text.id])
+        XCTAssertEqual(session.selectionAnchorID, text.id)
+        let destination = root.appendingPathComponent("grid-out")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        session.extract(scope: .selected([]), to: .folder(destination))
+        session.extract(scope: .selected([Int.max, text.id]), to: .folder(destination))
+        XCTAssertFalse(session.busy)
+        XCTAssertEqual(app.toast?.text, L("项目已变更，请重新选择。"))
+        XCTAssertEqual(try names(in: destination), [])
+        session.extractToFolder(destination)
+        try await finished(session, "selected only")
+        XCTAssertEqual(session.lastExtractionReport?.publishedFiles, 1)
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("grid/README.md")), Data("readme".utf8))
+        session.select(rows[0].id, modifiers: .shift)
+        XCTAssertEqual(session.selection, Set(rows.map(\.id)))
+        session.select(text.id, modifiers: .command)
+        XCTAssertEqual(session.selection, [rows[0].id])
+        let cell = GalleryDragSourceView()
+        cell.session = session
+        XCTAssertTrue(cell.handleKey(keyCode: 0, modifiers: .command))
+        XCTAssertEqual(session.selection.count, 2)
+        session.selection = [rows[0].id, try XCTUnwrap(session.tree?.children(of: rows[0].id).first)]
+        XCTAssertEqual(session.selectedSize, rows[0].rawSize)
+    }
+
+    func testAllJunkCanBeShownAndFilteringNeverExpandsScope() async throws {
+        let junk = root.appendingPathComponent("junk.zip")
+        let unsafe = root.appendingPathComponent("unsafe.zip")
+        try runPython("""
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], "w") as z:
+            for name in [".DS_Store", "__MACOSX/sub/._file", "._notes", "Thumbs.db", "desktop.ini"]:
+                z.writestr(name, b"metadata")
+        with zipfile.ZipFile(sys.argv[2], "w") as z:
+            z.writestr("../outside", b"danger")
+        """, arguments: [junk.path, unsafe.path])
+        XCTAssertTrue(app.hideSystemJunkInBrowser)
+        app.open(junk)
+        let session = try XCTUnwrap(app.current)
+        try await settle { session.isReady }
+        XCTAssertEqual(session.hiddenSystemJunkCount, 5)
+        XCTAssertTrue(session.rows.isEmpty)
+        let summary = try XCTUnwrap(session.safetySummary)
+        XCTAssertFalse(SafetySummaryPresentation(summary: summary, skipSystemJunk: true).hasBottomBadge)
+        app.hideSystemJunkInBrowser = false
+        try await settle { session.rows.count == 5 }
+        session.selectAll()
+        app.hideSystemJunkInBrowser = true
+        try await settle { session.rows.isEmpty }
+        XCTAssertTrue(session.selection.isEmpty)
+        XCTAssertEqual(session.extractionScope, .selected([]))
+        session.extractBesideArchive()
+        XCTAssertFalse(session.busy)
+        XCTAssertEqual(app.toast?.text, L("项目已变更，请重新选择。"))
+        let queue = ExtractionQueue(urls: [junk, unsafe], in: app)
+        queue.start()
+        AppPreferences.skipSystemJunk = false
+        try await settle { !queue.isRunning }
+        XCTAssertEqual(queue.jobs.map(\.state), [.skipped, .skipped])
+        XCTAssertEqual(queue.doneCount, 0)
+        XCTAssertEqual(queue.jobs.first?.report?.skippedSystemJunkCount, 5)
+        XCTAssertEqual(queue.jobs.last?.report?.skippedUnsafe, 1)
+    }
+
+    func testOldConfirmationsAndDestinationSnapshotCannotEditNewVersion() async throws {
+        let url = try await fixture("stale")
+        let session = try await opened(url)
+        let id = try XCTUnwrap(session.rows.first?.id)
+        session.delete([id])
+        guard case let .delete(_, _, confirm) = app.prompt else { return XCTFail() }
+        app.prompt = nil
+        session.askRename(id)
+        guard case let .rename(_, _, rename) = app.prompt else { return XCTFail() }
+        app.prompt = nil
+        let target = session.snapshot([id])
+        session.reopen(encoding: .automatic)
+        try await settle { !session.busy }
+        XCTAssertNotEqual(session.archiveVersion, target.archiveVersion)
+        XCTAssertFalse(session.validate(target))
+        let token = session.operationID
+        confirm()
+        rename("unexpected")
+        XCTAssertEqual(app.toast?.text, L("项目已变更，请重新选择。"))
+        XCTAssertEqual(session.operationID, token)
+        XCTAssertFalse(session.busy)
+        XCTAssertEqual(session.rows.first?.name, "stale")
+        session.rename(id, to: "allowed")
+        let edit = session.operationID
+        XCTAssertTrue(session.isEditing)
+        session.rename(id, to: "forbidden")
+        session.delete([id])
+        session.verify()
+        XCTAssertNil(app.prompt)
+        XCTAssertEqual(session.operationID, edit)
+        try await settle { !session.busy }
+        XCTAssertEqual(session.rows.first?.name, "allowed")
+    }
+
+    func testWindowDropAndCloseCheckTheExactTabAndOperation() async throws {
+        app.open(try await fixture("first-tab"))
+        let first = try XCTUnwrap(app.current)
+        app.open(try await fixture("second-tab"))
+        let second = try XCTUnwrap(app.current)
+        try await settle { first.isReady && second.isReady }
+        let catcher = WindowDropCatcherView()
+        catcher.model = app
+        let urls = [root.appendingPathComponent("second-tab/README.md")]
+        XCTAssertTrue(catcher.validateDrop(batchID: "1", urls: urls, modifiers: []))
+        app.current = first
+        XCTAssertFalse(catcher.commitDrop(batchID: "1", urls: urls, modifiers: []))
+        XCTAssertTrue(catcher.validateDrop(batchID: "2", urls: urls, modifiers: []))
+        first.extract(to: .besideArchive)
+        let token = first.operationID
+        XCTAssertFalse(catcher.commitDrop(batchID: "2", urls: urls, modifiers: []))
+        XCTAssertNil(app.prompt)
+        XCTAssertEqual(app.handleCloseCommand(keyWindow: nil), .protectedTab)
+        app.closeOthers(second)
+        XCTAssertEqual(app.sessions.count, 2)
+        XCTAssertEqual(first.operationID, token)
+        try await settle { !first.busy }
+        XCTAssertEqual(first.lastExtractionReport?.publishedFiles, 3)
+        app.closeOthers(second)
+        XCTAssertEqual(app.sessions.count, 1)
+    }
+
+    func testLockPreservesPendingPreviewAndCancellationAllowsRetry() async throws {
+        let session = try await opened(try await fixture("lock", password: "sample"))
+        let id = try XCTUnwrap(session.info?.entries.first(where: \.isRegularFile)?.id)
+        session.selection = [id]
+        await session.previewFile(for: id) { _ in XCTFail() }
+        XCTAssertEqual(session.previewState, .waitingForUnlock)
+        let token = session.operationID
+        session.reopen(encoding: .automatic)
+        session.verify()
+        session.extract(to: .besideArchive)
+        session.rename(id, to: "other")
+        XCTAssertNil(session.promise(for: id))
+        XCTAssertEqual(session.operationID, token)
+        session.dismissLock()
+        XCTAssertEqual(session.previewState, .cancelled)
+        XCTAssertTrue(session.canOperate)
+        var ready: URL?
+        await session.previewFile(for: id) { ready = $0 }
+        session.unlock(password: "sample")
+        try await settle { !session.busy }
+        XCTAssertEqual(session.previewState, .ready(try XCTUnwrap(ready)))
+    }
+
+    func testFinderCreateRequestsStayInOrderWithUniqueSheetIDs() async throws {
+        let a = root.appendingPathComponent("one"), b = root.appendingPathComponent("two")
+        app.performFinderAction("compress", on: [a])
+        let first = try XCTUnwrap(app.prompt?.id)
+        app.performFinderAction("compress-zip", on: [b])
+        XCTAssertEqual(app.prompt?.id, first)
+        app.prompt = nil
+        try await settle { self.app.prompt != nil }
+        guard case let .create(second) = app.prompt else { return XCTFail() }
+        XCTAssertNotEqual(first, app.prompt?.id)
+        XCTAssertEqual(second.inputs, [b])
+        XCTAssertEqual(second.format, .zip)
+    }
+
+    func testAppearancePersistsTogglesAndResets() throws {
+        let previous = NSApp.appearance
+        defer { NSApp.appearance = previous }
+        XCTAssertEqual(app.appearanceMode, .system)
+        app.setAppearance(.dark)
+        XCTAssertEqual(NSApp.appearance?.name, .darkAqua)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "app.appearance"), "dark")
+        app.toggleAppearance()
+        XCTAssertEqual(app.appearanceMode, .light)
+        XCTAssertEqual(NSApp.appearance?.name, .aqua)
+        app.toggleAppearance()
+        XCTAssertEqual(app.appearanceMode, .dark)
+        app.resetAllPreferences()
+        XCTAssertNil(NSApp.appearance)
+        XCTAssertEqual(app.appearanceMode, .system)
+        for size: CGFloat in [20, 56, 64] {
+            let icon = Icons.icon("docx", size: size)
+            XCTAssertEqual(icon.size.width, size)
+            XCTAssertEqual(icon.representations.first?.pixelsWide, Int(size * 2))
+            XCTAssertTrue(icon === Icons.icon("docx", size: size))
+        }
+    }
+
+    func testGridSearchIncludesDocuments() async throws {
         let session = try await opened(try await fixture("search"))
-        session.viewMode = .gallery
+        session.viewMode = .grid
         session.searchText = "docs"
         try await settle(until: { session.matches != nil })
-        XCTAssertGreaterThan(session.matches ?? 0, session.rows.count)
+        XCTAssertEqual(session.matches, session.rows.count)
         XCTAssertFalse(session.isSearchTruncated)
     }
 
@@ -524,7 +730,7 @@ final class DocumentSessionTests: XCTestCase {
         let docs = session.rows.first { $0.name == "docs" }!
         let destination = root.appendingPathComponent("out", isDirectory: true)
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        session.extract(selection: [docs.id], to: .folder(destination))
+        session.extract(scope: .selected([docs.id]), to: .folder(destination))
         try await finished(session, "extracting")
         // A selection keeps the folders it is stored in.
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path), ["选中"])
@@ -1197,7 +1403,7 @@ final class DocumentSessionTests: XCTestCase {
         AppPreferences.revealAfterExtraction = true
         UserDefaults.standard.set(CreationRequest.Format.sevenZip.rawValue, forKey: AppPreferences.Key.createFormat)
         AppPreferences.showPreview = true
-        AppPreferences.viewMode = .gallery
+        AppPreferences.viewMode = .grid
         AppPreferences.sort = SortRule(key: .size, ascending: false)
 
         AppPreferences.resetAll()
@@ -1597,6 +1803,41 @@ final class DocumentSessionTests: XCTestCase {
         }
     }
 
+    func testOnlyExternalLinksShowRiskEvenWhenZipStoresTargetAsData() async throws {
+        for external in [false, true] {
+            let zip = root.appendingPathComponent("link-\(external).zip")
+            try runPython("""
+            import stat, sys, zipfile
+            with zipfile.ZipFile(sys.argv[1], "w") as z:
+                z.writestr("nested.zip", b"test")
+                z.writestr(".DS_Store", b"junk")
+                s = zipfile.ZipInfo("folder/link")
+                s.create_system = 3
+                s.external_attr = (stat.S_IFLNK | 0o777) << 16
+                z.writestr(s, sys.argv[2])
+            """, arguments: [zip.path, external ? "../../external" : "../nested.zip"])
+            let session = try await opened(zip)
+            let summary = try XCTUnwrap(session.safetySummary)
+            XCTAssertEqual(summary.externalSymlinkCount, external ? 1 : 0)
+            XCTAssertEqual(SafetySummaryPresentation(summary: summary, skipSystemJunk: true).hasBottomBadge, external)
+        }
+    }
+
+    func testCancelledScratchReaderDoesNotCancelSharedOpen() async throws {
+        let session = try await opened(try await fixture("shared"))
+        let id = try XCTUnwrap(session.info?.entries.first { $0.name == "guide.pdf" }?.id)
+        let reader = Task { try await session.scratchFile(for: id) }
+        reader.cancel()
+        let other = Task { try await session.scratchFile(for: id) }
+        do {
+            _ = try await reader.value
+            XCTFail("Cancelled reader received URL")
+        } catch is CancellationError {}
+        let file = try await other.value
+        XCTAssertEqual(try Data(contentsOf: file), Self.noise(count: 50_000))
+        session.close()
+    }
+
     func testPreviewPaneTargetAndSessionPreviewIgnoreFolderSymlinkAndUnsafeWithoutError() async throws {
         let zipURL = root.appendingPathComponent("preview-special.zip")
         try runPython("""
@@ -1628,6 +1869,9 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(PreviewPane.resolveTarget(id: fileID, node: tree.node(fileID)), .file(fileID, tree.nodes[fileID]))
 
         var called = false
+        XCTAssertEqual(session.resolveOpenAction(for: [unsafeID]), .none)
+        XCTAssertFalse(session.canRename(unsafeID))
+        XCTAssertFalse(session.canDelete([unsafeID]))
         for specialID in [dirID, symlinkID, unsafeID] {
             await session.previewFile(for: specialID) { _ in called = true }
         }
@@ -1649,7 +1893,7 @@ final class DocumentSessionTests: XCTestCase {
         }
         let dest1 = root.appendingPathComponent("dest-trip", isDirectory: true)
         try FileManager.default.createDirectory(at: dest1, withIntermediateDirectories: true)
-        tripSession.extract(selection: [], to: .folder(dest1), overrides: tripAccessory.makeOverrides())
+        tripSession.extract(scope: .all, to: .folder(dest1), overrides: tripAccessory.makeOverrides())
         try await finished(tripSession, "extract single top-level folder")
         XCTAssertTrue(FileManager.default.fileExists(atPath: dest1.appendingPathComponent("Trip/README.md").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: dest1.appendingPathComponent("Trip/Trip").path))
@@ -1667,7 +1911,7 @@ final class DocumentSessionTests: XCTestCase {
         }
         let dest2 = root.appendingPathComponent("dest-single", isDirectory: true)
         try FileManager.default.createDirectory(at: dest2, withIntermediateDirectories: true)
-        singleSession.extract(selection: [], to: .folder(dest2), overrides: singleAccessory.makeOverrides())
+        singleSession.extract(scope: .all, to: .folder(dest2), overrides: singleAccessory.makeOverrides())
         try await finished(singleSession, "extract single file")
         XCTAssertTrue(FileManager.default.fileExists(atPath: dest2.appendingPathComponent("single.txt").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: dest2.appendingPathComponent("single/single.txt").path))

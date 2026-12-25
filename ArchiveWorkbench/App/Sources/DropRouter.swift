@@ -1,7 +1,7 @@
 import Foundation
 
-struct DropInput: Sendable {
-    enum Target: Sendable {
+struct DropInput: Sendable, Equatable {
+    enum Target: Sendable, Equatable {
         case welcome, globalBlank, tabBar
         case archiveDirectory(sessionID: UUID, nodeID: Int?)
     }

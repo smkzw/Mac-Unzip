@@ -50,7 +50,9 @@ struct PreviewPane: View {
         case file(Int, EntryTree.Node)
     }
 
+    @State private var attempt = 0
     private struct PreviewTaskKey: Equatable {
+        let attempt: Int
         let id: Int?
         let archiveVersion: Int
     }
@@ -86,8 +88,8 @@ struct PreviewPane: View {
                 StateView(symbol: "eye", title: L("选择一个项目来预览"), subtitle: L("按空格键也可以用 Quick Look 预览"))
             }
         }
-        .task(id: PreviewTaskKey(id: id, archiveVersion: session.archiveVersion)) {
-            guard let id, let node = session.tree?.node(id), !node.isDirectory, !node.isSymlink, !node.isUnsafe else {
+        .task(id: PreviewTaskKey(attempt: attempt, id: id, archiveVersion: session.archiveVersion)) {
+            guard let id, session.canPreview(id) else {
                 file = nil
                 pixels = nil
                 return
@@ -124,8 +126,16 @@ struct PreviewPane: View {
                         }
                         .padding(.horizontal, 12)
                     } else {
-                        StateView(symbol: "eye", title: L("正在准备预览…"))
-                            .frame(minHeight: 220)
+                        switch session.previewState {
+                        case .cancelled, .failed:
+                            StateView(symbol: "eye.slash", title: session.previewState == .failed ? L("无法预览") : L("已取消"),
+                                      actionTitle: L("重试"), action: { attempt += 1 })
+                        case .waitingForUnlock:
+                            StateView(symbol: "lock", title: L("需要密码"))
+                        default:
+                            StateView(symbol: "eye", title: L("正在准备预览…"))
+                                .frame(minHeight: 220)
+                        }
                     }
                 }
                 .padding(.bottom, 12)
@@ -143,13 +153,14 @@ struct PreviewPane: View {
                 }
                 .disabled(file == nil)
                 Button(L("打开")) {
-                    session.unpack([id], for: .open) { files in session.openExternally(files) }
+                    session.openItems([id])
                 }
-                .help(L("打开临时副本（修改不会写回压缩包）"))
+                .disabled(session.resolveOpenAction(for: [id]) == .none)
                 Spacer(minLength: 4)
                 Button(L("解压此文件到…")) {
                     session.extractSingleElsewhere(id)
                 }
+                .disabled(!session.canOperate)
             }
             .buttonStyle(SecondaryButtonStyle())
             .padding(.horizontal, 12)
@@ -163,7 +174,7 @@ struct PreviewPane: View {
         return VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 10) {
-                    Image(nsImage: Icons.icon("folder"))
+                    Image(nsImage: Icons.icon("folder", size: 64))
                         .resizable()
                         .frame(width: 64, height: 64)
                     Text(node.name)
@@ -392,57 +403,41 @@ struct SafetySummaryPresentation: Equatable, Sendable {
     let skipSystemJunk: Bool
 
     var hasBottomBadge: Bool {
-        summary.unsafePathCount > 0 || summary.nestedArchiveCount > 0 || summary.systemJunkCount > 0
+        summary.unsafePathCount > 0 || summary.externalSymlinkCount > 0
     }
 
     var statusTitle: String {
-        if summary.unsafePathCount > 0 { return L("含风险路径") }
+        if hasBottomBadge { return L("含风险路径") }
         if summary.nestedArchiveCount > 0 || summary.symlinkCount > 0 { return L("需留意") }
         return L("常规")
     }
 
     var statusTone: Badge.Tone {
-        if summary.unsafePathCount > 0 { return .risk }
+        if hasBottomBadge { return .risk }
         if summary.nestedArchiveCount > 0 || summary.symlinkCount > 0 { return .warn }
         return .ok
     }
 
     var headerSymbol: String {
-        if summary.unsafePathCount > 0 { return "exclamationmark.shield.fill" }
+        if hasBottomBadge { return "exclamationmark.shield.fill" }
         if summary.nestedArchiveCount > 0 || summary.symlinkCount > 0 { return "shield.lefthalf.filled" }
         return "shield.checkmark.fill"
     }
 
     var headerColor: Color {
-        if summary.unsafePathCount > 0 { return Theme.risk }
+        if hasBottomBadge { return Theme.risk }
         if summary.nestedArchiveCount > 0 || summary.symlinkCount > 0 { return Theme.warn }
         return Theme.ok
     }
 
-    var pillTone: Badge.Tone {
-        if summary.unsafePathCount > 0 { return .risk }
-        if summary.nestedArchiveCount > 0 { return .warn }
-        return .plain
-    }
+    var pillTone: Badge.Tone { hasBottomBadge ? .risk : .plain }
+    var pillSymbol: String { "exclamationmark.triangle.fill" }
+    var pillText: String { L("风险 %lld", summary.unsafePathCount + summary.externalSymlinkCount) }
 
-    var pillSymbol: String {
-        if summary.unsafePathCount > 0 { return "exclamationmark.triangle.fill" }
-        if summary.nestedArchiveCount > 0 { return "doc.zipper" }
-        return "sparkles"
-    }
-
-    var pillText: String {
-        var parts: [String] = []
-        if summary.unsafePathCount > 0 {
-            parts.append(L("风险 %lld", summary.unsafePathCount))
-        }
-        if summary.nestedArchiveCount > 0 {
-            parts.append(L("嵌套 %lld", summary.nestedArchiveCount))
-        }
-        if summary.systemJunkCount > 0 {
-            parts.append(L("系统文件 %lld", summary.systemJunkCount))
-        }
-        return parts.joined(separator: " · ")
+    var quietSummary: String {
+        [summary.nestedArchiveCount > 0 ? L("嵌套 %lld", summary.nestedArchiveCount) : nil,
+         summary.systemJunkCount > 0 ? L("系统文件 %lld", summary.systemJunkCount) : nil]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     var contentsText: String {
@@ -595,7 +590,7 @@ struct InfoPane: View {
         } else if ids.count == 1, let node = session.tree?.node(ids.first!) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    Image(nsImage: Icons.icon(node.isDirectory ? "folder" : node.name.pathExtensionLowercased))
+                    Image(nsImage: Icons.icon(node.isDirectory ? "folder" : node.name.pathExtensionLowercased, size: 36))
                         .resizable()
                         .frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 2) {
@@ -629,14 +624,12 @@ struct InfoPane: View {
             }
         } else {
             Detail(L("所选项目"), value: L("%lld 个", ids.count))
-            Detail(L("大小"), value: Format.size(ids.reduce(0) { $0 + (session.tree?.node($1)?.size ?? 0) }), last: true)
+            Detail(L("大小"), value: Format.size(session.selectedSize), last: true)
         }
     }
 
     private func kind(of node: EntryTree.Node) -> String {
-        if node.isSymlink { return L("链接") }
-        let ext = node.name.pathExtensionLowercased
-        return UTType(filenameExtension: ext)?.localizedDescription ?? L("项目")
+        Format.kind(isDirectory: node.isDirectory, isSymlink: node.isSymlink, ext: node.name.pathExtensionLowercased)
     }
 
     private func archive(_ info: ArchiveInfo) -> some View {
@@ -813,6 +806,7 @@ struct GalleryView: View {
                 .padding(14)
             }
             .background(Theme.dataSurface)
+            .onAppear { if let id = session.lastVisibleID { proxy.scrollTo(id) } }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
             .onChange(of: focusRequestID) { _, nextID in
                 if let nextID {
@@ -907,7 +901,7 @@ struct GalleryCell: View {
                                 .padding(.bottom, 22)
                             } else {
                                 VStack(spacing: 6) {
-                                    Image(nsImage: Icons.icon(row.icon))
+                                    Image(nsImage: Icons.icon(row.icon, size: 56))
                                         .resizable()
                                         .frame(width: 36, height: 36)
                                     Text(L("文件过大，点击打开查看"))
@@ -1044,10 +1038,8 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
             openRow(row, in: session)
             return
         }
-        if event.modifierFlags.contains(.command) {
-            session.selection = session.selection.symmetricDifference([row.id])
-        } else if !session.selection.contains(row.id) {
-            session.selection = [row.id]
+        if !event.modifierFlags.intersection([.command, .shift]).isEmpty || !session.selection.contains(row.id) {
+            session.select(row.id, modifiers: event.modifierFlags)
         }
     }
 
@@ -1061,31 +1053,33 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
     @discardableResult
     func handleKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
         guard let session else { return false }
+        let modifiers = modifiers.intersection([.command, .control, .option, .shift])
+        if keyCode == 0, modifiers == .command { session.selectAll(); return true }
         let rows = session.rows
         let selectedIDs = rows.map(\.id).filter { session.selection.contains($0) }
-        let currentIndex = selectedIDs.first.flatMap { id in rows.firstIndex { $0.id == id } }
+        let currentIndex = (session.lastVisibleID ?? selectedIDs.first).flatMap { id in rows.firstIndex { $0.id == id } }
             ?? row.flatMap { item in rows.firstIndex { $0.id == item.id } }
 
         func moveSelection(to index: Int) {
             guard rows.indices.contains(index) else { return }
             let targetID = rows[index].id
-            session.selection = [targetID]
+            session.select(targetID, modifiers: modifiers)
             onNavigateFocus?(targetID)
         }
 
         switch keyCode {
-        case 123 where modifiers.isEmpty: // Left
+        case 123 where modifiers.isEmpty || modifiers == .shift: // Left
             guard !rows.isEmpty else { return true }
             moveSelection(to: currentIndex.map { max(0, $0 - 1) } ?? 0)
             return true
-        case 124 where modifiers.isEmpty: // Right
+        case 124 where modifiers.isEmpty || modifiers == .shift: // Right
             guard !rows.isEmpty else { return true }
             moveSelection(to: currentIndex.map { min(rows.count - 1, $0 + 1) } ?? 0)
             return true
         case 126 where modifiers == .command: // Cmd+Up
             if session.canGoUp { session.goUp() }
             return true
-        case 126 where modifiers.isEmpty: // Up
+        case 126 where modifiers.isEmpty || modifiers == .shift: // Up
             guard !rows.isEmpty else { return true }
             let step = max(1, columnsPerRow)
             moveSelection(to: currentIndex.map { max(0, $0 - step) } ?? 0)
@@ -1093,26 +1087,19 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
         case 125 where modifiers == .command: // Cmd+Down
             openSelected(selectedIDs, in: session)
             return true
-        case 125 where modifiers.isEmpty: // Down
+        case 125 where modifiers.isEmpty || modifiers == .shift: // Down
             guard !rows.isEmpty else { return true }
             let step = max(1, columnsPerRow)
             moveSelection(to: currentIndex.map { min(rows.count - 1, $0 + step) } ?? 0)
             return true
         case 49 where modifiers.isEmpty: // Space
-            let files = selectedIDs.filter {
-                guard let node = session.tree?.node($0) else { return false }
-                return !node.isDirectory && !node.isSymlink && !node.isUnsafe
-            }
-            guard !files.isEmpty else { return true }
-            session.unpack(files, for: .quickLook) { QuickLookPanel.shared.show($0) }
+            session.quickLook(selectedIDs)
             return true
         case 36 where modifiers.isEmpty, 76 where modifiers.isEmpty: // Return / Enter
             openSelected(selectedIDs, in: session)
             return true
         case 51 where modifiers.isEmpty, 117 where modifiers.isEmpty: // Delete / Forward Delete
-            if session.isEditable, !selectedIDs.isEmpty {
-                session.delete(selectedIDs)
-            }
+            session.delete(selectedIDs)
             return true
         case 53 where modifiers.isEmpty: // Esc
             if !session.selection.isEmpty {
@@ -1130,8 +1117,8 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
         defer { mouseDownEvent = nil }
         guard let session, let row, let down = mouseDownEvent else { return }
         let dist = hypot(event.locationInWindow.x - down.locationInWindow.x, event.locationInWindow.y - down.locationInWindow.y)
-        if dist < 4, !event.modifierFlags.contains(.command), event.clickCount == 1 {
-            session.selection = [row.id]
+        if dist < 4, down.modifierFlags.intersection([.command, .shift]).isEmpty, event.clickCount == 1 {
+            session.select(row.id)
         }
     }
 
@@ -1153,7 +1140,7 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
 
         var items: [NSDraggingItem] = []
         let dragPoint = convert(down.locationInWindow, from: nil)
-        let previewImage = thumbnail ?? Icons.icon(row.icon)
+        let previewImage = thumbnail ?? Icons.icon(row.icon, size: 56)
         let previewSize = NSSize(width: 72, height: 72)
 
         for (index, id) in normalized.enumerated() {
@@ -1262,9 +1249,9 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
         let ids = selectedIDs.isEmpty ? [row.id] : selectedIDs
         let singleNode = ids.count == 1 ? session.tree?.node(ids[0]) : nil
         let menu = NSMenu()
-        if ids.count == 1, singleNode?.isDirectory == true {
+        if case .enterFolder = session.resolveOpenAction(for: ids) {
             menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
-        } else if ids.contains(where: { session.tree?.node($0)?.isDirectory == false && session.tree?.node($0)?.isSymlink == false }) {
+        } else if session.resolveOpenAction(for: ids) != .none {
             let isNestedArchive = ids.count == 1 && ArchiveFileTypes.isArchive(path: singleNode?.path ?? "")
             menu.addItem(withTitle: isNestedArchive ? L("打开") : L("打开（临时副本）"), action: #selector(openAction), keyEquivalent: "")
             menu.addItem(withTitle: L("快速查看"), action: #selector(quickLookAction), keyEquivalent: " ")
@@ -1273,10 +1260,10 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
             menu.addItem(withTitle: L("重新加载缩略图"), action: #selector(retryAction), keyEquivalent: "")
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: L("解压到…"), action: #selector(extractAction), keyEquivalent: "")
+        if session.canOperate { menu.addItem(withTitle: L("解压到…"), action: #selector(extractAction), keyEquivalent: "") }
         menu.addItem(.separator())
-        if session.isEditable {
-            if let singleNode, !singleNode.isImplied {
+        if session.canDelete(ids) {
+            if ids.count == 1, session.canRename(ids[0]) {
                 menu.addItem(withTitle: L("重新命名…"), action: #selector(renameAction), keyEquivalent: "")
             }
             menu.addItem(withTitle: L("从压缩包移除…"), action: #selector(deleteAction), keyEquivalent: "")
@@ -1294,17 +1281,8 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
     }
 
     @objc private func quickLookAction() {
-        guard let session, let row else { return }
-        let files = session.rows.map(\.id).filter {
-            guard session.selection.contains($0), let node = session.tree?.node($0) else { return false }
-            return !node.isDirectory && !node.isSymlink && !node.isUnsafe
-        }
-        let fallback = session.tree?.node(row.id).flatMap {
-            (!$0.isDirectory && !$0.isSymlink && !$0.isUnsafe) ? [row.id] : nil
-        } ?? []
-        let targets = files.isEmpty ? fallback : files
-        guard !targets.isEmpty else { return }
-        session.unpack(targets, for: .quickLook) { QuickLookPanel.shared.show($0) }
+        guard let session else { return }
+        session.quickLook(session.rows.map(\.id).filter { session.selection.contains($0) })
     }
 
     @objc private func retryAction() {
@@ -1312,7 +1290,7 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
     }
 
     @objc private func extractAction() {
-        session?.extractElsewhere()
+        session?.extractSelectedElsewhere()
     }
 
     @objc private func renameAction() {
@@ -1327,9 +1305,7 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
         guard let session else { return }
         let selectedIDs = session.rows.map(\.id).filter { session.selection.contains($0) }
         let targets = selectedIDs.isEmpty ? row.map { [$0.id] } ?? [] : selectedIDs
-        if !targets.isEmpty, session.isEditable {
-            session.delete(targets)
-        }
+        session.delete(targets)
     }
 
     @objc private func copyNameAction() {
@@ -1345,18 +1321,7 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
     }
 
     private func openSelected(_ ids: [Int], in session: DocumentSession) {
-        switch session.resolveOpenAction(for: ids) {
-        case let .enterFolder(id):
-            session.enter(id)
-        case let .openNested(id):
-            if let entry = session.entry(id) { session.openNested(entry) }
-        case let .unpackFiles(files):
-            session.unpack(files, for: .open) { [weak session] unpacked in
-                session?.openExternally(unpacked)
-            }
-        case .none:
-            break
-        }
+        session.openItems(ids)
     }
 }
 

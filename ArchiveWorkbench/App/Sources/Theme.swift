@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Visual KV v1.0 (Kangzhe Design 8.0 Liquid Glass) — v3 Native macOS 26 Craft.
+/// Visual KV v1.1 (Kangzhe Design 8.0 Liquid Glass) — v3 Native macOS 26 Craft.
 ///
 /// Color values live in `design-tokens.json` and are generated into
 /// `Assets.xcassets` by `Scripts/make_theme.py` with both Light and Dark
@@ -22,6 +22,7 @@ enum Theme {
         "line", "lineStrong", "divider",
         "ink", "ink2", "ink3", "ink4",
         "accent", "accentHover", "accentActive", "inkOnAccent",
+        "accentGradientStart", "accentGradientEnd", "textAccent", "textAccentHover", "inkOnRisk",
         "accentSoft", "accentLine", "focusRing", "rowHover", "rowSelected",
         "risk", "riskSoft", "riskLine",
         "high", "highSoft", "highLine",
@@ -32,7 +33,7 @@ enum Theme {
     ]
 
     /// Colors intentionally kept identical across Light and Dark appearances.
-    static let sameInBothLooks: Set<String> = ["brandAnchor"]
+    static let sameInBothLooks: Set<String> = ["brandAnchor", "inkOnAccent"]
 
     private static func color(_ name: String) -> Color { Color(name) }
 
@@ -60,9 +61,14 @@ enum Theme {
     static let ink3 = color("ink3")
     static let ink4 = color("ink4")
 
-    // MARK: Interactive (Deep Cobalt Blue)
+    // MARK: Interactive (Amber)
 
     static let accent = color("accent")
+    static let accentGradientStart = color("accentGradientStart")
+    static let accentGradientEnd = color("accentGradientEnd")
+    static let textAccent = color("textAccent")
+    static let textAccentHover = color("textAccentHover")
+    static let inkOnRisk = color("inkOnRisk")
     static let accentHover = color("accentHover")
     static let accentActive = color("accentActive")
     static let inkOnAccent = color("inkOnAccent")
@@ -111,7 +117,9 @@ enum Theme {
     static let radiusMD: CGFloat = 10
     static let radiusLG: CGFloat = 16
 
-    static let toolbarControlHeight: CGFloat = 32
+    static let toolbarControlHeight: CGFloat = 30
+    static let formControlHeight: CGFloat = 34
+    static let formControlRadius: CGFloat = 8
     static let tabStripHeight: CGFloat = 32
     static let statusBarHeight: CGFloat = 28
     static let buttonHeight: CGFloat = 30
@@ -515,7 +523,7 @@ struct ChipButtonStyle: ButtonStyle {
     }
 }
 
-/// Text input wrapper with KV v1.0 focus ring and unified 30pt / 10pt continuous radius.
+/// Text input wrapper with KV v1.1 focus ring and unified 30pt / 10pt continuous radius.
 struct FamilyField<Content: View>: View {
     var autofocus = false
     @ViewBuilder let content: () -> Content
@@ -790,6 +798,7 @@ struct WindowChrome: View {
             func apply() {
                 guard let window else { return }
                 window.backgroundColor = Theme.ns(color)
+                window.contentView?.needsDisplay = true
                 guard unifiedToolbar else { return }
                 window.toolbarStyle = .unified
                 window.titleVisibility = .hidden

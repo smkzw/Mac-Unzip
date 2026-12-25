@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import MacUnzip
 
-/// Anti-drift tests for Visual KV v1.0 (Kangzhe Design 8.0 Liquid Glass).
+/// Anti-drift tests for Visual KV v1.1 (Kangzhe Design 8.0 Liquid Glass).
 final class ThemeTests: XCTestCase {
     private func resolved(_ name: String, in scheme: ColorScheme) -> Color.Resolved {
         var environment = EnvironmentValues()
@@ -53,13 +53,18 @@ final class ThemeTests: XCTestCase {
             "ink2": (0x404040, 0xC9CFD9),
             "ink3": (0x64676B, 0x8E96A4),
             "ink4": (0x808080, 0x68707E),
-            "accent": (0x1D4E89, 0x60A5FA),
-            "accentHover": (0x163D6B, 0x93C5FD),
-            "accentActive": (0x102E52, 0x3B82F6),
-            "inkOnAccent": (0xFFFFFF, 0x0F1115),
+            "accent": (0xF79009, 0xF59E0B),
+            "accentGradientStart": (0xFFB01F, 0xFBBF24),
+            "accentGradientEnd": (0xF79009, 0xF59E0B),
+            "accentHover": (0xE68000, 0xFBBF24),
+            "accentActive": (0xD97300, 0xD97706),
+            "inkOnAccent": (0x0F1115, 0x0F1115),
+            "textAccent": (0xB45309, 0xFBBF24),
+            "textAccentHover": (0x92400E, 0xFDE68A),
+            "inkOnRisk": (0xFFFFFF, 0x0F1115),
             "risk": (0xC00000, 0xF87171),
-            "high": (0xC83E0A, 0xFB923C),
-            "warn": (0xB45309, 0xFBBF24),
+            "high": (0xBE123C, 0xFB7185),
+            "warn": (0x92400E, 0xFBBF24),
             "info": (0x1D4ED8, 0x60A5FA),
             "ok": (0x15803D, 0x4ADE80),
         ]
@@ -92,7 +97,10 @@ final class ThemeTests: XCTestCase {
             let warn = resolved("warn", in: scheme)
             let brand = resolved("brandAnchor", in: scheme)
 
-            XCTAssertGreaterThan(accent.linearBlue, accent.linearRed, "\(scheme) accent must remain cobalt blue")
+            XCTAssertGreaterThan(accent.linearRed, accent.linearBlue)
+            XCTAssertNotEqual(high, risk)
+            XCTAssertNotEqual(high, accent)
+            XCTAssertNotEqual(high, warn)
             XCTAssertGreaterThan(risk.linearRed, risk.linearBlue, "\(scheme) risk must remain warm")
             XCTAssertGreaterThan(high.linearRed, high.linearBlue, "\(scheme) high must remain warm")
             XCTAssertGreaterThan(warn.linearRed, warn.linearBlue, "\(scheme) warn must remain warm")
@@ -101,6 +109,22 @@ final class ThemeTests: XCTestCase {
             XCTAssertNotEqual(accent, warn)
             XCTAssertNotEqual(accent, risk)
             XCTAssertNotEqual(accent, brand)
+        }
+    }
+
+    func testActionContrast() {
+        for scheme in [ColorScheme.light, .dark] {
+            func contrast(_ a: String, _ b: String) -> Float {
+                let x = luminance(a, in: scheme), y = luminance(b, in: scheme)
+                return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+            }
+            for background in ["accent", "accentGradientStart", "accentGradientEnd"] {
+                XCTAssertGreaterThanOrEqual(contrast("inkOnAccent", background), 7)
+            }
+            XCTAssertGreaterThanOrEqual(contrast("inkOnRisk", "risk"), 4.5)
+            for text in ["textAccent", "textAccentHover", "high"] {
+                XCTAssertGreaterThanOrEqual(contrast(text, "dataSurface"), 4.5)
+            }
         }
     }
 

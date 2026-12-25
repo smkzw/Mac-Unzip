@@ -115,19 +115,13 @@ final class EntryTreeTests: XCTestCase {
         }
     }
 
-    func testMediaIsFoundForTheGallery() throws {
+    func testGridAndListSourceIncludesTextAndImpliedFolders() throws {
         let tree = EntryTree(entries: try entries([
             ("a.jpg", directory: false), ("b.txt", directory: false), ("c/mov.MP4", directory: false),
         ]))
-        XCTAssertEqual(tree.media.count, 2)
-        XCTAssertTrue(tree.hasMedia(below: nil))
-        // `c` is the folder the archive left out: the third entry, so the fourth node.
         XCTAssertEqual(tree.parent(of: 2), 3)
-        XCTAssertTrue(tree.hasMedia(below: 3))
-        XCTAssertTrue(tree.isGalleryItem(3))
-        XCTAssertFalse(tree.isGalleryItem(1))
-        // The gallery lists the picture and the folder holding the video, not the text.
-        XCTAssertEqual(tree.topLevel.filter(tree.isGalleryItem), [0, 3])
+        XCTAssertEqual(tree.topLevel, [0, 1, 3])
+        XCTAssertTrue(tree.systemJunk.isEmpty)
     }
 
     func testTheBreadcrumbRunsFromTheTopDownToTheFolder() throws {
