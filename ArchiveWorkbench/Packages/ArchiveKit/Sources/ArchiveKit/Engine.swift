@@ -5,6 +5,8 @@ public struct EngineConfiguration: Sendable {
     public var cacheDirectory: URL?
     /// Where the one-line journal of an edit in progress is kept.
     public var journalDirectory: URL?
+    /// Allow external helpers while opening archives; disable in extension processes.
+    public var allowsExternalTools = true
     public var budget: ResourceBudget = .extractionDefault
 
     public init(cacheDirectory: URL?, journalDirectory: URL?) {
@@ -210,7 +212,14 @@ public struct OpenArchive: Sendable {
         let writer = FileWriter(descriptor: created)
         switch source {
         case let .zip(zip):
-            try ZipReader.stream(zip, index: entry.id, password: password) { try writer.write($0) }
+            do {
+                try ZipReader.stream(zip, index: entry.id, password: password) { try writer.write($0) }
+            } catch ArchiveError.corrupted where entry.isEncrypted && password != nil {
+                throw ArchiveError.wrongPassword
+            } catch let error as ArchiveError where error == .unsupportedMethod || error == .unsupportedEncryption {
+                guard ftruncate(created, 0) == 0, lseek(created, 0, SEEK_SET) >= 0 else { throw ArchiveError.io("reset output") }
+                try await SevenZip.stream(url, entry: toolName(entry), password: password) { try writer.write($0) }
+            }
         case let .library(listing):
             try await offPoolWhenPiped(listing) { stop in
                 try TarReader.stream(
@@ -469,10 +478,10 @@ public struct OpenArchive: Sendable {
             if !unsupported.isEmpty {
                 // A method or cipher libarchive lacks (Deflate64, Implode…):
                 // only those members are read again, through 7-Zip.
-                let retry = Set(info.entries.filter { unsupported.contains($0.path) }.map(\.id))
+                let retry = Set(entries.filter { unsupported.contains($0.path) }.map(\.id))
                 report.problems.removeAll { $0.reason.hasPrefix("unsupported") }
                 let recovered = try await extractThroughSevenZip(
-                    staging, entries: info.entries, selection: retry, expandedBytes: 0, quarantine: quarantine, progress: nil
+                    staging, entries: info.entries.filter { retry.contains($0.id) }, selection: retry, expandedBytes: 0, quarantine: quarantine, progress: nil
                 )
                 report.files = recovered.files
                 report.bytes = recovered.bytes
@@ -535,9 +544,10 @@ public struct OpenArchive: Sendable {
         var written: [Entry] = []
         var links: [Entry] = []
         var solo: [Entry] = []
-        var taken = Set<[UInt8]>()
+        let existing = TreeWalk.items(in: staging, removingLinks: false).filter { !$0.isDirectory }
+        var taken = Set(existing.map { Self.diskKey($0.path) })
         let stats = ExtractionStats()
-        for entry in entries {
+        for entry in entries where selection?.contains(entry.id) ?? true {
             let name = toolName(entry)
             if entry.isUnsafe {
                 stats.addSkippedUnsafe()
@@ -560,12 +570,13 @@ public struct OpenArchive: Sendable {
                 }
             }
         }
-        if selection != nil { include = written.map(toolName) }
+        let soloIDs = Set(solo.map(\.id))
+        if selection != nil { include = written.filter { !soloIDs.contains($0.id) }.map(toolName) }
         if selection == nil { exclude += solo.map(toolName).filter { !Self.hasLineBreak($0) } }
 
         let files = written.filter { !$0.isDirectory }.count
         let total = expandedBytes
-        let problems = try await SevenZip.extract(url, into: staging, password: password, include: include, exclude: exclude) { percent in
+        let problems = written.count == solo.count ? [] : try await SevenZip.extract(url, into: staging, password: password, include: include, exclude: exclude) { percent in
             progress?(
                 Progress(completedBytes: total / 100 * UInt64(percent), totalBytes: total, totalItems: files)
             )
@@ -599,8 +610,8 @@ public struct OpenArchive: Sendable {
             bytes += item.size
         }
         // Fewer files than entries, with no error from 7-Zip: they overwrote each other.
-        if filesOnDisk < files + solo.count {
-            stats.addProblem("", "\(files + solo.count - filesOnDisk) files are missing after extraction")
+        if filesOnDisk < existing.count + files {
+            stats.addProblem("", "\(existing.count + files - filesOnDisk) files are missing after extraction")
         }
         for link in links {
             // ZIP and 7z keep a link's target as the entry's content; 7-Zip's
@@ -707,6 +718,13 @@ enum ArchiveLister {
         }
         switch FormatDetector.signature(of: url) {
         case .sevenZip, .rar:
+            if !configuration.allowsExternalTools {
+                let listing = try TarReader.list(url: url)
+                guard !listing.entries.contains(where: \.isEncrypted) else { throw ArchiveError.passwordRequired }
+                if let damage = listing.damage { throw ArchiveError.corrupted(damage) }
+                return Self.archive(from: listing, url: url, version: version, password: password,
+                                    encoding: encoding, configuration: configuration, cache: cache)
+            }
             return try await throughSevenZip(url, version: version, password: password, encoding: encoding, configuration: configuration, cache: cache)
         case .other:
             break
@@ -720,6 +738,7 @@ enum ArchiveLister {
         }
         // zstd is decoded by 7-Zip while it is read: a pipe, and a dispatch thread.
         let piped = TarReader.isZstandard(url)
+        guard !piped || configuration.allowsExternalTools else { throw ArchiveError.unsupportedMethod }
         let library: TarListing? = piped
             ? try await offPool { stop in try TarReader.list(url: url, password: password, stop: stop) }
             : try? TarReader.list(url: url)
@@ -736,6 +755,7 @@ enum ArchiveLister {
                 from: listing, url: url, version: version, password: password, encoding: encoding, configuration: configuration, cache: cache
             )
         }
+        guard configuration.allowsExternalTools else { throw ArchiveError.unsupportedMethod }
         return try await throughSevenZip(url, version: version, password: password, encoding: encoding, configuration: configuration, cache: cache)
     }
 

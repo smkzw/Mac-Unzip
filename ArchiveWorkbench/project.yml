@@ -105,6 +105,7 @@ targets:
     platform: macOS
     sources:
       - AppTests
+      - QLExtension/PreviewViewController.swift
     dependencies:
       - target: MacUnzip
     settings:

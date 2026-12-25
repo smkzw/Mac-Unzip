@@ -89,7 +89,9 @@ struct PreviewPage: Sendable {
     static func read(_ url: URL) async -> PreviewPage {
         let fileName = url.lastPathComponent
         let bytes = (try? FileVersion(url).size) ?? 0
-        let engine = ArchiveEngine(configuration: .ephemeral)
+        var configuration = EngineConfiguration.ephemeral
+        configuration.allowsExternalTools = false
+        let engine = ArchiveEngine(configuration: configuration)
         do {
             let archive = try await engine.open(url)
             let info = archive.info
@@ -118,7 +120,7 @@ struct PreviewPage: Sendable {
                 : L(" · \(files.count) 个项目", " · \(counted(files.count, "item"))")
             if info.needsPassword { headline += L(" · 已加密", " · encrypted") }
             return PreviewPage(
-                fileName: fileName, headline: headline, lines: lines, footnote: footnote + L("用 Mac 解霸 打开可以查看、预览和解压全部内容。", "Open with MacUnzip to browse, preview and extract everything."),
+                fileName: fileName, headline: headline, lines: lines, footnote: footnote + (footnote.isEmpty ? "" : "\n") + L("用 Mac 解霸 打开可以查看、预览和解压全部内容。", "Open with MacUnzip to browse, preview and extract everything."),
                 hidden: max(0, content.count - shown)
             )
         } catch {

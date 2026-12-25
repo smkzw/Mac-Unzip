@@ -11,7 +11,7 @@
 # =============================================================================
 set -euo pipefail
 
-VERSION=""; YES=false; REPO="smkzw/Mac-Unzip"; BRANCH="release"
+VERSION=""; YES=false; REPO="smkzw/Mac-Unzip"; BRANCH="main"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) VERSION="$2"; shift 2 ;;
@@ -76,7 +76,7 @@ echo "================ 将执行的命令 ================"
 run git push origin "${BRANCH}"
 # Fast-forward main to release tip (v1.0.7 convention: tag sat on main tip).
 # Safe only when origin/main ⊂ HEAD (strict ancestor = zero divergence).
-if git merge-base --is-ancestor origin/main HEAD 2>/dev/null; then
+if [[ "${BRANCH}" != "main" ]] && git merge-base --is-ancestor origin/main HEAD 2>/dev/null; then
   echo "  origin/main ⊂ HEAD → fast-forward main"
   run git push origin "${BRANCH}:main"
 else

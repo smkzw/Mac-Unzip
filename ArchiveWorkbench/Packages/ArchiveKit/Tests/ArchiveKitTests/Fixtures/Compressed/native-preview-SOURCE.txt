@@ -1,0 +1,5 @@
+RAR fixture from libarchive/libarchive, libarchive/test/test_read_format_rar.rar.uu
+https://github.com/libarchive/libarchive/blob/master/libarchive/test/test_read_format_rar.rar.uu
+Git blob: f197a2983302f5829de2719bdddcf43b8c59b201
+Decoded from uuencode without modification, 336 bytes. Test data only.
+Libarchive is distributed under the BSD license; see https://github.com/libarchive/libarchive/blob/master/COPYING

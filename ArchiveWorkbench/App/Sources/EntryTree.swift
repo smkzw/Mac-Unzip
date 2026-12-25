@@ -175,6 +175,12 @@ struct EntryTree: Sendable, Equatable {
         return result
     }
 
+    /// Non-directory entries in this subtree, matching the list (links included).
+    func fileCount(of id: Int) -> Int { contains(id) ? counts[id] : 0 }
+
+    /// Stored descendants, excluding this folder and implied folders.
+    func descendantCount(of id: Int) -> Int { descendants(of: id).filter { $0 != id }.count }
+
     /// Folders first, then files, each in the order asked for.
     func sorted(_ ids: [Int], by rule: SortRule) -> [Int] {
         let byName: (Int, Int) -> Bool = { sortKeys[$0].lexicographicallyPrecedes(sortKeys[$1]) }

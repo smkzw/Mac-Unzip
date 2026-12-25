@@ -127,7 +127,7 @@ final class Toast: Identifiable {
 @MainActor
 enum Prompt: Identifiable {
     case failure(Failure, recovery: ((Failure.Recovery) -> Void)?)
-    case delete([String], confirm: () -> Void)
+    case delete([String], totalCount: Int, confirm: () -> Void)
     case rename(String, apply: (String) -> Void)
     case create(CreateModel)
     case queue(ExtractionQueue)

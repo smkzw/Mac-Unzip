@@ -171,6 +171,16 @@ fi
 
 echo "  Build complete: ${APP_PATH}"
 
+# The source was pinned before the build. Re-sign the nested executable first,
+# then reseal the app without changing its existing entitlements.
+if [[ "${SKIP_SIGN}" != "true" ]]; then
+  PRE_SIGN_SHA="$(shasum -a 256 "${APP_PATH}/Contents/Resources/Binaries/7zz" | awk '{print $1}')"
+  [[ "${PRE_SIGN_SHA}" == "${PINNED_7ZZ_SHA256}" ]] || { echo "ERROR: untrusted 7zz before signing"; exit 1; }
+  codesign --force --sign "${SIGNING_IDENTITY}" --options runtime --timestamp "${APP_PATH}/Contents/Resources/Binaries/7zz"
+  codesign --force --sign "${SIGNING_IDENTITY}" --options runtime --timestamp --preserve-metadata=entitlements "${APP_PATH}"
+fi
+
+
 # -----------------------------------------------------------------------------
 # Step 2: Verify Architecture (arm64)
 # -----------------------------------------------------------------------------
@@ -255,11 +265,19 @@ if [[ ! -x "${BUNDLED_7ZZ}" ]]; then
   exit 1
 fi
 BUNDLED_SHA="$(shasum -a 256 "${BUNDLED_7ZZ}" | awk '{print $1}')"
-if [[ "${BUNDLED_SHA}" != "${PINNED_7ZZ_SHA256}" ]]; then
+if [[ "${SKIP_SIGN}" == "true" && "${BUNDLED_SHA}" != "${PINNED_7ZZ_SHA256}" ]]; then
   echo "ERROR: bundled 7zz SHA-256 mismatch."
   echo "  expected: ${PINNED_7ZZ_SHA256}"
   echo "  actual:   ${BUNDLED_SHA}"
   exit 1
+fi
+if [[ "${SKIP_SIGN}" != "true" ]]; then
+  codesign --verify --strict "${BUNDLED_7ZZ}"
+  TOOL_INFO="$(codesign -dvvv "${BUNDLED_7ZZ}" 2>&1)"
+  APP_TEAM="$(codesign -dvvv "${APP_PATH}" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+  TOOL_TEAM="$(sed -n 's/^TeamIdentifier=//p' <<< "${TOOL_INFO}")"
+  [[ -n "${APP_TEAM}" && "${APP_TEAM}" == "${TEAM_ID}" && "${TOOL_TEAM}" == "${APP_TEAM}" ]] || { echo "ERROR: 7zz Team Identifier mismatch"; exit 1; }
+  grep -Eq 'flags=.*runtime' <<< "${TOOL_INFO}" || { echo "ERROR: 7zz requires Hardened Runtime"; exit 1; }
 fi
 BUNDLED_MODE="$(stat -f '%Lp' "${BUNDLED_7ZZ}")"
 if [[ "$((8#${BUNDLED_MODE} & 8#022))" -ne 0 ]]; then

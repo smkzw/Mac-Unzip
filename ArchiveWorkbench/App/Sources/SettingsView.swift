@@ -262,13 +262,8 @@ private struct DefaultAppSettings: View {
 
     private func refresh() async {
         for type in ArchiveFileTypes.contentTypes {
-            handled[type] = NSWorkspace.shared.urlForApplication(toOpen: reference(for: type))?.lastPathComponent == "MacUnzip.app"
+            handled[type] = NSWorkspace.shared.urlForApplication(toOpen: type)?.lastPathComponent == "MacUnzip.app"
         }
-    }
-
-    /// The system needs a file to look the handler up by; a name is enough.
-    private func reference(for type: UTType) -> URL {
-        URL(fileURLWithPath: "/tmp/macunzip-default-check.\(type.preferredFilenameExtension ?? "zip")")
     }
 
     private func setDefault(_ types: [UTType] = ArchiveFileTypes.contentTypes) {

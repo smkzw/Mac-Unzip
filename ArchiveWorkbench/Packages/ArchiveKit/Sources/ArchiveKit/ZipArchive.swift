@@ -147,8 +147,15 @@ public final class ZipArchive: @unchecked Sendable {
             throw ArchiveError.corrupted("spanning archive")
         }
         if total == 0xFFFF || directorySize == 0xFFFFFFFF || directoryOffset == 0xFFFFFFFF {
-            guard eocd >= 20, u32(eocd - 20) == 0x07064B50 else { throw ArchiveError.corrupted("missing ZIP64 locator") }
-            let record = Int64(u32(eocd - 20 + 8))
+            guard eocd >= 20 else { throw ArchiveError.corrupted("missing ZIP64 locator") }
+            let locator = try read(fd, 20, at: Int64(eocd - 20))
+            guard locator.u32(0) == 0x07064B50 else { throw ArchiveError.corrupted("missing ZIP64 locator") }
+            let offset = locator.u64(8)
+            guard offset <= UInt64(Int64.max), offset <= UInt64(eocd - 20),
+                  UInt64(eocd - 20) - offset >= 56 else {
+                throw ArchiveError.corrupted("ZIP64 record out of bounds")
+            }
+            let record = Int64(offset)
             let zip64 = try read(fd, 56, at: record)
             guard zip64.u32(0) == 0x06064B50 else {
                 throw ArchiveError.corrupted("bad ZIP64 record")
@@ -157,7 +164,7 @@ public final class ZipArchive: @unchecked Sendable {
             directorySize = zip64.u64(40)
             directoryOffset = zip64.u64(48)
         }
-        guard total <= 4_000_000, directorySize <= 512 << 20, directorySize <= UInt64(eocd) else {
+        guard total <= 4_000_000, directorySize <= 512 << 20, directorySize <= UInt64(eocd), directoryOffset <= UInt64(eocd) else {
             throw ArchiveError.corrupted("directory too large")
         }
 

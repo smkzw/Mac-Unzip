@@ -103,6 +103,8 @@ final class SevenZipTests: EngineTestCase {
         try await sevenZip(["rn", "-bso0", "-bsp0", archive.path, "second/a.txt", "first/a.txt"])
 
         let outcome = try await extract(try await engine.open(archive))
+        XCTAssertEqual(outcome.report.problems, [])
+        XCTAssertEqual(outcome.report.files, 2)
         let names = Fixture.files(outcome.destination.appendingPathComponent("first"))
         XCTAssertEqual(names.count, 2)
         XCTAssertEqual(Set(names.map { try? Fixture.text(at: outcome.destination.appendingPathComponent("first").appendingPathComponent($0)) }), ["upper", "lower"])
@@ -144,6 +146,20 @@ final class SevenZipTests: EngineTestCase {
         XCTAssertEqual(try Data(contentsOf: outcome.destination.appendingPathComponent("b.bin")), second)
     }
 
+    func testUnsupportedRetryPreservesAlreadyExtractedCaseCollision() async throws {
+        try Fixture.requireSevenZip()
+        let data = Data("fallback".utf8)
+        let opened = try await open(Fixture.zip([
+            .text("A.txt", "native"),
+            Fixture.ZipMember(name: Array("a.txt".utf8), data: data, method: 9, packed: Fixture.storedDeflate(data)),
+        ]), "mixed-case.zip")
+        let outcome = try await extract(opened)
+        XCTAssertEqual(outcome.report.files, 2)
+        XCTAssertEqual(outcome.report.problems, [])
+        let contents = try Fixture.files(outcome.destination).map { try Fixture.text(at: outcome.destination.appendingPathComponent($0)) }
+        XCTAssertEqual(Set(contents), ["native", "fallback"])
+    }
+
     func testAMethodTheNativeReaderLacksIsReadThroughSevenZip() async throws {
         try Fixture.requireSevenZip()
         let payload = Data("deflate64 payload\n".utf8)
@@ -153,6 +169,11 @@ final class SevenZipTests: EngineTestCase {
             Fixture.ZipMember(name: Array("../escape.txt".utf8), data: Data("no".utf8), method: 9, packed: Fixture.storedDeflate(Data("no".utf8))),
         ]), "d64.zip")
 
+        let target = opened.info.entries.first { $0.path == "payload.txt" }!
+        try await opened.write(target, to: file("written.txt"))
+        XCTAssertEqual(try Data(contentsOf: file("written.txt")), payload)
+        let selected = try await extract(opened, to: "selected", selection: [target.id])
+        XCTAssertEqual(Fixture.files(selected.destination), ["payload.txt"])
         let outcome = try await extract(opened)
         XCTAssertEqual(outcome.report.problems, [])
         XCTAssertEqual(outcome.report.files, 2)

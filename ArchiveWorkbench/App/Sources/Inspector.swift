@@ -185,7 +185,7 @@ struct InfoPane: View {
                     }
                     Detail(L("种类"), value: kind(of: node))
                 } else {
-                    Detail(L("内容"), value: L("%lld 个项目", node.children.isEmpty ? 0 : session.tree?.descendants(of: ids.first!).count ?? 0))
+                    Detail(L("内容"), value: L("%lld 个项目", session.tree?.fileCount(of: ids.first!) ?? 0))
                 }
                 Detail(L("修改日期"), value: Format.date(node.modified), last: true)
                 if let entry = session.entry(ids.first!) {

@@ -158,9 +158,9 @@ struct PromptView: View {
             switch prompt {
             case let .failure(failure, recovery):
                 dialog { FailureView(failure: failure, recovery: recovery) { prompt = nil } }
-            case let .delete(names, confirm):
+            case let .delete(names, totalCount, confirm):
                 dialog {
-                    ConfirmDeleteView(names: names) {
+                    ConfirmDeleteView(names: names, totalCount: totalCount) {
                         confirm()
                         prompt = nil
                     } cancel: { prompt = nil }
@@ -255,13 +255,14 @@ struct FailureView: View {
 
 struct ConfirmDeleteView: View {
     let names: [String]
+    let totalCount: Int
     let confirm: () -> Void
     let cancel: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                Label(L("从压缩包移除 %lld 个项目？", names.count), systemImage: "trash")
+                Label(L("从压缩包移除 %lld 个项目？", totalCount), systemImage: "trash")
                     .font(Theme.title)
                 // The first few by name and the rest as a count: a dialog holds no more than that,
                 // and two of what is chosen may be one name in two folders.

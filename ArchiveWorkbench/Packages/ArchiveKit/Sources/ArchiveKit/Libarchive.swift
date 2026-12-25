@@ -453,7 +453,7 @@ enum TarReader {
             // it is written is decided by the one policy every path shares.
             entries.append(Entry(
                 id: entries.count, rawName: Array(path.utf8), path: path,
-                isDirectory: isDirectory, isSymlink: isSymlink, isEncrypted: false, encodingRepaired: false,
+                isDirectory: isDirectory, isSymlink: isSymlink, isEncrypted: archive_entry_is_encrypted(pointer) > 0, encodingRepaired: false,
                 isUnsafe: !safe, depth: depth, size: UInt64(size), packedSize: UInt64(size),
                 modified: mtime > 0 ? Int64(mtime) : nil, linkTarget: target
             ))

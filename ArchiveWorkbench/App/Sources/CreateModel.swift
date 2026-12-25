@@ -12,7 +12,12 @@ final class CreateModel: Identifiable {
     var inputs: [URL]
     var name: String
     var folder: URL
-    var format: CreationRequest.Format
+    var format: CreationRequest.Format {
+        didSet {
+            if !format.supportsPassword { encrypt = false; password = ""; confirmation = "" }
+            if !format.supportsVolumes { split = false }
+        }
+    }
     var level: Int
     var encrypt = false
     var password = ""
@@ -61,7 +66,7 @@ final class CreateModel: Identifiable {
         if inputs.isEmpty { return L("把要压缩的文件或文件夹拖到这里。") }
         if name.trimmingCharacters(in: .whitespaces).isEmpty { return L("请给压缩包起个名字。") }
         if name.contains("/") { return L("名称里不能有“/”。") }
-        if encrypt {
+        if encrypt && format.supportsPassword {
             if password.isEmpty { return L("请输入密码。") }
             if password != confirmation { return L("两次输入的密码不一致。") }
             if format == .zip, !password.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7E }) {
@@ -118,13 +123,13 @@ final class CreateModel: Identifiable {
     }
 
     func start() {
-        guard problem == nil else { return }
+        guard canCreate else { return }
         var request = CreationRequest(folder: folder, name: name, format: format, inputs: inputs)
         request.level = level
-        request.password = encrypt ? SecurePassword(password) : nil
+        request.password = encrypt && format.supportsPassword ? SecurePassword(password) : nil
         request.encryption = encryption
         request.encryptFileNames = hideNames
-        request.volumeMegabytes = split ? volumeSize : nil
+        request.volumeMegabytes = split && format.supportsVolumes ? volumeSize : nil
         UserDefaults.standard.set(format.rawValue, forKey: AppPreferences.Key.createFormat)
         UserDefaults.standard.set(level, forKey: AppPreferences.Key.createLevel)
         UserDefaults.standard.set(hideNames, forKey: AppPreferences.Key.createEncryptNames)
@@ -132,6 +137,7 @@ final class CreateModel: Identifiable {
         isRunning = true
         failure = nil
         task = Task { [self] in
+            defer { isRunning = false }
             do {
                 let result = try await app.engine.create(request) { update in
                     Task { @MainActor [weak self] in self?.progress = update.fraction }
@@ -144,7 +150,6 @@ final class CreateModel: Identifiable {
                 }
                 failure = Failure.from(error)
             }
-            isRunning = false
         }
     }
 

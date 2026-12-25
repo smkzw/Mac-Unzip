@@ -1,5 +1,7 @@
 import CryptoKit
 import Foundation
+import Security
+import Synchronization
 
 /// The bundled 7-Zip console tool (`7zz`): every format without a native reader
 /// (7z, RAR, ISO, DMG, split volumes…) plus archive creation and editing.
@@ -72,7 +74,14 @@ enum SevenZip {
         )
     }
 
-    private static func verify(_ url: URL) -> Bool {
+    static func verify(_ url: URL) -> Bool {
+        if let team = developerTeam(at: Bundle.main.bundleURL) {
+            guard acceptsValidatedSignature(signingInfo(at: url), team: team) else {
+                state.failure = "The 7-Zip engine failed signature validation"
+                return false
+            }
+            return true
+        }
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
             state.failure = "Cannot read the 7-Zip engine"
             return false
@@ -83,6 +92,33 @@ enum SevenZip {
             return false
         }
         return true
+    }
+
+    /// Input must come from signingInfo, which validates before exposing metadata.
+    static func acceptsValidatedSignature(_ info: [String: Any]?, team: String) -> Bool {
+        guard !team.isEmpty, let info,
+              info[kSecCodeInfoTeamIdentifier as String] as? String == team,
+              let flags = info[kSecCodeInfoFlags as String] as? NSNumber else { return false }
+        return flags.uint32Value & 0x10000 != 0 // kSecCodeSignatureRuntime, CSCommon.h
+    }
+
+    /// Only an Apple Developer ID application can select the signature trust path.
+    static func developerTeam(at url: URL) -> String? {
+        var requirement: SecRequirement?
+        let rule = "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+        guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+              let info = signingInfo(at: url, requirement: requirement),
+              let team = info[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty else { return nil }
+        return team
+    }
+
+    private static func signingInfo(at url: URL, requirement: SecRequirement? = nil) -> [String: Any]? {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
+              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess else { return nil }
+        var information: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &information) == errSecSuccess else { return nil }
+        return information as? [String: Any]
     }
 
     // MARK: - Process runner
@@ -111,8 +147,8 @@ enum SevenZip {
         private var lastPercent = -1
         private var failure: Error?
 
-        func stdout(_ chunk: Data, consumer: (@Sendable (Data) throws -> Void)?) {
-            guard !chunk.isEmpty else { return }
+        func stdout(_ chunk: Data, consumer: (@Sendable (Data) throws -> Void)?) -> Bool {
+            guard !chunk.isEmpty else { return true }
             lock.lock()
             if let percent = Self.lastPercent(in: chunk) { lastPercent = percent }
             if consumer == nil, out.count < 1 << 30 { out.append(chunk) }
@@ -124,8 +160,10 @@ enum SevenZip {
                     lock.lock()
                     if failure == nil { failure = error }
                     lock.unlock()
+                    return false
                 }
             }
+            return true
         }
 
         func stderr(_ chunk: Data) {
@@ -168,9 +206,13 @@ enum SevenZip {
         }
     }
 
-    private final class ExitCode: @unchecked Sendable {
-        var value: Int32 = -1
-        var reaped = false
+    private final class ExitCode: Sendable {
+        let state = Mutex((value: Int32(-1), reaped: false))
+        var value: Int32 { state.withLock { $0.value } }
+        func finish(_ value: Int32) { state.withLock { $0 = (value, true) } }
+        func signal(_ pid: pid_t, _ signal: Int32) {
+            state.withLock { if !$0.reaped { kill(-pid, signal) } }
+        }
     }
 
     private static let environment: [String] = {
@@ -218,22 +260,25 @@ enum SevenZip {
         group.enter()
         DispatchQueue.global(qos: .userInitiated).async {
             drain(outRead) { data in
-                output.stdout(data, consumer: consumer)
+                guard output.stdout(data, consumer: consumer) else {
+                    terminate(pid, exit: exit)
+                    return false
+                }
                 output.report(progress)
+                return true
             }
             group.leave()
         }
         group.enter()
         DispatchQueue.global(qos: .userInitiated).async {
-            drain(errRead) { output.stderr($0) }
+            drain(errRead) { output.stderr($0); return true }
             group.leave()
         }
         group.enter()
         DispatchQueue.global(qos: .utility).async {
             var status: Int32 = 0
             while waitpid(pid, &status, 0) < 0, errno == EINTR {}
-            exit.value = exitCode(status)
-            exit.reaped = true
+            exit.finish(exitCode(status))
             group.leave()
         }
 
@@ -295,7 +340,7 @@ enum SevenZip {
         return pid
     }
 
-    private static func drain(_ fd: Int32, _ body: (Data) -> Void) {
+    private static func drain(_ fd: Int32, _ body: (Data) -> Bool) {
         let capacity = 1 << 16
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: capacity, alignment: 64)
         defer {
@@ -309,7 +354,7 @@ enum SevenZip {
                 break
             }
             if n == 0 { break }
-            body(Data(bytes: buffer, count: n))
+            if !body(Data(bytes: buffer, count: n)) { break }
         }
     }
 
@@ -348,9 +393,9 @@ enum SevenZip {
     /// does not exit within three seconds. The process group is signalled as a
     /// whole, and only while the pid is certainly still ours.
     private static func terminate(_ pid: pid_t, exit: ExitCode) {
-        kill(-pid, SIGTERM)
+        exit.signal(pid, SIGTERM)
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) {
-            if !exit.reaped { kill(-pid, SIGKILL) }
+            exit.signal(pid, SIGKILL)
         }
     }
 
@@ -410,6 +455,7 @@ enum SevenZip {
                     lock.lock()
                     if errors.count < 1 << 20 { errors.append(chunk) }
                     lock.unlock()
+                    return true
                 }
             }
             do {
@@ -441,7 +487,7 @@ enum SevenZip {
             DispatchQueue.global(qos: .utility).async {
                 var code: Int32 = 0
                 while waitpid(child, &code, 0) < 0, errno == EINTR {}
-                status.value = exitCode(code)
+                status.finish(exitCode(code))
             }
         }
 
@@ -460,8 +506,7 @@ enum SevenZip {
             stopReading()
             var status: Int32 = 0
             while waitpid(pid, &status, 0) < 0, errno == EINTR {}
-            exit.value = exitCode(status)
-            exit.reaped = true
+            exit.finish(exitCode(status))
             return exit.value
         }
 

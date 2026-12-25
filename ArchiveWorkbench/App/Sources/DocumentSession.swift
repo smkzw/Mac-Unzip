@@ -587,7 +587,7 @@ final class DocumentSession {
         let doomed = entryIDs(for: Set(ids))
         guard !doomed.isEmpty, info != nil else { return }
         let names = ids.prefix(3).map { tree?.node($0)?.name ?? "" } + (ids.count > 3 ? [L("以及另外 %lld 个", ids.count - 3)] : [])
-        app.prompt = .delete(names) { [weak self] in self?.start(.edit(EditPlan([.delete(doomed)]))) }
+        app.prompt = .delete(names, totalCount: doomed.count) { [weak self] in self?.start(.edit(EditPlan([.delete(doomed)]))) }
     }
 
     func rename(_ id: Int, to name: String) {

@@ -53,6 +53,8 @@ final class EncryptionTests: EngineTestCase {
         let archive = try fixture("legacy-macunzip-verify1-last-byte", "zip")
         let opened = try await engine.open(archive, password: SecurePassword("wrong-87"))
         await assertThrows(.wrongPassword) { try await opened.read(opened.info.entries[0]) }
+        await assertThrows(.wrongPassword) { try await opened.write(opened.info.entries[0], to: self.file("wrong.txt")) }
+        XCTAssertFalse(Fixture.exists(file("wrong.txt")))
         await assertThrows(.wrongPassword) { try await self.extract(opened, to: "never") }
         XCTAssertFalse(Fixture.exists(file("never")))
         XCTAssertEqual(leftovers(), [])

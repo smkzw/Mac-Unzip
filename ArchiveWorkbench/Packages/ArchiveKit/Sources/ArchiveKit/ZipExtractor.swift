@@ -392,11 +392,18 @@ enum Verifier {
                                 stats.addBytes(UInt64(chunk.count))
                             }
                             stats.addFile()
+                            if entry.isEncrypted { stats.addDecrypted() }
                         } catch is CancellationError {
                             break
                         } catch {
                             if entry.isEncrypted { stats.addDecryptionFailure() }
-                            ParallelExtractor.record(error, path: entry.path, encrypted: false, stats: stats, fatal: fatal)
+                            if entry.isEncrypted, let error = error as? ArchiveError, error == .wrongPassword {
+                                // Decide only after all members: one damaged encrypted member
+                                // does not invalidate a password that decoded another member.
+                                stats.addProblem(entry.path, "corrupted data")
+                            } else {
+                                ParallelExtractor.record(error, path: entry.path, encrypted: false, stats: stats, fatal: fatal)
+                            }
                         }
                     }
                 }

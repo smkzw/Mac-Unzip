@@ -238,3 +238,23 @@ hdiutil detach "$VOLUME"
 - [Apple: Notarizing macOS Software](https://developer.apple.com/documentation/security/notarizing_macos_software_before_distribution)
 - [Apple: Hardened Runtime](https://developer.apple.com/documentation/security/hardened_runtime)
 - [Apple: Developer ID](https://developer.apple.com/developer-id/)
+
+## Phase 3A: bundled 7zz trust modes
+
+Before signing, `package_release.sh` verifies both the staged upstream arm64 binary
+and its bundled copy against the pinned SHA-256. Developer ID packaging then signs
+7zz with `--options runtime --timestamp` and reseals the main app. Post-sign checks
+require a valid helper signature, Hardened Runtime, and the same nonempty Team ID
+as the app and the requested team. The re-signed helper is deliberately not compared
+with the upstream whole-file hash: signing changes those bytes.
+
+At runtime, a valid Apple Developer ID signature on the main bundle selects signature
+validation for the helper using Security.framework. An ad-hoc or unsigned host keeps
+the pinned whole-file hash requirement. No certificate, private key, or notary profile
+is stored in this repository. Local tests cover pinned acceptance/tampering and mock
+release policy; actual Developer ID signing and notarization require the authorized
+release environment and remain a separate acceptance step.
+
+The main app remains unsandboxed with Hardened Runtime; both extensions remain
+sandboxed. `publish_release.sh` defaults to `main`; legacy `--branch release` remains
+available. No publish operation is part of Phase 3A validation.

@@ -20,6 +20,16 @@ final class EntryTreeTests: XCTestCase {
         return modified[index]
     }
 
+    func testCountContractsExcludeFolderItself() throws {
+        let tree = EntryTree(entries: try entries([
+            ("folder", directory: true), ("folder/sub", directory: true),
+            ("folder/sub/a.txt", directory: false), ("folder/b.txt", directory: false),
+        ]))
+        XCTAssertEqual(tree.fileCount(of: 0), 2)
+        XCTAssertEqual(tree.descendantCount(of: 0), 3)
+        XCTAssertEqual(tree.rows([0])[0].count, tree.fileCount(of: 0))
+    }
+
     func testFoldersTheArchiveLeftOutAppearAndCountWhatIsBelowThem() throws {
         let tree = EntryTree(entries: try entries([
             ("readme.txt", directory: false), ("docs/guide.pdf", directory: false), ("docs/images/a.png", directory: false),

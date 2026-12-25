@@ -55,6 +55,38 @@ final class DocumentSessionTests: XCTestCase {
         }
     }
 
+    func testCreateCancellationAndUnsupportedFormatReset() async throws {
+        let input = root.appendingPathComponent("input.txt")
+        try Data(repeating: 65, count: 1 << 20).write(to: input)
+        let model = CreateModel(inputs: [input], in: app, format: .zip)
+        model.encrypt = true
+        model.split = true
+        model.password = "mismatch"
+        model.format = .tar
+        XCTAssertFalse(model.encrypt)
+        XCTAssertFalse(model.split)
+        XCTAssertEqual(model.password, "")
+        XCTAssertNil(model.problem)
+        model.start()
+        model.cancel()
+        try await settle("create cancellation") { !model.isRunning }
+        XCTAssertNil(model.failure)
+    }
+
+    func testDeletePromptKeepsActualCountBeyondNamePreview() async throws {
+        let source = root.appendingPathComponent("ten")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        for n in 0..<10 { try Data("x".utf8).write(to: source.appendingPathComponent("\(n).txt")) }
+        let request = CreationRequest(folder: root, name: "ten", format: .zip, inputs: [source])
+        let archive = try await app.engine.create(request)
+        let session = try await opened(archive.archives[0])
+        let ids = session.info!.entries.filter { $0.isRegularFile }.map(\.id)
+        session.delete(ids)
+        guard case let .delete(names, totalCount, _) = app.prompt else { return XCTFail("Missing prompt") }
+        XCTAssertEqual(names.count, 4)
+        XCTAssertEqual(totalCount, 10)
+    }
+
     /// A folder (`README.md`, `docs/guide.pdf`, `docs/notes.txt`) archived under its own name.
     private func fixture(_ name: String, password: String? = nil, format: CreationRequest.Format = .zip) async throws -> URL {
         let source = root.appendingPathComponent(name, isDirectory: true)
@@ -370,7 +402,7 @@ final class DocumentSessionTests: XCTestCase {
         try await settle("entering", until: { session.rows.count == 2 })
         let readme = session.rows.first { $0.name == "README.md" }!.id
         session.delete([readme])
-        guard case let .delete(listed, confirm) = app.prompt else { return XCTFail("\(String(describing: app.prompt))") }
+        guard case let .delete(listed, _, confirm) = app.prompt else { return XCTFail("\(String(describing: app.prompt))") }
         XCTAssertEqual(listed, ["README.md"])
         // Nothing happened yet.
         XCTAssertEqual(names(session).count, 2)
