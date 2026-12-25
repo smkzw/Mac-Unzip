@@ -45,8 +45,14 @@ final class Phase3Tests: EngineTestCase {
         XCTAssertEqual(opened.info.entries.map(\.path), ["sample.txt"])
         for hidesNames in [true, false] {
             let encrypted = try await makeArchive(.sevenZip, name: "encrypted-\(hidesNames)", inputs: [input], password: "test", hidesNames: hidesNames).archives[0]
-            do { _ = try await native.open(encrypted); XCTFail("Encrypted archive should require the app") }
-            catch { print("Native-only encrypted 7z fallback: \(error)") }
+            if hidesNames {
+                do { _ = try await native.open(encrypted); XCTFail("Hidden names must stay private") }
+                catch { XCTAssertTrue(error is ArchiveError) }
+            } else {
+                let visible = try await native.open(encrypted)
+                XCTAssertEqual(visible.info.entries.map(\.path), ["sample.txt"])
+                XCTAssertTrue(visible.info.needsPassword)
+            }
         }
     }
 

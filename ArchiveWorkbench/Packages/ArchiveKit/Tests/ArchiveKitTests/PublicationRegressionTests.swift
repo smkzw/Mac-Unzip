@@ -99,7 +99,7 @@ final class PublicationRegressionTests: EngineTestCase {
         let target = try Fixture.write(Data("old".utf8), named: "target", in: root)
         let resolver = ConflictResolver(policy: .overwrite)
         XCTAssertThrowsError(try resolver.commit([
-            .init(source: source, target: target, action: .overwrite),
+            .init(source: source, target: target, action: .overwrite, expected: try FileVersion(target)),
             .init(source: file("missing"), target: file("other"), action: .keepBoth),
         ]))
         XCTAssertEqual(try Fixture.text(at: target), "old")
@@ -219,5 +219,67 @@ final class PublicationRegressionTests: EngineTestCase {
             let archive = try await open(Fixture.zip(members), encoding.rawValue + ".zip")
             XCTAssertEqual(archive.info.entries.map(\.path), names)
         }
+    }
+
+    func testOverwriteRechecksEachVersionAfterLaterPromptsAndRestoresPreviousSwap() async throws {
+        let archive = try await open(Fixture.zip(["a", "b", "c"].map { .text($0, "new") }), "save.zip")
+        for atomic in [true, false] {
+            for name in ["a", "b", "c"] { try Data("old".utf8).write(to: file(name)) }
+            let changed = file("b")
+            let before = try FileVersion(changed)
+            var options = ExtractOptions()
+            options.conflictPolicy = .ask { conflict in
+                if conflict.sourceName == "c" {
+                    do {
+                        try Data("ext".utf8).write(to: changed, options: atomic ? .atomic : [])
+                        // Isolate one version field at a time: inode or subsecond mtime.
+                        let nanos = atomic ? Int(before.mtimeNanoseconds) : (before.mtimeNanoseconds == 1 ? 2 : 1)
+                        var times = [timespec(), timespec(tv_sec: Int(before.mtimeSeconds), tv_nsec: nanos)]
+                        XCTAssertEqual(utimensat(AT_FDCWD, changed.path, &times, 0), 0)
+                    } catch { XCTFail("\(error)") }
+                }
+                return .overwrite
+            }
+            await assertThrows(.outputExists) { try await archive.extract(to: .looseBesideArchive, options: options) }
+            let after = try FileVersion(changed)
+            XCTAssertEqual(after.inode == before.inode, !atomic)
+            XCTAssertEqual(after.size, before.size)
+            XCTAssertEqual(after.mtimeSeconds, before.mtimeSeconds)
+            XCTAssertEqual(after.mtimeNanoseconds == before.mtimeNanoseconds, atomic)
+            XCTAssertEqual(try ["a", "b", "c"].map { try Fixture.text(at: file($0)) }, ["old", "ext", "old"])
+            XCTAssertTrue(leftovers().isEmpty)
+        }
+    }
+
+    func testKeepBothFitsFullLengthNamesOnAllPublicationPaths() async throws {
+        for (i, policy) in [ConflictPolicy.keepBoth, .ask { _ in .keepBoth }].enumerated() {
+            let stem = String(repeating: i == 0 ? "z" : "界", count: 251)
+            let name = stem + ".txt"
+            let original = try Fixture.write(Data("old".utf8), named: name, in: root)
+            let archive = try await open(Fixture.zip([.text(name, "new")]), "long\(i).zip")
+            var options = ExtractOptions()
+            options.conflictPolicy = policy
+            _ = try await archive.extract(to: i == 0 ? .looseBesideArchive : .besideArchive, options: options)
+            XCTAssertEqual(try Fixture.text(at: original), "old")
+            XCTAssertEqual(try Fixture.text(at: file(String(stem.prefix(249)) + " 2.txt")), "new")
+        }
+        XCTAssertTrue(leftovers().isEmpty)
+    }
+
+    func testLooseKeepBothRollsBackMergedChildrenOnLateFailure() async throws {
+        let source = try Fixture.folder("staged", in: root)
+        let existing = try Fixture.folder("existing", in: root)
+        let first = try Fixture.write(Data("new".utf8), named: "a", in: source)
+        let old = try Fixture.write(Data("old".utf8), named: "a", in: existing)
+        let last = try Fixture.write(Data(), named: "z", in: source)
+        var resolver = ConflictResolver(policy: .keepBoth, mergeKeepBothFolders: true)
+        var plans: [ConflictResolver.Placement] = []
+        try await resolver.plan(source, at: existing, into: &plans)
+        XCTAssertEqual(plans.count, 2)
+        try FileManager.default.removeItem(at: last)
+        XCTAssertThrowsError(try resolver.commit(plans))
+        XCTAssertEqual(Fixture.contents(existing), ["a"])
+        XCTAssertEqual(try Fixture.text(at: old), "old")
+        XCTAssertEqual(try Fixture.text(at: first), "new")
     }
 }

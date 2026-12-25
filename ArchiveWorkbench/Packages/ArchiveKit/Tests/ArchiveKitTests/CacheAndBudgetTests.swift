@@ -103,4 +103,14 @@ final class CacheAndBudgetTests: EngineTestCase {
         XCTAssertEqual(outcome.report.files, 1)
         XCTAssertEqual(try Data(contentsOf: outcome.destination.appendingPathComponent("zeros.bin")).count, 8 << 20)
     }
+
+    func testCachedTruncatedZipKeepsDamage() async throws {
+        try Fixture.requireSevenZip()
+        let whole = Fixture.zip([.text("a.txt", "abcdef"), .text("b.txt", "ghijkl")])
+        let opened = try await open(whole.prefix(70), "cut.zip")
+        XCTAssertEqual(opened.info.warning, "Unexpected end of archive")
+        let cached = try await engine.open(opened.url)
+        XCTAssertTrue(cached.info.fromCache)
+        XCTAssertEqual(cached.info.warning, opened.info.warning)
+    }
 }

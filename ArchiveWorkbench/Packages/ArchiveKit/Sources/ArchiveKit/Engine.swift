@@ -110,7 +110,7 @@ public struct OpenArchive: Sendable {
     let cache: IndexCache
 
     public var url: URL { info.url }
-    public var compressedSize: UInt64 { info.version.size }
+    public var compressedSize: UInt64 { info.compressedSize }
 
     /// Opens the same archive again with another password or encoding; ids are unchanged.
     @concurrent
@@ -302,7 +302,7 @@ public struct OpenArchive: Sendable {
         let quarantine = Quarantine.value(of: url)
         var layout = try Self.layout(destination, info: info, selection: selection, options: options)
         let staging = layout.parent.appendingPathComponent(
-            ".\(layout.name.isEmpty ? "macunzip" : layout.name).macunzip-partial-\(UUID().uuidString.prefix(8))"
+            ".macunzip-partial-\(UUID().uuidString)"
         )
         do {
             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o755])
@@ -462,15 +462,6 @@ public struct OpenArchive: Sendable {
         }
     }
 
-    /// First name that is not taken: `Report`, `Report 2`, `Report 3`…
-    private static func freeName(_ name: String, in parent: URL) -> String {
-        var candidate = name
-        for attempt in 1...999 where FileManager.default.fileExists(atPath: parent.appendingPathComponent(candidate).path) {
-            candidate = ExtractionRoot.uniquified(name, attempt: attempt + 1)
-        }
-        return candidate
-    }
-
     private func publishWithPolicy(
         _ staging: URL, items: [URL], layout: Layout, policy: ConflictPolicy
     ) async throws -> (destination: URL, skipped: Int) {
@@ -479,15 +470,9 @@ public struct OpenArchive: Sendable {
         case .folder: sources = [staging]
         case .single: sources = items
         case .loose:
-            let sorted = items.sorted { $0.path < $1.path }
-            if case .keepBoth = policy {
-                // Loose keep-both also merges real directories without replacing any file.
-                for source in sorted { try Self.place(source, in: layout.parent, as: source.lastPathComponent) }
-                return (layout.parent, 0)
-            }
-            sources = sorted
+            sources = items.sorted { $0.path < $1.path }
         }
-        var resolver = ConflictResolver(policy: policy)
+        var resolver = ConflictResolver(policy: policy, mergeKeepBothFolders: layout.mode == .loose)
         var placements: [ConflictResolver.Placement] = []
         for source in sources {
             let name = layout.mode == .loose ? source.lastPathComponent : layout.name
@@ -500,29 +485,6 @@ public struct OpenArchive: Sendable {
         let target = layout.parent.appendingPathComponent(layout.name)
         let destination = resolver.merged[target] == nil ? urls.first ?? layout.parent : target
         return (layout.mode == .loose ? layout.parent : destination, resolver.skippedConflicts)
-    }
-
-    /// Moves `source` into `folder` under `name`. A file never replaces what is
-    /// there ("Name 2" instead); a folder joins a folder of that name, item by
-    /// item, which is what extracting a few files into an existing folder means.
-    /// Links are never followed on the way: a folder is a real one or it is not.
-    private static func place(_ source: URL, in folder: URL, as name: String) throws {
-        if isRealDirectory(folder.appendingPathComponent(name)), isRealDirectory(source) {
-            for child in try TreeWalk.children(in: source).sorted(by: { $0.path < $1.path }) {
-                try place(child, in: folder.appendingPathComponent(name), as: child.lastPathComponent)
-            }
-            _ = rmdir(source.path)
-            return
-        }
-        let problem = renameExclusive(source, to: folder.appendingPathComponent(freeName(name, in: folder)))
-        guard problem == 0 else {
-            throw problem == EEXIST ? ArchiveError.outputExists : ArchiveError.io(String(cString: strerror(problem)))
-        }
-    }
-
-    private static func isRealDirectory(_ url: URL) -> Bool {
-        var st = stat()
-        return url.withUnsafeFileSystemRepresentation { $0.map { lstat($0, &st) } ?? -1 } == 0 && st.st_mode & S_IFMT == S_IFDIR
     }
 
     private func extract(
@@ -812,7 +774,6 @@ enum ArchiveLister {
         case .sevenZip, .rar:
             if !configuration.allowsExternalTools {
                 let listing = try TarReader.list(url: url)
-                guard !listing.entries.contains(where: \.isEncrypted) else { throw ArchiveError.passwordRequired }
                 if let damage = listing.damage { throw ArchiveError.corrupted(damage) }
                 return Self.archive(from: listing, url: url, version: version, password: password,
                                     encoding: encoding, configuration: configuration, cache: cache)
@@ -858,11 +819,21 @@ enum ArchiveLister {
         _ url: URL, version: FileVersion, password: SecurePassword?, encoding: LegacyEncodingPreference,
         configuration: EngineConfiguration, cache: IndexCache
     ) async throws -> OpenArchive {
-        let listing = try await SevenZip.list(url, password: password)
-        let encryptedHeaders = password != nil && FormatDetector.hasEncodedHeaders(of: url)
+        // Compressed and encrypted 7z headers share the same marker. Only a
+        // password challenge while listing means the names were hidden.
+        let listing: SevenZipListing
+        let encryptedHeaders: Bool
+        do {
+            listing = try await SevenZip.list(url, password: nil)
+            encryptedHeaders = false
+        } catch ArchiveError.passwordRequired where password != nil {
+            listing = try await SevenZip.list(url, password: password)
+            encryptedHeaders = true
+        }
         // A listing that needed a password is not written to disk: encrypted
         // file names are meant to stay hidden.
-        if password == nil, !listing.entries.isEmpty {
+        // A single file identity cannot validate a set of volumes.
+        if password == nil, listing.volumeCount == 1, !listing.entries.isEmpty {
             cache.store(
                 CachedIndex(kind: .sevenZip, tarListing: nil, sevenZip: listing, hasEncryptedHeaders: false, formatName: Naming.displayType(listing.typeName)),
                 for: url, version: version, encoding: encoding
@@ -872,7 +843,7 @@ enum ArchiveLister {
             info: Self.info(
                 url: url, version: version, format: listing.format, formatName: Naming.displayType(listing.typeName),
                 entries: listing.entries, volumeCount: listing.volumeCount, isSolid: listing.isSolid,
-                hasEncryptedHeaders: encryptedHeaders, warning: listing.damage
+                hasEncryptedHeaders: encryptedHeaders, warning: listing.damage, compressedSize: listing.totalPhysicalSize
             ),
             source: .sevenZip(typeName: listing.typeName), password: password, encoding: encoding,
             configuration: configuration, cache: cache
@@ -905,7 +876,7 @@ enum ArchiveLister {
         return OpenArchive(
             info: Self.info(
                 url: url, version: version, format: listing.format, formatName: index.formatName, entries: listing.entries,
-                volumeCount: listing.volumeCount, isSolid: listing.isSolid, hasEncryptedHeaders: index.hasEncryptedHeaders
+                volumeCount: listing.volumeCount, isSolid: listing.isSolid, hasEncryptedHeaders: index.hasEncryptedHeaders, warning: listing.damage
             ),
             source: .sevenZip(typeName: listing.typeName), password: password, encoding: encoding,
             configuration: configuration, cache: cache
@@ -914,11 +885,11 @@ enum ArchiveLister {
 
     private static func info(
         url: URL, version: FileVersion, format: ArchiveFormat, formatName: String, entries: [Entry],
-        volumeCount: Int = 1, isSolid: Bool = false, hasEncryptedHeaders: Bool = false, warning: String? = nil
+        volumeCount: Int = 1, isSolid: Bool = false, hasEncryptedHeaders: Bool = false, warning: String? = nil, compressedSize: UInt64? = nil
     ) -> ArchiveInfo {
         var info = ArchiveInfo(
             url: url, version: version, format: format, formatName: formatName, entries: entries,
-            volumeCount: volumeCount, isSolid: isSolid, hasEncryptedHeaders: hasEncryptedHeaders
+            volumeCount: volumeCount, isSolid: isSolid, hasEncryptedHeaders: hasEncryptedHeaders, compressedSize: compressedSize
         )
         info.warning = warning
         return info
@@ -1018,20 +989,5 @@ enum FormatDetector {
             return .rar
         }
         return .other
-    }
-
-    /// 7z keeps its file list either in the clear or "encoded"; encoded is what encrypted file names use.
-    static func hasEncodedHeaders(of url: URL) -> Bool {
-        guard signature(of: url) == .sevenZip else { return false }
-        let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC)
-        guard fd >= 0 else { return false }
-        defer { close(fd) }
-        var start = [UInt8](repeating: 0, count: 32)
-        guard start.withUnsafeMutableBytes({ pread(fd, $0.baseAddress, 32, 0) }) == 32 else { return false }
-        let headerOffset = start.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt64.self) }
-        guard headerOffset < UInt64(Int32.max) else { return false }
-        var marker = [UInt8](repeating: 0, count: 1)
-        guard marker.withUnsafeMutableBytes({ pread(fd, $0.baseAddress, 1, off_t(headerOffset) + 32) }) == 1 else { return false }
-        return marker[0] == 0x17
     }
 }

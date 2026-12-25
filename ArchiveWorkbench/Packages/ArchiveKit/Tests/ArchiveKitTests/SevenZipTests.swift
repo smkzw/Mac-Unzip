@@ -182,4 +182,32 @@ final class SevenZipTests: EngineTestCase {
         XCTAssertEqual(try Fixture.text(at: outcome.destination.appendingPathComponent("plain.txt")), "stored")
         XCTAssertFalse(Fixture.exists(file("escape.txt")))
     }
+
+    func testOnlyExplicitListingDiagnosticsCountAsDamage() throws {
+        func parse(_ lines: String) throws -> SevenZipListing {
+            try XCTUnwrap(SevenZipListingParser.parse(Data("--\n\(lines)\n----------\n".utf8)))
+        }
+        XCTAssertNil(try parse("Type = Dmg\nComment = \n{\nAPFS\n}\n----").damage)
+        XCTAssertEqual(try parse("Type = zip\nWarnings:\nThere are data after the end of archive").damage,
+                       "There are data after the end of archive")
+        let rar = try parse("Type = Rar5\nPhysical Size = 112640\nTotal Physical Size = 200697\nVolumes = 2")
+        XCTAssertEqual(rar.totalPhysicalSize, 200697)
+        XCTAssertNil(rar.damage)
+        XCTAssertEqual(try parse("Type = Rar5\nERROR = Missing volume : x.part2.rar").missingVolume, "x.part2.rar")
+    }
+
+    func testFakeArchiveAndMissingVolumeHaveDistinctErrors() async throws {
+        try Fixture.requireSevenZip()
+        await assertThrows(.unsupportedFormat) { try await self.open(Data("not an archive".utf8), "fake.zip") }
+        await assertThrows(.io("file not found")) { try await self.engine.open(self.file("missing.zip")) }
+        XCTAssertEqual(SevenZip.problemLines("ERROR: /tmp/f.zip : /tmp/f.zip\nIs not archive"), ["Is not archive"])
+        for name in ["set.part01.rar", "set.7z.001"] {
+            for reason in ["Unexpected end of archive", "Cannot find the next file"] {
+                let result = SevenZip.Result(exitCode: 2, stdout: Data(), stderr: "Cannot open the file as [7z] archive\n" + reason)
+                XCTAssertThrowsError(try SevenZip.outcome(result, password: nil, url: file(name), allowPartial: true)) {
+                    XCTAssertEqual($0 as? ArchiveError, .missingVolume("next volume"))
+                }
+            }
+        }
+    }
 }

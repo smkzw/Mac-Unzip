@@ -585,32 +585,40 @@ enum SevenZip {
     /// Classifies a finished run: exit 0 is a complete success; some failures
     /// are fatal; the rest leave a usable result plus problem descriptions.
     static func outcome(
-        _ result: Result, password: SecurePassword?, volumeCount: Int = 1, allowPartial: Bool
+        _ result: Result, password: SecurePassword?, url: URL? = nil, allowPartial: Bool
     ) throws -> [String] {
         if result.exitCode == 0 { return [] }
-        if let error = fatal(result, password: password, volumeCount: volumeCount, allowPartial: allowPartial) { throw error }
+        if let error = fatal(result, password: password, url: url, allowPartial: allowPartial) { throw error }
         let problems = problemLines(result.stderr)
         if allowPartial, !problems.isEmpty { return problems }
         throw ArchiveError.corrupted(problems.first ?? "7-Zip exited with status \(result.exitCode)")
     }
 
-    private static func fatal(_ result: Result, password: SecurePassword?, volumeCount: Int, allowPartial: Bool) -> ArchiveError? {
+    private static func indicatesMissingVolume(_ text: String, url: URL?) -> Bool {
+        guard text.contains("unexpected end of") || text.contains("cannot find") else { return false }
+        return url?.lastPathComponent.lowercased().range(
+            of: #"\.(?:[0-9]{3,}|part[0-9]+\.rar)$"#, options: .regularExpression
+        ) != nil
+    }
+
+    private static func fatal(_ result: Result, password: SecurePassword?, url: URL?, allowPartial: Bool) -> ArchiveError? {
         let text = result.stderr.lowercased()
         if text.contains("wrong password") || text.contains("cannot open encrypted archive") {
             return password == nil ? .passwordRequired : .wrongPassword
         }
         if result.exitCode == 255 { return password == nil ? .passwordRequired : .wrongPassword }
-        if text.contains("cannot open the file as archive") || text.contains("cannot open as archive") {
-            return .unsupportedFormat
+        if indicatesMissingVolume(text, url: url) || text.contains("volume is absent")
+            || text.contains("required volume") || text.contains("cannot find volume") {
+            return .missingVolume("next volume")
         }
         if text.contains("unexpected end of") {
-            if volumeCount > 1 { return .missingVolume("next volume") }
             // Members before the cut are whole; whether they are worth a folder is
             // for the report to say, once everything that could be read has been.
             return allowPartial ? nil : .corrupted("Unexpected end of archive")
         }
-        if text.contains("volume is absent") || text.contains("required volume") || text.contains("cannot find volume") {
-            return .missingVolume("next volume")
+        if text.contains("cannot open the file as archive") || text.contains("cannot open as archive")
+            || text.contains("cannot open the file as [") || text.contains("is not archive") {
+            return .unsupportedFormat
         }
         if text.contains("not enough space") || text.contains("no space left") {
             return .io("Not enough space on the disk")
@@ -630,6 +638,10 @@ enum SevenZip {
             let line = raw.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty, !line.hasPrefix("---"), line != "ERRORS:", line != "Warnings:",
                   !line.hasPrefix("Sub items Errors"), !line.hasPrefix("Open ERRORS") else { continue }
+            if line.hasPrefix("ERROR: ") {
+                let paths = line.dropFirst("ERROR: ".count).components(separatedBy: " : ")
+                if paths.count == 2, paths[0] == paths[1] { continue }
+            }
             lines.append(line)
             if lines.count == 50 { break }
         }
@@ -642,9 +654,13 @@ enum SevenZip {
     static func list(_ url: URL, password: SecurePassword?) async throws -> SevenZipListing {
         let result = try await run(Command(arguments: ["l", "-slt", "-sccUTF-8", "--", url.path], password: password))
         if let listing = SevenZipListingParser.parse(result.stdout), result.exitCode == 0 || !listing.entries.isEmpty {
+            if let missing = listing.missingVolume { throw ArchiveError.missingVolume(missing) }
+            if indicatesMissingVolume(listing.damage?.lowercased() ?? "", url: url) {
+                throw ArchiveError.missingVolume("next volume")
+            }
             return listing
         }
-        throw fatal(result, password: password, volumeCount: 1, allowPartial: false)
+        throw fatal(result, password: password, url: url, allowPartial: false)
             ?? ArchiveError.corrupted(problemLines(result.stderr).first ?? "Cannot list the archive")
     }
 
@@ -663,7 +679,7 @@ enum SevenZip {
                 + lists.arguments + ["--", url.path],
             password: password, progress: progress
         ))
-        return try outcome(result, password: password, allowPartial: true)
+        return try outcome(result, password: password, url: url, allowPartial: true)
     }
 
     /// Streams one entry to `consumer` (`e -so`).
@@ -676,7 +692,7 @@ enum SevenZip {
             arguments: ["e", "-so", "-spd", "-y", "-bso0", "-bsp0", "-sccUTF-8", "-i!" + entry, "--", url.path],
             password: password, stdout: consumer
         ))
-        _ = try outcome(result, password: password, allowPartial: false)
+        _ = try outcome(result, password: password, url: url, allowPartial: false)
     }
 
     /// Verifies every entry's checksum (`t`). Returns the problem list.
@@ -685,7 +701,7 @@ enum SevenZip {
         let result = try await run(Command(
             arguments: ["t", "-y", "-bso0", "-bsp0", "-sccUTF-8", "--", url.path], password: password
         ))
-        return try outcome(result, password: password, allowPartial: true)
+        return try outcome(result, password: password, url: url, allowPartial: true)
     }
 
     /// Removes entries by exact stored name (`d`).
@@ -697,7 +713,7 @@ enum SevenZip {
             arguments: ["d", "-spd", "-y", "-bso0", "-bsp0", "-sccUTF-8"] + lists.arguments + ["--", url.path],
             password: password
         ))
-        _ = try outcome(result, password: password, allowPartial: false)
+        _ = try outcome(result, password: password, url: url, allowPartial: false)
     }
 
     /// Renames `from` to `to`, two stored names per pair (`rn`).
@@ -712,7 +728,7 @@ enum SevenZip {
                     + batch.flatMap { [$0.from, $0.to] },
                 password: password
             ))
-            _ = try outcome(result, password: password, allowPartial: false)
+            _ = try outcome(result, password: password, url: url, allowPartial: false)
         }
     }
 
@@ -725,6 +741,6 @@ enum SevenZip {
             arguments: ["a", "-spd", "-snl", "-y", "-bso0", "-bsp0", "-sccUTF-8"] + (encrypting ? ["-p"] : []) + ["--", url.path, "."],
             password: password, directory: directory
         ))
-        _ = try outcome(result, password: password, allowPartial: false)
+        _ = try outcome(result, password: password, url: url, allowPartial: false)
     }
 }

@@ -3,6 +3,11 @@ import Foundation
 
 /// What to create.
 public struct CreationRequest: Sendable {
+    public static func validName(_ name: String) -> String? {
+        guard !name.contains(":") else { return nil }
+        return ContainingFolderPolicy.validName(name)
+    }
+
     public enum Format: String, CaseIterable, Sendable, Identifiable {
         case zip, sevenZip, tar, tarGzip, tarBzip2, tarXZ
 
@@ -77,6 +82,9 @@ public struct CreationResult: Sendable {
 enum ArchiveCreator {
     @concurrent
     static func create(_ request: CreationRequest, progress: ProgressHandler?) async throws -> CreationResult {
+        var request = request
+        guard let name = CreationRequest.validName(request.name) else { throw ArchiveError.createRejected("invalid name") }
+        request.name = name
         try validate(request)
         let stem = Self.freeStem(for: request)
         let work = request.folder.appendingPathComponent(".macunzip-tmp-\(UUID().uuidString)", isDirectory: true)
@@ -91,7 +99,6 @@ enum ArchiveCreator {
 
     private static func validate(_ request: CreationRequest) throws {
         guard !request.inputs.isEmpty else { throw ArchiveError.createRejected("nothing to archive") }
-        guard !request.name.isEmpty, !request.name.contains("/"), !request.name.utf8.contains(0) else { throw ArchiveError.createRejected("missing name") }
         for input in request.inputs {
             guard Self.exists(input) else {
                 throw ArchiveError.createRejected("missing input \(input.lastPathComponent)")

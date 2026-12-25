@@ -135,7 +135,14 @@ public struct FileVersion: Hashable, Sendable, Codable {
         let rc = url.withUnsafeFileSystemRepresentation { path in
             path.map { stat($0, &st) } ?? -1
         }
-        guard rc == 0 else { throw ArchiveError.io("stat \(url.lastPathComponent)") }
+        guard rc == 0 else {
+            if errno == ENOENT { throw ArchiveError.io("file not found") }
+            throw ArchiveError.io("stat \(url.lastPathComponent)")
+        }
+        self.init(st)
+    }
+
+    init(_ st: stat) {
         self.init(
             size: UInt64(max(0, st.st_size)), mtimeSeconds: Int64(st.st_mtimespec.tv_sec),
             inode: UInt64(st.st_ino), mtimeNanoseconds: Int64(st.st_mtimespec.tv_nsec), device: st.st_dev
@@ -160,6 +167,8 @@ public struct ArchiveInfo: Sendable, Hashable {
     public let repairedNameCount: Int
     /// Deepest path in the archive, in components.
     public let maximumDepth: Int
+    /// Physical bytes of the full set. The version identifies the opened file only.
+    public let compressedSize: UInt64
     public let volumeCount: Int
     public let isSolid: Bool
     /// The listing itself needed a password (7z with encrypted file names).
@@ -170,13 +179,15 @@ public struct ArchiveInfo: Sendable, Hashable {
 
     public init(
         url: URL, version: FileVersion, format: ArchiveFormat, formatName: String,
-        entries: [Entry], volumeCount: Int = 1, isSolid: Bool = false, hasEncryptedHeaders: Bool = false
+        entries: [Entry], volumeCount: Int = 1, isSolid: Bool = false, hasEncryptedHeaders: Bool = false,
+        compressedSize: UInt64? = nil
     ) {
         self.url = url
         self.version = version
         self.format = format
         self.formatName = formatName
         self.entries = entries
+        self.compressedSize = compressedSize ?? version.size
         self.volumeCount = volumeCount
         self.isSolid = isSolid
         self.hasEncryptedHeaders = hasEncryptedHeaders

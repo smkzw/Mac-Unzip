@@ -32,12 +32,12 @@ struct CachedIndex {
 ///
 /// Records are a flat little-endian layout rather than a property list: reading
 /// a 50,000-entry listing back must be far cheaper than listing the archive.
-/// The record layout is part of the magic (`MCIDX5`): records of an older
+/// The record layout is part of the magic (`MCIDX6`): records of an older
 /// layout are never read.
 private struct Damaged: Error {}
 
 final class IndexCache: @unchecked Sendable {
-    private static let magic = Data("MCIDX5\0\0".utf8)
+    private static let magic = Data("MCIDX6\0\0".utf8)
     private let directory: URL?
     private let limit: Int
     private let lock = NSLock()

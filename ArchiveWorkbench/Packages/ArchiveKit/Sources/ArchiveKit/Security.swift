@@ -433,11 +433,19 @@ final class ExtractionRoot: @unchecked Sendable {
 
     /// Finder-style alternative names: `report.txt` → `report 2.txt`.
     static func uniquified(_ name: String, attempt: Int) -> String {
-        let (stem, suffix) = name.lastIndex(of: ".").map { (String(name[..<$0]), String(name[$0...])) } ?? (name, "")
-        if let space = stem.lastIndex(of: " "), Int(stem[stem.index(after: space)...]) != nil {
-            return "\(stem[..<space]) \(attempt)\(suffix)"
+        let number = " \(attempt)"
+        var stem = name[...]
+        var suffix = ""
+        if let dot = name.lastIndex(of: "."), dot != name.startIndex,
+           name[dot...].unicodeScalars.count + number.count <= 255 {
+            stem = name[..<dot]
+            suffix = String(name[dot...])
         }
-        return "\(stem) \(attempt)\(suffix)"
+        if let space = stem.lastIndex(of: " "), Int(stem[stem.index(after: space)...]) != nil {
+            stem = stem[..<space]
+        }
+        let available = 255 - number.count - suffix.unicodeScalars.count
+        return String(stem.unicodeScalars.prefix(available)) + number + suffix
     }
 }
 

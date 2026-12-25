@@ -99,6 +99,7 @@ struct ProtectedSources {
 /// Per extraction, serial publication decisions. No global preference or shared continuation.
 struct ConflictResolver {
     let policy: ConflictPolicy
+    var mergeKeepBothFolders = false
     var remaining: ConflictDecision.Action?
     private(set) var skippedConflicts = 0
     private(set) var merged: [URL: FileVersion] = [:]
@@ -117,6 +118,14 @@ struct ConflictResolver {
         let source: URL
         let target: URL
         let action: ConflictDecision.Action
+        var expected: FileVersion?
+
+        func checkVersion(at url: URL) throws {
+            var current = stat()
+            guard lstat(url.path, &current) == 0, FileVersion(current) == expected else {
+                throw ArchiveError.outputExists
+            }
+        }
     }
 
     @discardableResult
@@ -139,17 +148,18 @@ struct ConflictResolver {
         guard lstat(source.path, &incoming) == 0 else { throw ArchiveError.io("inspect source") }
         let sourceFolder = incoming.st_mode & S_IFMT == S_IFDIR
         let targetFolder = existing.st_mode & S_IFMT == S_IFDIR
-        if sourceFolder && targetFolder {
-            switch policy {
-            case .ask, .overwrite:
-                // Resolve the entire tree before changing any destination.
-                merged[destination] = try FileVersion(destination)
-                for child in try TreeWalk.children(in: source).sorted(by: { $0.path < $1.path }) {
-                    try await plan(child, at: destination.appendingPathComponent(child.lastPathComponent), into: &plans)
-                }
-                return
-            case .keepBoth, .skip: break
+        let merge: Bool = switch policy {
+        case .ask, .overwrite: true
+        case .keepBoth: mergeKeepBothFolders
+        case .skip: false
+        }
+        if sourceFolder && targetFolder && merge {
+            // Resolve the entire tree before changing any destination.
+            merged[destination] = FileVersion(existing)
+            for child in try TreeWalk.children(in: source).sorted(by: { $0.path < $1.path }) {
+                try await plan(child, at: destination.appendingPathComponent(child.lastPathComponent), into: &plans)
             }
+            return
         }
         let decision: ConflictDecision.Action
         if let remaining { decision = remaining }
@@ -185,7 +195,7 @@ struct ConflictResolver {
             // Never swap a directory for a file in either direction. A source
             // directory might even be an empty parent left by a failed member.
             let action: ConflictDecision.Action = sourceFolder || targetFolder ? .keepBoth : decision
-            plans.append(Placement(source: source, target: destination, action: action))
+            plans.append(Placement(source: source, target: destination, action: action, expected: FileVersion(existing)))
         }
     }
 
@@ -204,17 +214,18 @@ struct ConflictResolver {
         var moved: [Placement] = []
         do {
             for plan in plans {
-                if plan.action == .overwrite, protected?.contains(plan.target) != true {
-                    var target = stat()
-                    guard lstat(plan.target.path, &target) == 0, target.st_mode & S_IFMT != S_IFDIR else {
-                        throw ArchiveError.outputExists
+                if plan.action == .overwrite {
+                    try plan.checkVersion(at: plan.target)
+                    if protected?.contains(plan.target) != true {
+                        try swap(plan.source, plan.target)
+                        moved.append(plan)
+                        // A save racing the swap must also be rolled back.
+                        try plan.checkVersion(at: plan.source)
+                        continue
                     }
-                    try swap(plan.source, plan.target)
-                    moved.append(plan)
-                } else {
-                    let target = try keepBoth(plan.source, at: plan.target)
-                    moved.append(Placement(source: plan.source, target: target, action: .keepBoth))
                 }
+                let target = try keepBoth(plan.source, at: plan.target)
+                moved.append(Placement(source: plan.source, target: target, action: .keepBoth))
             }
             return moved.map(\.target)
         } catch {

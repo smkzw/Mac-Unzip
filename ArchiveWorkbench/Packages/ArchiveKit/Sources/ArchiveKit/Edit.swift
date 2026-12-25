@@ -98,7 +98,18 @@ enum EditPlanner {
 
             case let .add(items, basePath):
                 guard !items.isEmpty else { throw ArchiveError.editRejected("nothing to add") }
-                if !basePath.isEmpty { try validateName(basePath) }
+                if !basePath.isEmpty {
+                    try validateName(basePath)
+                    // Adding the staging tree also materializes implied parents.
+                    var parent = ""
+                    for part in basePath.split(separator: "/") {
+                        parent = parent.isEmpty ? String(part) : parent + "/" + part
+                        if names.insert(parent).inserted {
+                            folders.insert(parent)
+                            result.expectedCount += 1
+                        }
+                    }
+                }
                 let priorCount = result.additions.count
                 for item in items {
                     let prefix = basePath.isEmpty ? "" : basePath + "/"
@@ -204,7 +215,7 @@ enum EditApplier {
 
             // Read the result back before it is allowed to replace anything.
             let problems = try await SevenZip.test(temporary, password: password)
-            guard problems.isEmpty else { throw ArchiveError.editRejected(problems.joined(separator: "; ")) }
+            guard problems.isEmpty else { throw ArchiveError.editRejected("verification failed") }
             let listing = try await SevenZip.list(temporary, password: password)
             guard listing.entries.count == edit.expectedCount else {
                 throw ArchiveError.editRejected("the archive did not change as planned")

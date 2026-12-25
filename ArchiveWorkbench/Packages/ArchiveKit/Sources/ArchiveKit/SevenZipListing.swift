@@ -9,6 +9,8 @@ struct SevenZipListing: Sendable, Codable {
     var isSolid: Bool
     /// Non-fatal damage 7-Zip reported while listing (truncated download, trailing data…).
     var damage: String?
+    var totalPhysicalSize: UInt64?
+    var missingVolume: String?
 
     var format: ArchiveFormat {
         switch typeName.lowercased() {
@@ -46,7 +48,10 @@ enum SevenZipListingParser {
         var typeName: [UInt8] = []
         var volumeCount = 1
         var isSolid = false
-        var damage: [UInt8]?
+        var damage: String?
+        var readingDamage = false
+        var totalPhysicalSize: UInt64?
+        var missingVolume: String?
         var entries: [Entry] = []
         var fields = Fields()
         var inInfo = false
@@ -80,22 +85,34 @@ enum SevenZipListingParser {
                 let value = separator + 3
                 let keyLength = separator - i
                 if inInfo {
-                    switch b[i] {
-                    case UInt8(ascii: "T") where keyLength == 4:
+                    readingDamage = false
+                    switch String(decoding: b[i..<separator], as: UTF8.self) {
+                    case "Type":
                         typeName = Array(b[value..<stop])
-                    case UInt8(ascii: "V") where keyLength == 7:
-                        volumeCount = max(volumeCount, Int(Self.number(b, value, stop) ?? 1))
-                    case UInt8(ascii: "S") where keyLength == 5:
+                    case "Volumes":
+                        volumeCount = max(volumeCount, Int(clamping: Self.number(b, value, stop) ?? 1))
+                    case "Total Physical Size":
+                        totalPhysicalSize = Self.number(b, value, stop)
+                    case "Solid":
                         isSolid = value < stop && b[value] == UInt8(ascii: "+")
+                    case "ERROR":
+                        let error = String(decoding: b[value..<stop], as: UTF8.self)
+                        let prefix = "Missing volume : "
+                        if error.hasPrefix(prefix) { missingVolume = String(error.dropFirst(prefix.count)) }
                     default:
                         break
                     }
                 } else if inEntries {
                     fields.set(b, keyStart: i, keyLength: keyLength, value: value, stop: stop, zone: zone)
                 }
-            } else if inInfo, damage == nil, b[i] != UInt8(ascii: "E"), b[i] != UInt8(ascii: "W") {
-                // Damage notes ("Unexpected end of archive") come as bare lines.
-                damage = Array(b[i..<stop])
+            } else if inInfo, damage == nil {
+                let line = String(decoding: b[i..<stop], as: UTF8.self).trimmingCharacters(in: .whitespaces)
+                switch line.lowercased() {
+                case "errors:", "warnings:": readingDamage = true
+                case "", "----", "{", "}": readingDamage = false
+                default:
+                    if readingDamage { damage = line }
+                }
             }
             i = end + 1
         }
@@ -103,7 +120,7 @@ enum SevenZipListingParser {
         guard inEntries else { return nil }
         return SevenZipListing(
             typeName: String(decoding: typeName, as: UTF8.self), entries: entries, volumeCount: volumeCount,
-            isSolid: isSolid, damage: damage.map { String(decoding: $0, as: UTF8.self) }
+            isSolid: isSolid, damage: damage, totalPhysicalSize: totalPhysicalSize, missingVolume: missingVolume
         )
     }
 

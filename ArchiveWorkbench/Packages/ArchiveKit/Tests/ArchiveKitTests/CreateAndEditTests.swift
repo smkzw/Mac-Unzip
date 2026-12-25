@@ -116,10 +116,16 @@ final class CreateAndEditTests: EngineTestCase {
             )
             let opened = try await engine.open(result.archives[0])
             XCTAssertEqual(opened.info.volumeCount, 3, format.rawValue)
+            XCTAssertNil(opened.info.warning)
+            XCTAssertEqual(opened.compressedSize, result.bytes)
+            XCTAssertEqual(opened.info.compressedSize, try result.archives.map { try FileVersion($0).size }.reduce(0, +))
+            XCTAssertEqual(opened.info.version, try FileVersion(result.archives[0]))
             XCTAssertEqual(Naming.stem(of: opened.info.fileName), "split")
             let outcome = try await extract(opened, to: "out-\(format.rawValue)")
             XCTAssertEqual(outcome.report.problems, [], format.rawValue)
             XCTAssertEqual(try Data(contentsOf: outcome.destination.appendingPathComponent("payload.bin")), bytes, format.rawValue)
+            try FileManager.default.removeItem(at: result.archives[1])
+            await assertThrows(.missingVolume("next volume")) { try await self.engine.open(result.archives[0]) }
         }
     }
 
@@ -254,5 +260,45 @@ final class CreateAndEditTests: EngineTestCase {
         ArchiveEngine(configuration: EngineConfiguration(cacheDirectory: nil, journalDirectory: journal)).recoverInterruptedEdits()
         XCTAssertFalse(Fixture.exists(temporary))
         XCTAssertFalse(Fixture.exists(journal.appendingPathComponent("edit-journal.json")))
+    }
+
+    func testDataOnlyEncryptedSevenZipSurvivesRenameAndAddition() async throws {
+        let a = try Fixture.write(Data("a".utf8), named: "first", in: root)
+        let b = try Fixture.write(Data("b".utf8), named: "second", in: root)
+        let c = try Fixture.write(Data("c".utf8), named: "third", in: root)
+        let url = try await makeArchive(.sevenZip, inputs: [a, b], password: "test", hidesNames: false).archives[0]
+        let opened = try await engine.open(url, password: SecurePassword("test"))
+        XCTAssertFalse(opened.info.hasEncryptedHeaders)
+        let renamed = try await opened.apply(EditPlan([.rename(id: id("first", in: opened), to: "renamed")]))
+        XCTAssertFalse(renamed.info.hasEncryptedHeaders)
+        XCTAssertEqual(renamed.info.encryptedCount, 2)
+        let added = try await renamed.apply(EditPlan([.add([c], to: "")]))
+        XCTAssertFalse(added.info.hasEncryptedHeaders)
+        let locked = try await engine.open(url)
+        XCTAssertEqual(Set(locked.info.entries.map(\.path)), ["renamed", "second", "third"])
+        XCTAssertEqual(locked.info.encryptedCount, 3)
+        await assertThrows(.passwordRequired) { try await locked.read(locked.info.entries[0]) }
+        let problems = try await added.verify()
+        XCTAssertTrue(problems.isEmpty)
+    }
+
+    func testAddingIntoNestedImpliedZipDirectories() async throws {
+        try Fixture.requireSevenZip()
+        let opened = try await open(Fixture.zip([.text("a/b/old", "old")]), "implicit.zip")
+        let extra = try Fixture.write(Data("new".utf8), named: "new", in: root)
+        let added = try await opened.apply(EditPlan([.add([extra], to: "a/b")]))
+        XCTAssertEqual(Set(added.info.entries.map(\.path)), ["a", "a/b", "a/b/old", "a/b/new"])
+        let bytes = try await added.read(added.info.entries[id("a/b/new", in: added)])
+        XCTAssertEqual(bytes, Data("new".utf8))
+    }
+
+    func testInvalidArchiveStemsNeverReachWriter() async throws {
+        let input = try Fixture.write(Data(), named: "input", in: root)
+        for name in ["", "  ", " . ", "..", "a:b", "a/b", "a\n", "x\u{0}y"] {
+            await assertThrows(.createRejected("invalid name")) {
+                try await self.engine.create(.init(folder: self.root, name: name, format: .zip, inputs: [input]))
+            }
+        }
+        XCTAssertEqual(Fixture.contents(root).filter { $0.hasSuffix(".zip") }, [])
     }
 }
