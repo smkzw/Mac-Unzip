@@ -33,7 +33,7 @@ struct SettingsView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(width: 820, height: 500)
+        .frame(width: 820, height: 610)
         .foregroundStyle(Theme.ink)
         .buttonStyle(SecondaryButtonStyle())
         .canvasWindow()
@@ -118,17 +118,23 @@ private struct Figure: View {
 }
 
 private struct ExtractionSettings: View {
-    @AppStorage(AppPreferences.Key.extractionDestination) private var rawDestination = ""
+    @AppStorage(AppPreferences.Key.extractionDestination) private var rawDestination = "ask"
     @AppStorage(AppPreferences.Key.revealAfterExtraction) private var revealAfterExtraction = false
+    @AppStorage("extraction.container") private var createContainingFolder = true
+    @AppStorage("extraction.conflict") private var rawConflictPolicy = AppPreferences.DefaultConflictPolicy.ask.rawValue
 
     private enum Destination: Hashable {
-        case beside, ask, folder
+        case ask, beside, folder
     }
 
     private var destination: Destination {
         if rawDestination == "ask" { return .ask }
         if rawDestination.hasPrefix("/") { return .folder }
         return .beside
+    }
+
+    private var conflictPolicy: AppPreferences.DefaultConflictPolicy {
+        AppPreferences.DefaultConflictPolicy(rawValue: rawConflictPolicy) ?? .ask
     }
 
     private var customFolderURL: URL? {
@@ -144,10 +150,12 @@ private struct ExtractionSettings: View {
                         get: { destination },
                         set: { chosen in
                             switch chosen {
-                            case .beside:
-                                rawDestination = ""
                             case .ask:
                                 rawDestination = "ask"
+                                AppModel.shared.notifyPreferencesChanged()
+                            case .beside:
+                                rawDestination = ""
+                                AppModel.shared.notifyPreferencesChanged()
                             case .folder:
                                 if customFolderURL == nil {
                                     chooseFolder()
@@ -155,27 +163,56 @@ private struct ExtractionSettings: View {
                             }
                         }
                     ),
-                    options: [Destination.beside, .ask, .folder],
+                    options: [Destination.ask, .beside, .folder],
                     title: Self.name
                 )
             }
             if let url = customFolderURL {
                 Setting(L("文件夹")) {
                     HStack(spacing: 8) {
-                        Text(url.path)
+                        Text(Format.abbreviatedPath(url))
                             .lineLimit(1)
                             .truncationMode(.head)
                             .foregroundStyle(Theme.ink3)
-                            .frame(maxWidth: 190, alignment: .trailing)
+                            .frame(maxWidth: 160, alignment: .trailing)
                             .help(url.path)
                         Button(L("选择…")) { chooseFolder() }
-                            .buttonStyle(SecondaryButtonStyle(small: true))
+                            .buttonStyle(SecondaryButtonStyle())
                     }
                 }
             }
+            Setting(L("文件冲突处理")) {
+                DropDown(
+                    selection: Binding(
+                        get: { conflictPolicy },
+                        set: {
+                            rawConflictPolicy = $0.rawValue
+                            AppModel.shared.notifyPreferencesChanged()
+                        }
+                    ),
+                    options: [.ask, .keepBoth, .overwrite, .skip],
+                    title: Self.conflictName
+                )
+            }
+            Setting(L("智能创建同名文件夹")) {
+                Toggle(L("智能创建同名文件夹"), isOn: Binding(
+                    get: { createContainingFolder },
+                    set: {
+                        createContainingFolder = $0
+                        AppModel.shared.notifyPreferencesChanged()
+                    }
+                ))
+                .toggleStyle(CheckboxStyle(showsLabel: false))
+            }
             Setting(L("解压完成后在 Finder 中显示")) {
-                Toggle(L("解压完成后在 Finder 中显示"), isOn: $revealAfterExtraction)
-                    .toggleStyle(CheckboxStyle(showsLabel: false))
+                Toggle(L("解压完成后在 Finder 中显示"), isOn: Binding(
+                    get: { revealAfterExtraction },
+                    set: {
+                        revealAfterExtraction = $0
+                        AppModel.shared.notifyPreferencesChanged()
+                    }
+                ))
+                .toggleStyle(CheckboxStyle(showsLabel: false))
             }
             .padding(.bottom, 4)
         }
@@ -183,9 +220,18 @@ private struct ExtractionSettings: View {
 
     private static func name(_ destination: Destination) -> String {
         switch destination {
-        case .beside: L("解压到压缩包所在的文件夹")
         case .ask: L("每次询问")
+        case .beside: L("解压到压缩包所在的文件夹")
         case .folder: L("解压到指定的文件夹")
+        }
+    }
+
+    private static func conflictName(_ policy: AppPreferences.DefaultConflictPolicy) -> String {
+        switch policy {
+        case .ask: L("每次询问")
+        case .keepBoth: L("保留两者")
+        case .overwrite: L("覆盖已有")
+        case .skip: L("跳过已有")
         }
     }
 
@@ -193,12 +239,15 @@ private struct ExtractionSettings: View {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
+        panel.canCreateDirectories = true
         if let current = customFolderURL {
             panel.directoryURL = current
         }
         Task { @MainActor in
             guard panel.runModal() == .OK, let url = panel.url else { return }
             rawDestination = url.path
+            AppPreferences.recordExtractionDestination(url)
+            AppModel.shared.notifyPreferencesChanged()
         }
     }
 }
@@ -290,7 +339,7 @@ private struct CacheSettings: View {
                 HStack(spacing: 8) {
                     Figure(cacheSize)
                     Button(L("清除…")) { clearCache() }
-                        .buttonStyle(SecondaryButtonStyle(small: true))
+                        .buttonStyle(SecondaryButtonStyle())
                 }
             }
             .padding(.bottom, 4)

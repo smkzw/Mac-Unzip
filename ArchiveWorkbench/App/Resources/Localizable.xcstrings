@@ -1,6 +1,17 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "%@ · 共 %@ · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ total · %3$@"
+          }
+        }
+      }
+    },
     "%lld × %lld 像素": {
       "extractionState": "manual",
       "localizations": {
@@ -78,13 +89,13 @@
         }
       }
     },
-    "%lld 个项目": {
+    "%lld 个项目 · 共 %@ · %@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld items"
+            "value": "%1$lld items · %2$@ total · %3$@"
           }
         }
       }
@@ -100,13 +111,24 @@
         }
       }
     },
-    "%lld 个项目，共 %@ · %@": {
+    "%lld 项": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld items, %2$@ total · %3$@"
+            "value": "%lld items"
+          }
+        }
+      }
+    },
+    "%lld 项 · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld items · %2$@"
           }
         }
       }
@@ -210,6 +232,17 @@
         }
       }
     },
+    "“%@”已存在于“%@”": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” already exists in “%2$@”"
+          }
+        }
+      }
+    },
     "“全部”让 Mac 解霸 接管上面列出的所有格式。": {
       "extractionState": "manual",
       "localizations": {
@@ -261,6 +294,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Next Tab"
+          }
+        }
+      }
+    },
+    "下载": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads"
           }
         }
       }
@@ -375,6 +419,17 @@
         }
       }
     },
+    "估算": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimated"
+          }
+        }
+      }
+    },
     "位置": {
       "extractionState": "manual",
       "localizations": {
@@ -382,6 +437,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Location"
+          }
+        }
+      }
+    },
+    "保留两者": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Both"
           }
         }
       }
@@ -437,6 +503,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "All"
+          }
+        }
+      }
+    },
+    "全部应用到本次剩余冲突": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply to all remaining conflicts"
           }
         }
       }
@@ -650,6 +727,17 @@
         }
       }
     },
+    "压缩包中即将解压": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Item from Archive"
+          }
+        }
+      }
+    },
     "压缩包会先被改写一份副本，核对无误后才替换原文件。": {
       "extractionState": "manual",
       "localizations": {
@@ -793,6 +881,17 @@
         }
       }
     },
+    "压缩率": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ratio"
+          }
+        }
+      }
+    },
     "压缩率最高，适合备份和大文件。": {
       "extractionState": "manual",
       "localizations": {
@@ -855,6 +954,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cancel"
+          }
+        }
+      }
+    },
+    "各自解压到原目录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next to Each Archive"
           }
         }
       }
@@ -1046,6 +1156,17 @@
         }
       }
     },
+    "完成后在 Finder 中显示": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder When Done"
+          }
+        }
+      }
+    },
     "密码": {
       "extractionState": "manual",
       "localizations": {
@@ -1097,6 +1218,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Drop an Archive Here"
+          }
+        }
+      }
+    },
+    "展开详情": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Details"
           }
         }
       }
@@ -1211,6 +1343,28 @@
         }
       }
     },
+    "已选 %lld 项 · 共 %@ · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld selected · %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "常用目标位置": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Common Destinations"
+          }
+        }
+      }
+    },
     "归档": {
       "extractionState": "manual",
       "localizations": {
@@ -1218,6 +1372,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Archive"
+          }
+        }
+      }
+    },
+    "当前格式仅支持只读浏览，释放将用这 %lld 个项目创建新压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This archive is read-only. Drop to create a new archive from these %lld items."
+          }
+        }
+      }
+    },
+    "当前项目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current"
           }
         }
       }
@@ -1240,6 +1416,61 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quick Look"
+          }
+        }
+      }
+    },
+    "快速解压": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Extract"
+          }
+        }
+      }
+    },
+    "快速解压 %lld 项": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Extract %lld"
+          }
+        }
+      }
+    },
+    "快速解压到压缩包所在目录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Extract Beside Archive"
+          }
+        }
+      }
+    },
+    "快速解压选中 %lld 项到原目录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Extract %lld Selected Beside Archive"
+          }
+        }
+      }
+    },
+    "快速解压选中项": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Extract Selected"
           }
         }
       }
@@ -1306,17 +1537,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open"
-          }
-        }
-      }
-    },
-    "打开、浏览、解压、创建": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open, browse, extract, create"
           }
         }
       }
@@ -1442,6 +1662,17 @@
         }
       }
     },
+    "排序、编码、校验与更多操作": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort, encoding, verify, and more actions"
+          }
+        }
+      }
+    },
     "排序方式": {
       "extractionState": "manual",
       "localizations": {
@@ -1486,6 +1717,39 @@
         }
       }
     },
+    "收起详情": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Details"
+          }
+        }
+      }
+    },
+    "文件冲突处理": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When Files Conflict"
+          }
+        }
+      }
+    },
+    "文件冲突时": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflicts"
+          }
+        }
+      }
+    },
     "文件名编码": {
       "extractionState": "manual",
       "localizations": {
@@ -1519,6 +1783,17 @@
         }
       }
     },
+    "文件夹名称": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder name"
+          }
+        }
+      }
+    },
     "文件夹嵌套超过 %lld 层。": {
       "extractionState": "manual",
       "localizations": {
@@ -1526,6 +1801,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Folders are nested more than %lld deep."
+          }
+        }
+      }
+    },
+    "文稿": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Documents"
           }
         }
       }
@@ -1618,6 +1904,17 @@
         }
       }
     },
+    "显示前 %@ / 共 %@ 项": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing first %1$@ of %2$@ items"
+          }
+        }
+      }
+    },
     "显示或隐藏预览面板": {
       "extractionState": "manual",
       "localizations": {
@@ -1629,6 +1926,17 @@
         }
       }
     },
+    "智能创建同名文件夹": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Containing Folder Automatically"
+          }
+        }
+      }
+    },
     "更多": {
       "extractionState": "manual",
       "localizations": {
@@ -1636,6 +1944,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "More"
+          }
+        }
+      }
+    },
+    "更改…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change…"
+          }
+        }
+      }
+    },
+    "最近使用的目录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent Destinations"
           }
         }
       }
@@ -1728,6 +2058,17 @@
         }
       }
     },
+    "桌面": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desktop"
+          }
+        }
+      }
+    },
     "欢迎屏幕": {
       "extractionState": "manual",
       "localizations": {
@@ -1750,6 +2091,28 @@
         }
       }
     },
+    "正在写入目标位置…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing to destination…"
+          }
+        }
+      }
+    },
+    "正在准备拖出内容…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing items to drag out…"
+          }
+        }
+      }
+    },
     "正在准备预览…": {
       "extractionState": "manual",
       "localizations": {
@@ -1768,6 +2131,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Taking items out…"
+          }
+        }
+      }
+    },
+    "正在拖出「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dragging Out “%@”"
           }
         }
       }
@@ -1856,6 +2230,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ask Each Time"
+          }
+        }
+      }
+    },
+    "每次选择文件夹": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask for Folder Each Time"
           }
         }
       }
@@ -1992,6 +2377,17 @@
         }
       }
     },
+    "清除搜索": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Search"
+          }
+        }
+      }
+    },
     "点按“解压”时": {
       "extractionState": "manual",
       "localizations": {
@@ -1999,6 +2395,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "When You Click “Extract”"
+          }
+        }
+      }
+    },
+    "点按主按钮默认执行": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Action for Main Button"
           }
         }
       }
@@ -2036,6 +2443,39 @@
         }
       }
     },
+    "目标中已有文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing File"
+          }
+        }
+      }
+    },
+    "目标中已有文件夹": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing Folder"
+          }
+        }
+      }
+    },
+    "目标位置": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination"
+          }
+        }
+      }
+    },
     "目标位置已有同名项目": {
       "extractionState": "manual",
       "localizations": {
@@ -2043,6 +2483,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "An Item with That Name Is Already There"
+          }
+        }
+      }
+    },
+    "目标文件夹中已存在同名项目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An Item with This Name Already Exists"
           }
         }
       }
@@ -2124,6 +2575,61 @@
         }
       }
     },
+    "约 %lld 分 %lld 秒": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %1$lldm %2$llds"
+          }
+        }
+      }
+    },
+    "约 %lld 分钟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %lld min"
+          }
+        }
+      }
+    },
+    "约 %lld 小时": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %lld hr"
+          }
+        }
+      }
+    },
+    "约 %lld 秒": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %lld sec"
+          }
+        }
+      }
+    },
+    "统一解压到指定文件夹…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Into One Folder…"
+          }
+        }
+      }
+    },
     "缓存": {
       "extractionState": "manual",
       "localizations": {
@@ -2157,6 +2663,17 @@
         }
       }
     },
+    "自动创建文件夹": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create folder"
+          }
+        }
+      }
+    },
     "西文（CP437）": {
       "extractionState": "manual",
       "localizations": {
@@ -2179,6 +2696,28 @@
         }
       }
     },
+    "覆盖": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace"
+          }
+        }
+      }
+    },
+    "覆盖已有": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace Existing"
+          }
+        }
+      }
+    },
     "解压": {
       "extractionState": "manual",
       "localizations": {
@@ -2186,6 +2725,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extract"
+          }
+        }
+      }
+    },
+    "解压 %lld 项到…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract %lld to…"
+          }
+        }
+      }
+    },
+    "解压 %lld 项到「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract %1$lld to “%2$@”"
           }
         }
       }
@@ -2201,17 +2762,6 @@
         }
       }
     },
-    "解压到": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Extract to"
-          }
-        }
-      }
-    },
     "解压到…": {
       "extractionState": "manual",
       "localizations": {
@@ -2223,13 +2773,13 @@
         }
       }
     },
-    "解压到其他位置、排序、编码等": {
+    "解压到「%@」": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extract elsewhere, sort, encoding and more"
+            "value": "Extract to “%@”"
           }
         }
       }
@@ -2245,6 +2795,17 @@
         }
       }
     },
+    "解压到指定文件夹…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract to Folder…"
+          }
+        }
+      }
+    },
     "解压到指定的文件夹": {
       "extractionState": "manual",
       "localizations": {
@@ -2252,6 +2813,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "To a folder you choose"
+          }
+        }
+      }
+    },
+    "解压到：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract to: %@"
           }
         }
       }
@@ -2289,13 +2861,46 @@
         }
       }
     },
-    "解压选中项": {
+    "解压此文件到…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Extract Selection"
+            "value": "Extract Item to…"
+          }
+        }
+      }
+    },
+    "解压选中 %lld 项到指定文件夹…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract %lld Selected to Folder…"
+          }
+        }
+      }
+    },
+    "解压选中项到…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract Selected to…"
+          }
+        }
+      }
+    },
+    "解压选中项到「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract Selected to “%@”"
           }
         }
       }
@@ -2340,6 +2945,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Settings"
+          }
+        }
+      }
+    },
+    "请先输入密码解锁压缩包后再拖出": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock the archive with its password before dragging items out"
           }
         }
       }
@@ -2432,6 +3048,28 @@
         }
       }
     },
+    "跳过已有": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip Existing"
+          }
+        }
+      }
+    },
+    "较新": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Newer"
+          }
+        }
+      }
+    },
     "这不是压缩包": {
       "extractionState": "manual",
       "localizations": {
@@ -2509,6 +3147,28 @@
         }
       }
     },
+    "这些项目已失效或已处理，请重新拖入": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These items are unavailable or already handled. Drag them again."
+          }
+        }
+      }
+    },
+    "进度": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progress"
+          }
+        }
+      }
+    },
     "选中的压缩包会各自解压到所在的文件夹。": {
       "extractionState": "manual",
       "localizations": {
@@ -2542,6 +3202,28 @@
         }
       }
     },
+    "选择文件夹并解压（默认预定位到压缩包所在目录）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a folder and extract (defaults to the archive’s folder)"
+          }
+        }
+      }
+    },
+    "选择解压位置": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose extraction destination"
+          }
+        }
+      }
+    },
     "部分项目未能解压": {
       "extractionState": "manual",
       "localizations": {
@@ -2549,6 +3231,94 @@
           "stringUnit": {
             "state": "translated",
             "value": "Some Items Couldn’t Be Extracted"
+          }
+        }
+      }
+    },
+    "释放以先批量解压 %lld 个压缩包，再处理 %lld 个普通项目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to extract %lld archives, then handle %lld other items"
+          }
+        }
+      }
+    },
+    "释放以在新标签打开 %lld 个压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to open %lld archives in new tabs"
+          }
+        }
+      }
+    },
+    "释放以打开 %lld 个压缩包，并处理 %lld 个普通项目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to open %lld archives and handle %lld other items"
+          }
+        }
+      }
+    },
+    "释放以打开「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to open “%@”"
+          }
+        }
+      }
+    },
+    "释放以批量解压 %lld 个压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to extract %lld archives"
+          }
+        }
+      }
+    },
+    "释放以添加到当前目录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to add to the current folder"
+          }
+        }
+      }
+    },
+    "释放以添加到文件夹「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to add to folder “%@”"
+          }
+        }
+      }
+    },
+    "释放以用这 %lld 个项目创建压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to create an archive from these %lld items"
           }
         }
       }
@@ -2692,160 +3462,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Default Format"
-          }
-        }
-      }
-    },
-    "目标已存在同名项目": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "An item with this name already exists"
-          }
-        }
-      }
-    },
-    "保留两者": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep Both"
-          }
-        }
-      }
-    },
-    "覆盖": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replace"
-          }
-        }
-      }
-    },
-    "应用到剩余冲突": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apply to remaining conflicts"
-          }
-        }
-      }
-    },
-    "这些项目已失效或已处理，请重新拖入": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These items are unavailable or already handled. Drag them again."
-          }
-        }
-      }
-    },
-    "释放以批量解压 %lld 个压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop to extract %lld archives"
-          }
-        }
-      }
-    },
-    "释放以打开「%@」": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop to open “%@”"
-          }
-        }
-      }
-    },
-    "释放以在新标签打开 %lld 个压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop to open %lld archives in new tabs"
-          }
-        }
-      }
-    },
-    "释放以添加到文件夹「%@」": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop to add to folder “%@”"
-          }
-        }
-      }
-    },
-    "释放以添加到当前目录": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop to add to the current folder"
-          }
-        }
-      }
-    },
-    "当前格式仅支持只读浏览，释放将用这 %lld 个项目创建新压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive is read-only. Drop to create a new archive from these %lld items."
-          }
-        }
-      }
-    },
-    "释放以用这 %lld 个项目创建压缩包": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop to create an archive from these %lld items"
-          }
-        }
-      }
-    },
-    "释放以先批量解压 %lld 个压缩包，再处理 %lld 个普通项目": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop to extract %lld archives, then handle %lld other items"
-          }
-        }
-      }
-    },
-    "释放以打开 %lld 个压缩包，并处理 %lld 个普通项目": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop to open %lld archives and handle %lld other items"
           }
         }
       }

@@ -20,8 +20,8 @@ struct MacUnzipApp: App {
                 .frame(minWidth: 840, minHeight: 480)
         }
         .defaultSize(width: 1120, height: 720)
-        .windowStyle(.hiddenTitleBar)
-        .windowBackgroundDragBehavior(.enabled)
+        .windowStyle(.titleBar)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("打开压缩包…") { AppModel.shared.chooseArchives() }
@@ -31,10 +31,10 @@ struct MacUnzipApp: App {
             }
             CommandGroup(after: .saveItem) {
                 Divider()
-                Button("解压") { AppModel.shared.current?.extract() }
+                Button("快速解压到压缩包所在目录") { AppModel.shared.current?.extractBesideArchive() }
                     .keyboardShortcut("e", modifiers: .command)
                     .disabled(AppModel.shared.current?.isReady != true)
-                Button("解压到…") { AppModel.shared.current?.extractElsewhere() }
+                Button("解压到指定文件夹…") { AppModel.shared.current?.extractElsewhere() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
                     .disabled(AppModel.shared.current?.isReady != true)
                 Button("校验完整性…") { AppModel.shared.current?.verify() }
@@ -42,7 +42,16 @@ struct MacUnzipApp: App {
                 Button("添加到压缩包…") { AppModel.shared.current?.chooseFilesToAdd() }
                     .disabled(AppModel.shared.current?.isEditable != true)
             }
+            CommandGroup(after: .textEditing) {
+                Button("搜索") { NotificationCenter.default.post(name: .macUnzipFocusSearch, object: nil) }
+                    .keyboardShortcut("f", modifiers: .command)
+                    .disabled(AppModel.shared.current?.isReady != true)
+            }
             CommandGroup(after: .toolbar) {
+                Button("显示或隐藏预览面板") { AppModel.shared.current?.showsPreview.toggle() }
+                    .keyboardShortcut("p", modifiers: [.command, .option])
+                    .disabled(AppModel.shared.current == nil)
+                Divider()
                 Button("下一个标签页") { AppModel.shared.step(1) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
                 Button("上一个标签页") { AppModel.shared.step(-1) }
@@ -147,6 +156,9 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     func windowContentAppeared() {
         contentAppeared = true
         runPendingLaunchRequest()
+        #if DEBUG
+        applyDebugShowcase()
+        #endif
     }
 
     /// Asked any sooner, a sheet that is the answer has no window to come out
@@ -164,6 +176,94 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
             AppModel.shared.performFinderAction(request.action, on: request.urls)
         }
     }
+
+    #if DEBUG
+    private func applyDebugShowcase() {
+        let args = ProcessInfo.processInfo.arguments
+        guard let idx = args.firstIndex(of: "--ui-showcase") else { return }
+        let flags = Array(args.dropFirst(idx + 1))
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            let model = AppModel.shared
+            for flag in flags {
+                if flag.hasPrefix("open=") {
+                    let paths = flag.dropFirst(5).split(separator: ",").map { URL(fileURLWithPath: String($0)) }
+                    for path in paths where FileManager.default.fileExists(atPath: path.path) {
+                        model.open(path)
+                    }
+                    if let first = paths.first {
+                        model.current = model.sessions.first { $0.url.standardizedFileURL.path == first.standardizedFileURL.path }
+                    }
+                }
+            }
+            if let session = model.current {
+                for _ in 0..<60 where !session.isReady {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            for flag in flags {
+                if flag == "no-preview" { model.current?.showsPreview = false }
+                else if flag == "open-preview" { model.current?.showsPreview = true }
+                else if flag == "gallery" { model.current?.viewMode = .gallery }
+                else if flag.hasPrefix("select="), let session = model.current {
+                    let needle = String(flag.dropFirst(7))
+                    if let row = session.rows.first(where: { $0.name.contains(needle) }) {
+                        session.selection = [row.id]
+                    }
+                } else if flag == "capsule" {
+                    model.debugShowcaseCapsule = ShowcaseCapsuleState(expanded: false)
+                } else if flag == "capsule-expanded" {
+                    model.debugShowcaseCapsule = ShowcaseCapsuleState(expanded: true)
+                } else if flag == "drop-shield" {
+                    let sample = model.current?.url ?? URL(fileURLWithPath: "/tmp/archive.zip")
+                    let plan = DropPlan(
+                        action: .openTabs,
+                        affectedURLs: [sample],
+                        targetDirectory: nil,
+                        feedback: L("释放以打开「%@」", sample.lastPathComponent),
+                        reason: nil,
+                        archiveVersion: 0,
+                        extractArchives: false
+                    )
+                    model.dropOverlay.update(plan: plan, hoveredFolderNodeID: nil, sessionID: model.current?.id)
+                } else if flag.hasPrefix("size=") {
+                    let parts = flag.dropFirst(5).split(separator: "x").compactMap { Double($0) }
+                    if parts.count == 2, let win = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue != "macOS-settings" }) {
+                        win.makeKeyAndOrderFront(nil)
+                        NSApp.activate(ignoringOtherApps: true)
+                        win.setContentSize(NSSize(width: parts[0], height: parts[1]))
+                        win.center()
+                        try? await Task.sleep(for: .milliseconds(150))
+                        win.setContentSize(NSSize(width: parts[0] + 1, height: parts[1]))
+                        win.setContentSize(NSSize(width: parts[0], height: parts[1]))
+                        win.toolbar?.validateVisibleItems()
+                        win.contentView?.superview?.needsLayout = true
+                        win.contentView?.superview?.layoutSubtreeIfNeeded()
+                    }
+                } else if flag == "extract-menu" {
+                    AppPreferences.recordExtractionDestination(
+                        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+                    )
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(300))
+                        NotificationCenter.default.post(name: .macUnzipOpenExtractMenu, object: nil)
+                    }
+                } else if flag == "conflict" {
+                    model.debugShowcaseConflict = ConflictDisplay(
+                        sourceName: "01_Clinical_Protocol_V5.2.pdf",
+                        sourceSize: 5_033_164,
+                        sourceModified: Date(timeIntervalSince1970: 1_796_636_100),
+                        destination: FileManager.default.homeDirectoryForCurrentUser
+                            .appendingPathComponent("Downloads/MG-K10/01_Clinical_Protocol_V5.2.pdf"),
+                        destinationSize: 4_823_449,
+                        destinationModified: Date(timeIntervalSince1970: 1_796_134_800),
+                        isDirectory: false
+                    )
+                }
+            }
+        }
+    }
+    #endif
 }
 
 /// What the Finder extension asked for when it started the app.
@@ -180,8 +280,6 @@ struct LaunchRequest: Equatable {
         var action = "open"
         var urls: [URL] = []
         for argument in arguments.dropFirst(flag + 1) {
-            // One it does not know, from a newer Finder extension, still is not a
-            // path: the paths are opened.
             if argument.hasPrefix("--finder-") {
                 let named = String(argument.dropFirst(9))
                 if actions.contains(named) { action = named }
@@ -211,174 +309,83 @@ final class ArchiveServiceProvider: NSObject {
 
 // MARK: - Window
 
-/// The one window: the family's bar on top, with the brand, the tabs and what
-/// the window does; the welcome screen or an archive on the paper below it.
-/// There is no toolbar of the system's: everything the window does stands in
-/// the bar, as it does in the family's other apps.
+/// The single application window powered by macOS 26 native Unified Toolbar,
+/// seamless full-bleed content, optional 32pt tab strip (>=2 documents),
+/// full-window AppKit drop routing, and floating Liquid Glass task overlays.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
-    /// The window's width, and what the brand and the actions take of the bar:
-    /// what is left is the tabs'.
-    @State private var windowWidth: CGFloat = 0
-    @State private var brandWidth: CGFloat = 0
-    @State private var pillWidth: CGFloat = 0
-    @State private var actionsWidth: CGFloat = 0
+    @State private var windowWidth: CGFloat = 1120
 
     var body: some View {
         @Bindable var model = model
-        let current = model.current
         VStack(spacing: 0) {
-            Bar(mergedTitleBar: true) {
-                Brand()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { brandWidth = $0 }
-                if let current, let format = current.info?.formatName {
-                    Pill(text: format, accent: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
-                }
-                if !model.sessions.isEmpty {
-                    Tabs(limit: tabsLimit)
-                }
-                Spacer(minLength: 0)
-                Group {
-                    if let current {
-                        DocumentActions(session: current)
-                    } else {
-                        WelcomeActions()
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionsWidth = $0 }
+            if model.current != nil || model.sessions.count >= 2 {
+                Rule()
             }
-            if let current {
+            if model.sessions.count >= 2 {
+                MinimalTabStrip()
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                Rule()
+            }
+            if let current = model.current {
                 DocumentView(session: current)
                     .id(current.id)
             } else {
                 WelcomeView()
             }
         }
-        .ignoresSafeArea(.container, edges: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            WindowDropAdapter(model: model)
+        }
+        .overlay {
+            DropShieldOverlay(state: model.dropOverlay, hasStatusBar: model.current != nil)
+        }
+        .overlay(alignment: .bottom) {
+            FloatingTaskOverlay()
+                .padding(.bottom, model.current != nil ? Theme.statusBarHeight + 14 : 18)
+        }
+        .overlay {
+            #if DEBUG
+            if let item = model.debugShowcaseConflict {
+                ZStack {
+                    Color.black.opacity(0.28)
+                    ConflictSheetView(display: item) { _ in
+                        model.debugShowcaseConflict = nil
+                    }
+                    .clipShape(.rect(cornerRadius: Theme.radiusLG, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radiusLG, style: .continuous).strokeBorder(Theme.rimBorder, lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.32), radius: 28, y: 14)
+                }
+            }
+            #endif
+        }
+        .animation(.snappy(duration: 0.22), value: model.sessions.count >= 2)
+        .animation(.snappy(duration: 0.24), value: model.toast == nil)
         .foregroundStyle(Theme.ink)
         .buttonStyle(SecondaryButtonStyle())
-        .canvasWindow(mergedTitleBar: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
-        .sheet(item: $model.prompt) { _ in PromptView(prompt: $model.prompt) }
-        .overlay(alignment: .bottom) {
-            if let toast = model.toast {
-                ToastView(toast: toast) { model.toast = nil }
-                    .padding(.bottom, 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+        .toolbar {
+            RootToolbar(windowWidth: windowWidth)
         }
-        .animation(.snappy(duration: 0.25), value: model.toast == nil)
+        .canvasWindow(unifiedToolbar: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .onChange(of: windowWidth < 960) { _, _ in relayoutToolbar() }
+        .onChange(of: windowWidth < 1080) { _, _ in relayoutToolbar() }
+        .sheet(item: $model.prompt) { _ in PromptView(prompt: $model.prompt) }
         .onAppear {
             MainAppWindow.open = openWindow
             MacUnzipAppDelegate.shared?.windowContentAppeared()
         }
     }
 
-    /// What the bar has for the tabs: the window less its edges, the brand, the
-    /// pill and its gap when there is one, the actions, and the gaps between
-    /// them, and never more than a track of 560.
-    private var tabsLimit: CGFloat {
-        max(0, min(560, windowWidth - (Theme.trafficLightInset + 14) - brandWidth - actionsWidth - 48 - 38 - (pillWidth > 0 ? pillWidth + 12 : 0)))
-    }
-}
-
-/// The open archives, each in a segment of a track, the one shown lifted out of
-/// it. The track is as wide as its tabs, or as wide as `limit` when they do not
-/// all fit, and then it scrolls.
-struct Tabs: View {
-    let limit: CGFloat
-    @Environment(AppModel.self) private var model
-    /// The width the tabs need, as wide as they are.
-    @State private var needed: CGFloat = 0
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) {
-                    ForEach(model.sessions) { session in
-                        TabChip(session: session, selected: session === model.current)
-                    }
-                }
-                .padding(3)
-                .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(Theme.line))
-                .clipShape(.rect(cornerRadius: Theme.radiusMD))
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { needed = $0 }
-            }
-            .scrollDisabled(needed <= limit)
-            .frame(width: min(limit, needed))
-
-            Button { model.showWelcome() } label: { Image(systemName: "house") }
-                .buttonStyle(IconButtonStyle())
-                .help(L("欢迎屏幕"))
-                .disabled(model.current == nil)
+    private func relayoutToolbar() {
+        Task { @MainActor in
+            await Task.yield()
+            guard let win = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue != "macOS-settings" }) else { return }
+            win.toolbar?.validateVisibleItems()
+            win.contentView?.superview?.needsLayout = true
+            win.contentView?.superview?.layoutSubtreeIfNeeded()
         }
-    }
-}
-
-struct TabChip: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var session: DocumentSession
-    let selected: Bool
-    @State private var hovering = false
-
-    private var symbol: String {
-        if session.activity != nil { return "arrow.triangle.2.circlepath" }
-        if session.info?.needsPassword == true, session.password == nil, session.phase == .ready { return "lock.fill" }
-        return "doc.zipper"
-    }
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Button { model.current = session } label: {
-                HStack(spacing: 6) {
-                    if session.activity != nil {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: symbol)
-                            .foregroundStyle(selected ? Theme.accent : Theme.ink3)
-                    }
-                    Text(session.name)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 220)
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(selected ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
-            .help(session.url.path)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .contextMenu {
-                Button(L("在 Finder 中显示")) { model.reveal(session.url) }
-                Button(L("关闭标签页")) { model.close(session) }
-                Button(L("关闭其他标签页")) {
-                    for other in model.sessions where other !== session { model.close(other) }
-                }
-            }
-            // Found when it is wanted: the pointer is over the tab, or the tab is the one shown.
-            Button { model.close(session) } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
-                    .frame(width: 16, height: 16)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.ink3)
-            .opacity(hovering || selected ? 1 : 0)
-            .allowsHitTesting(hovering || selected)
-            .help(L("关闭标签页"))
-            .accessibilityLabel(L("关闭标签页"))
-        }
-        .font(Theme.body.weight(.medium))
-        .padding(.leading, 10)
-        .padding(.trailing, 6)
-        .padding(.vertical, 4)
-        // The tab that is shown is a segment lifted out of the track, as the chosen one of a control is.
-        .background(selected ? Theme.elevated : .clear, in: .rect(cornerRadius: Theme.radiusSM))
-        .shadow(color: selected ? Theme.shadow.opacity(0.12) : .clear, radius: 1.5, y: 1)
-        .onHover { hovering = $0 }
     }
 }

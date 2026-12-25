@@ -4,16 +4,13 @@ import QuickLookUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The list: a table of what the folder holds, the way the Finder lists a
-/// folder. A table rather than a SwiftUI list because a hundred thousand rows
-/// have to scroll as smoothly as a hundred.
+/// Full-bleed AppKit `NSTableView` wrapper: 100k-row smooth scrolling, zero
+/// card border clipping, pixel-centered `NSTableCellView` columns, and native
+/// drag-in / drag-out with `.pile` previews and cobalt count badges.
 struct EntryListView: View {
     @Bindable var session: DocumentSession
 
     var body: some View {
-        // Read here, where SwiftUI notices a change, and hand the table plain
-        // values: a representable is not told when state it only read in its
-        // own update changes.
         EntryTableRepresentable(session: session, state: EntryTableState(
             version: session.rowsVersion, folder: session.folder, sort: session.sort,
             selection: session.selection, isSearching: session.isSearching
@@ -22,24 +19,23 @@ struct EntryListView: View {
     }
 }
 
-/// Opaque reading surface card (LG-01) clipping the AppKit table to `radiusLG`.
-final class ListCard: NSView {
+/// Full-bleed opaque reading surface container (LG-01) with zero corner radius
+/// so the header spans cleanly edge-to-edge without any corner clipping artifact.
+final class ListContainer: NSView {
     let scroll = NSScrollView()
     weak var table: NSTableView?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.cornerRadius = Theme.radiusLG
-        layer?.masksToBounds = true
         layer?.backgroundColor = Theme.ns("dataSurface").cgColor
         scroll.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scroll)
         NSLayoutConstraint.activate([
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 1),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -1),
-            scroll.topAnchor.constraint(equalTo: topAnchor, constant: 1),
-            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
@@ -49,9 +45,7 @@ final class ListCard: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         Theme.ns("dataSurface").setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: Theme.radiusLG, yRadius: Theme.radiusLG).fill()
-        Theme.ns("line").setStroke()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.radiusLG, yRadius: Theme.radiusLG).stroke()
+        bounds.fill()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -68,25 +62,23 @@ final class ListCard: NSView {
     }
 }
 
-/// High-scatter table row (LG-01 / LG-02): light cobalt wash on hover or
-/// selection with rounded corners and zero colored edge bars.
+/// High-scatter table row (LG-01 / LG-02):
+/// - `32pt` height with zero full-width gridlines
+/// - `insetBy(dx: 8, dy: 2)`, `r = 6pt` continuous selection/hover pill, zero edge color bar
+/// - Standard macOS unfocused selection etiquette (falls back to neutral gray when unfocused)
+/// - Crisp `2pt` cobalt focus ring when dragging files onto a folder row
 final class EntryRowView: NSTableRowView {
     var hovering = false
-    private var tracking: NSTrackingArea?
-
-    override var isEmphasized: Bool {
-        get { true }
-        set {}
+    var isDropTarget = false {
+        didSet {
+            if oldValue != isDropTarget { needsDisplay = true }
+        }
     }
+    private var tracking: NSTrackingArea?
 
     override var isSelected: Bool {
         didSet {
-            if oldValue != isSelected {
-                needsDisplay = true
-                if let table, case let row = table.row(for: self), row > 0 {
-                    table.rowView(atRow: row - 1, makeIfNecessary: false)?.needsDisplay = true
-                }
-            }
+            if oldValue != isSelected { needsDisplay = true }
         }
     }
 
@@ -99,31 +91,65 @@ final class EntryRowView: NSTableRowView {
         return table.isRowSelected(rowIndex)
     }
 
-    private var nextChosen: Bool {
-        guard let table, rowIndex >= 0, rowIndex + 1 < table.numberOfRows else { return false }
-        return table.isRowSelected(rowIndex + 1)
+    private var isDark: Bool {
+        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
 
-    private var last: Bool {
-        guard let table, rowIndex >= 0 else { return false }
-        return table.numberOfRows == rowIndex + 1
+    private var isActivelyEmphasized: Bool {
+        guard let window = table?.window else { return false }
+        return window.isKeyWindow && window.firstResponder === table
     }
 
     override func draw(_ dirtyRect: NSRect) {
         Theme.ns("dataSurface").setFill()
         bounds.fill()
 
-        if chosen || hovering {
-            let pill = bounds.insetBy(dx: 6, dy: 2)
+        let pill = bounds.insetBy(dx: 8, dy: 2)
+        if isDropTarget {
             let path = NSBezierPath(roundedRect: pill, xRadius: Theme.radiusSM, yRadius: Theme.radiusSM)
-            Theme.ns(chosen ? "rowSelected" : "rowHover").setFill()
+            Theme.ns("rowSelected").setFill()
             path.fill()
+            Theme.ns("accent").setStroke()
+            path.lineWidth = 2
+            path.stroke()
+            return
         }
 
-        guard !last, !chosen, !nextChosen else { return }
-        Theme.ns("line").setFill()
-        let y = isFlipped ? bounds.maxY - 1 : bounds.minY
-        NSRect(x: 12, y: y, width: max(0, bounds.width - 24), height: 1).fill()
+        if chosen {
+            let path = NSBezierPath(roundedRect: pill, xRadius: Theme.radiusSM, yRadius: Theme.radiusSM)
+            let fill: NSColor
+            if isActivelyEmphasized {
+                fill = Theme.ns("rowSelected")
+            } else {
+                fill = isDark
+                    ? NSColor(white: 1, alpha: 0.08)
+                    : NSColor(srgbRed: 15 / 255, green: 17 / 255, blue: 21 / 255, alpha: 0.06)
+            }
+            fill.setFill()
+            path.fill()
+        } else if hovering {
+            let path = NSBezierPath(roundedRect: pill, xRadius: Theme.radiusSM, yRadius: Theme.radiusSM)
+            Theme.ns("rowHover").setFill()
+            path.fill()
+        }
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {}
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        guard let window else { return }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowFocusChanged), name: NSWindow.didBecomeKeyNotification, object: window
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowFocusChanged), name: NSWindow.didResignKeyNotification, object: window
+        )
+    }
+
+    @objc private func windowFocusChanged() {
+        if chosen { needsDisplay = true }
     }
 
     override func updateTrackingAreas() {
@@ -145,37 +171,108 @@ final class EntryRowView: NSTableRowView {
     }
 }
 
-/// Column header on the subtle reading surface with a bottom hairline and cobalt sort chevron.
+/// Seamless table header view supporting subtle hover column dividers and right-click column visibility menu.
+final class ListHeaderView: NSTableHeaderView {
+    var isHoveringHeader = false {
+        didSet {
+            if oldValue != isHoveringHeader { needsDisplay = true }
+        }
+    }
+    private var tracking: NSTrackingArea?
+    var onToggleColumn: ((String) -> Void)?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard tracking == nil else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHoveringHeader = true }
+    override func mouseExited(with event: NSEvent) { isHoveringHeader = false }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let tableView else { return nil }
+        let menu = NSMenu()
+        let toggleable: [(String, String)] = [
+            (EntryTableRepresentable.ColumnID.kind, L("种类")),
+            (EntryTableRepresentable.ColumnID.packedSize, L("压缩后大小")),
+            (EntryTableRepresentable.ColumnID.ratio, L("压缩率")),
+        ]
+        for (id, title) in toggleable {
+            guard let col = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(id)) else { continue }
+            let item = NSMenuItem(title: title, action: #selector(toggleColumnItem(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = id
+            item.state = col.isHidden ? .off : .on
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func toggleColumnItem(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        onToggleColumn?(id)
+    }
+}
+
+/// Seamless column header cell matching cell text alignment 100%, with subtle hover divider and centered chevron.
 final class ListHeaderCell: NSTableHeaderCell {
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
-        Theme.ns("dataSubtle").setFill()
+        Theme.ns("dataSurface").setFill()
         cellFrame.fill()
+
         Theme.ns("line").setFill()
         NSRect(x: cellFrame.minX, y: cellFrame.maxY - 1, width: cellFrame.width, height: 1).fill()
 
+        let header = controlView as? ListHeaderView
+        let table = header?.tableView
+        if header?.isHoveringHeader == true,
+           let table,
+           let idx = table.tableColumns.firstIndex(where: { $0.headerCell === self }),
+           idx < table.tableColumns.count - 1 {
+            Theme.ns("lineStrong").withAlphaComponent(0.65).setFill()
+            NSRect(x: cellFrame.maxX - 1, y: cellFrame.midY - 6, width: 1, height: 12).fill()
+        }
+
+        let isNameColumn = table?.tableColumns.first?.headerCell === self
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: Theme.ns("ink3"),
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+            .foregroundColor: Theme.ns("ink3"),
         ]
         let title = stringValue
         let size = (title as NSString).size(withAttributes: attributes)
-        let table = (controlView as? NSTableHeaderView)?.tableView
-        let inset = (table?.intercellSpacing.width ?? 0) / 2
-        let origin = NSPoint(x: cellFrame.minX + inset, y: cellFrame.midY - size.height / 2)
+        let inset: CGFloat = isNameColumn ? 16 : 8
+        let isSorted = table.flatMap { table -> NSSortDescriptor? in
+            guard let descriptor = table.sortDescriptors.first,
+                  table.tableColumns.contains(where: { $0.headerCell === self && $0.identifier.rawValue == descriptor.key }) else { return nil }
+            return descriptor
+        }
+
+        let titleX: CGFloat
+        if alignment == .right {
+            titleX = cellFrame.maxX - inset - size.width
+        } else {
+            titleX = cellFrame.minX + inset
+        }
+        let origin = NSPoint(x: titleX, y: cellFrame.midY - size.height / 2)
         (title as NSString).draw(at: origin, withAttributes: attributes)
 
-        guard let table, let descriptor = table.sortDescriptors.first,
-              table.tableColumns.contains(where: { $0.headerCell === self && $0.identifier.rawValue == descriptor.key }) else { return }
-        let x = origin.x + size.width + 7
-        let turn: CGFloat = descriptor.ascending ? 1 : -1
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: x, y: cellFrame.midY + 2 * turn))
-        path.line(to: NSPoint(x: x + 3.5, y: cellFrame.midY - 1.5 * turn))
-        path.line(to: NSPoint(x: x + 7, y: cellFrame.midY + 2 * turn))
-        path.lineWidth = 1.5
-        path.lineCapStyle = .round
-        path.lineJoinStyle = .round
-        Theme.ns("accent").setStroke()
-        path.stroke()
+        if let descriptor = isSorted {
+            let chevronWidth: CGFloat = 7
+            let chevronX = alignment == .right ? (origin.x - 6 - chevronWidth) : (origin.x + size.width + 6)
+            let turn: CGFloat = descriptor.ascending ? 1 : -1
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: chevronX, y: cellFrame.midY + 2 * turn))
+            path.line(to: NSPoint(x: chevronX + 3.5, y: cellFrame.midY - 1.5 * turn))
+            path.line(to: NSPoint(x: chevronX + chevronWidth, y: cellFrame.midY + 2 * turn))
+            path.lineWidth = 1.5
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            Theme.ns("accent").setStroke()
+            path.stroke()
+        }
     }
 }
 
@@ -189,6 +286,15 @@ struct EntryTableState: Equatable {
 }
 
 struct EntryTableRepresentable: NSViewRepresentable {
+    enum ColumnID {
+        static let name = SortRule.Key.name.column
+        static let kind = SortRule.Key.kind.column
+        static let size = SortRule.Key.size.column
+        static let modified = SortRule.Key.modified.column
+        static let packedSize = "mu.column.packedSize"
+        static let ratio = "mu.column.ratio"
+    }
+
     let session: DocumentSession
     let state: EntryTableState
 
@@ -196,55 +302,73 @@ struct EntryTableRepresentable: NSViewRepresentable {
         Coordinator(session: session)
     }
 
-    func makeNSView(context: Context) -> ListCard {
-        let card = ListCard()
-        let scroll = card.scroll
+    func makeNSView(context: Context) -> ListContainer {
+        let container = ListContainer()
+        let scroll = container.scroll
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.ns("dataSurface")
+
         let table = EntryTable()
         table.coordinator = context.coordinator
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
         context.coordinator.table = table
-        card.table = table
+        container.table = table
+
+        let header = ListHeaderView(frame: NSRect(x: 0, y: 0, width: 800, height: 30))
+        header.onToggleColumn = { [weak table] id in
+            guard let table, let col = table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(id)) else { return }
+            col.isHidden.toggle()
+            if id == ColumnID.kind {
+                table.userOverrodeKindColumn = true
+            }
+            table.fitColumns()
+        }
+        table.headerView = header
+
         Self.configure(table)
         scroll.documentView = table
         table.autoresizingMask = [.width]
-        return card
+        return container
     }
 
-    func updateNSView(_ card: ListCard, context: Context) {
+    func updateNSView(_ container: ListContainer, context: Context) {
         context.coordinator.apply(state)
     }
 
-    /// Columns, sorting by header click, the family's rows and headings.
+    /// Configures columns, native drag mask & types, `32pt` row height, and header alignment.
     static func configure(_ table: EntryTable) {
-        let columns: [(String, String, CGFloat, CGFloat)] = [
-            (SortRule.Key.name.column, L("名称"), 420, 160),
-            (SortRule.Key.size.column, L("大小"), 100, 70),
-            (SortRule.Key.modified.column, L("修改日期"), 190, 120),
+        let specs: [(id: String, title: String, width: CGFloat, minWidth: CGFloat, alignment: NSTextAlignment, hidden: Bool)] = [
+            (ColumnID.name, L("名称"), 440, 220, .left, false),
+            (ColumnID.kind, L("种类"), 112, 84, .left, false),
+            (ColumnID.size, L("大小"), 144, 96, .right, false),
+            (ColumnID.modified, L("修改日期"), 148, 118, .left, false),
+            (ColumnID.packedSize, L("压缩后大小"), 100, 76, .right, true),
+            (ColumnID.ratio, L("压缩率"), 72, 56, .right, true),
         ]
-        for (identifier, title, width, minimum) in columns {
-            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier))
-            let heading = ListHeaderCell(textCell: title)
-            heading.alignment = .left
+        for spec in specs {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(spec.id))
+            let heading = ListHeaderCell(textCell: spec.title)
+            heading.alignment = spec.alignment
             column.headerCell = heading
-            column.width = width
-            column.minWidth = minimum
+            column.width = spec.width
+            column.minWidth = spec.minWidth
+            column.isHidden = spec.hidden
+            column.sortDescriptorPrototype = SortRule.Key.allCases
+                .first { $0.column == spec.id }
+                .map { NSSortDescriptor(key: $0.column, ascending: true) }
             table.addTableColumn(column)
         }
         table.headerView?.frame.size.height = 30
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
-        table.autosaveName = "mu.entry-list"
+        table.autosaveName = "mu.entry-list.v3"
         table.autosaveTableColumns = true
-        table.rowHeight = 30
-        // Half of the space between two columns is the room a cell keeps from its edge: the row's own 12.
-        table.intercellSpacing = NSSize(width: 24, height: 0)
+        table.rowHeight = 32
+        table.intercellSpacing = NSSize(width: 16, height: 0)
         table.style = .fullWidth
-        // The rows draw what is chosen themselves: the accent at their left.
         table.selectionHighlightStyle = .none
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
         table.registerForDraggedTypes([.fileURL])
@@ -263,6 +387,8 @@ struct EntryTableRepresentable: NSViewRepresentable {
     final class EntryTable: NSTableView {
         weak var coordinator: Coordinator?
         var applying = false
+        var userOverrodeKindColumn = false
+        private var fittedWidth: CGFloat = 0
 
         override func menu(for event: NSEvent) -> NSMenu? {
             let point = convert(event.locationInWindow, from: nil)
@@ -274,11 +400,10 @@ struct EntryTableRepresentable: NSViewRepresentable {
             return coordinator?.menu()
         }
 
-        override func keyDown(with event: NSEvent) -> Void {
+        override func keyDown(with event: NSEvent) {
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             switch event.keyCode {
             case 49 where modifiers.isEmpty:
-                // Space is Quick Look, as it is in the Finder.
                 coordinator?.quickLook()
             case 36 where modifiers.isEmpty, 76 where modifiers.isEmpty, 125 where modifiers == .command:
                 coordinator?.open()
@@ -287,7 +412,6 @@ struct EntryTableRepresentable: NSViewRepresentable {
             case 51 where modifiers.isEmpty, 117 where modifiers.isEmpty:
                 coordinator?.delete()
             case 53 where modifiers.isEmpty:
-                // Escape clears a search.
                 if coordinator?.session.isSearching == true { coordinator?.session.searchText = "" }
             default:
                 super.keyDown(with: event)
@@ -296,30 +420,46 @@ struct EntryTableRepresentable: NSViewRepresentable {
 
         override var acceptsFirstResponder: Bool { true }
 
+        override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+            super.draggingExited(sender)
+            coordinator?.clearDropHighlights()
+            AppModel.shared.dropOverlay.reset()
+        }
+
+        override func draggingEnded(_ sender: any NSDraggingInfo) {
+            super.draggingEnded(sender)
+            coordinator?.clearDropHighlights()
+            AppModel.shared.dropOverlay.reset()
+        }
+
         override func layout() {
             super.layout()
-            // The list was made wider or narrower; the name column takes what that leaves.
-            if let clip = enclosingScrollView?.contentView, clip.bounds.width != fittedWidth { fit() }
+            if let clip = enclosingScrollView?.contentView, clip.bounds.width != fittedWidth {
+                fitColumns()
+            }
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            // AppKit brings the column widths back from the last run once the table
-            // is in a window, with the width the list had then.
-            DispatchQueue.main.async { [self] in fit() }
+            DispatchQueue.main.async { [weak self] in self?.fitColumns() }
         }
 
-        /// The width of the list the columns were last fitted to.
-        private var fittedWidth: CGFloat = 0
-
-        /// As wide as the list's visible area, never wider: the size and the date
-        /// stay in view however much the pane beside the list takes. The widths
-        /// stand between one change and the next, so a column the user widened
-        /// stays widened.
-        private func fit() {
+        /// Automatically folds the secondary `种类` column when the list clip view is narrow (`< 620pt`),
+        /// unless the user explicitly toggled it via the header menu.
+        func fitColumns() {
             guard let clip = enclosingScrollView?.contentView, let name = tableColumns.first else { return }
             let width = clip.bounds.width
-            guard width > 0, width != fittedWidth || frame.width != width else { return }
+            guard width > 0 else { return }
+
+            if !userOverrodeKindColumn,
+               let kindCol = tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(ColumnID.kind)) {
+                let shouldHide = width < 620
+                if kindCol.isHidden != shouldHide {
+                    kindCol.isHidden = shouldHide
+                }
+            }
+
+            guard width != fittedWidth || frame.width != width else { return }
             fittedWidth = width
             sizeToFit()
             let spare = width - frame.width
@@ -333,43 +473,110 @@ struct EntryTableRepresentable: NSViewRepresentable {
         }
     }
 
-    // MARK: Cells
+    // MARK: Pixel-Centered Table Cell Views (NEVER return bare NSTextField!)
 
-    /// A row's name with its icon.
+    /// Leading name column with `20×20` icon, `13pt` label, and subtle trailing lock/warning glyphs.
     final class NameCell: NSTableCellView {
         static let identifier = NSUserInterfaceItemIdentifier("mu.name")
         private let icon = NSImageView()
         private let label = NSTextField(labelWithString: "")
+        private let statusIcon = NSImageView()
 
         override init(frame: NSRect) {
             super.init(frame: frame)
             icon.imageScaling = .scaleProportionallyDown
             label.lineBreakMode = .byTruncatingMiddle
             label.textColor = Theme.ns("ink")
+            statusIcon.imageScaling = .scaleProportionallyDown
+            statusIcon.isHidden = true
+
             icon.translatesAutoresizingMaskIntoConstraints = false
             label.translatesAutoresizingMaskIntoConstraints = false
+            statusIcon.translatesAutoresizingMaskIntoConstraints = false
             addSubview(icon)
             addSubview(label)
+            addSubview(statusIcon)
             textField = label
+
             NSLayoutConstraint.activate([
-                icon.leadingAnchor.constraint(equalTo: leadingAnchor),
+                icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
                 icon.centerYAnchor.constraint(equalTo: centerYAnchor),
                 icon.widthAnchor.constraint(equalToConstant: 20),
                 icon.heightAnchor.constraint(equalToConstant: 20),
+
                 label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-                label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
+                label.trailingAnchor.constraint(lessThanOrEqualTo: statusIcon.leadingAnchor, constant: -6),
+                label.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+                statusIcon.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+                statusIcon.centerYAnchor.constraint(equalTo: centerYAnchor),
+                statusIcon.widthAnchor.constraint(equalToConstant: 12),
+                statusIcon.heightAnchor.constraint(equalToConstant: 12),
+            ])
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            label.textColor = Theme.ns("ink")
+        }
+
+        func show(_ row: Row) {
+            icon.image = Icons.icon(row.icon)
+            label.stringValue = row.name
+            label.font = .systemFont(ofSize: 13, weight: row.isDirectory ? .medium : .regular)
+            label.textColor = Theme.ns("ink")
+
+            if row.isUnsafe {
+                statusIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+                statusIcon.contentTintColor = Theme.ns("risk")
+                statusIcon.isHidden = false
+            } else if row.isEncrypted {
+                statusIcon.image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)
+                statusIcon.contentTintColor = Theme.ns("warn")
+                statusIcon.isHidden = false
+            } else {
+                statusIcon.image = nil
+                statusIcon.isHidden = true
+            }
+
+            toolTip = row.isUnsafe ? L("路径不安全，解压时会跳过") : (row.isSymlink ? L("链接") : row.path)
+        }
+    }
+
+    /// Reusable `NSTableCellView` wrapper that pins its label to `centerYAnchor` for exact `0pt` vertical centering.
+    final class TextCell: NSTableCellView {
+        private let label = NSTextField(labelWithString: "")
+        private let colorName: String
+
+        init(alignment: NSTextAlignment, font: NSFont, colorName: String = "ink3") {
+            self.colorName = colorName
+            super.init(frame: .zero)
+            label.alignment = alignment
+            label.font = font
+            label.textColor = Theme.ns(colorName)
+            label.lineBreakMode = .byTruncatingTail
+            label.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(label)
+            textField = label
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: leadingAnchor),
+                label.trailingAnchor.constraint(equalTo: trailingAnchor),
                 label.centerYAnchor.constraint(equalTo: centerYAnchor),
             ])
         }
 
         required init?(coder: NSCoder) { nil }
 
-        func show(_ row: Row) {
-            icon.image = Icons.icon(row.icon)
-            label.objectValue = row.name
-            // A row's name is of the family's weight; a folder's is a step heavier.
-            label.font = .systemFont(ofSize: 13, weight: row.isDirectory ? .semibold : .medium)
-            toolTip = row.isUnsafe ? L("路径不安全，解压时会跳过") : (row.isSymlink ? L("链接") : row.path)
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            label.textColor = Theme.ns(colorName)
+        }
+
+        func setText(_ text: String) {
+            label.stringValue = text
+            label.textColor = Theme.ns(colorName)
         }
     }
 
@@ -380,6 +587,8 @@ struct EntryTableRepresentable: NSViewRepresentable {
         let session: DocumentSession
         weak var table: EntryTable?
         private var shown: EntryTableState?
+        private var validatedBatch: (id: String, version: Int)?
+        private var highlightedDropRow: Int?
 
         init(session: DocumentSession) {
             self.session = session
@@ -392,8 +601,15 @@ struct EntryTableRepresentable: NSViewRepresentable {
             return table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }
         }
 
-        /// Brings the table to `state`: new rows are loaded, another folder
-        /// starts at the top, the selection follows the session's.
+        func clearDropHighlights() {
+            guard let table else { return }
+            if let prev = highlightedDropRow, let rowView = table.rowView(atRow: prev, makeIfNecessary: false) as? EntryRowView {
+                rowView.isDropTarget = false
+            }
+            highlightedDropRow = nil
+            validatedBatch = nil
+        }
+
         func apply(_ state: EntryTableState) {
             guard let table else { return }
             let previous = shown
@@ -422,39 +638,51 @@ struct EntryTableRepresentable: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { EntryRowView() }
 
         func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
-            // A row view that stood under the pointer may be given to another row: it starts unlit.
-            (rowView as? EntryRowView)?.hovering = false
+            if let entryRow = rowView as? EntryRowView {
+                entryRow.hovering = false
+                entryRow.isDropTarget = (highlightedDropRow == row)
+            }
         }
+
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard rows.indices.contains(row), let tableColumn else { return nil }
             let item = rows[row]
-            switch tableColumn.identifier.rawValue {
-            case SortRule.Key.name.column:
+            let columnID = tableColumn.identifier.rawValue
+            switch columnID {
+            case ColumnID.name:
                 let cell = (tableView.makeView(withIdentifier: NameCell.identifier, owner: nil) as? NameCell) ?? NameCell(frame: .zero)
                 cell.identifier = NameCell.identifier
                 cell.show(item)
                 return cell
-            case SortRule.Key.size.column:
-                let cell = Self.textCell(SortRule.Key.size.column, in: tableView)
-                cell.objectValue = item.size
+            case ColumnID.kind:
+                let cell = Self.textCell(columnID, alignment: .left, font: .systemFont(ofSize: 12, weight: .regular), in: tableView)
+                cell.setText(item.kind)
+                return cell
+            case ColumnID.size:
+                let cell = Self.textCell(columnID, alignment: .right, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), in: tableView)
+                cell.setText(item.size)
+                return cell
+            case ColumnID.packedSize:
+                let cell = Self.textCell(columnID, alignment: .right, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), in: tableView)
+                cell.setText(item.packedSizeText)
+                return cell
+            case ColumnID.ratio:
+                let cell = Self.textCell(columnID, alignment: .right, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), in: tableView)
+                cell.setText(item.ratioText)
                 return cell
             default:
-                let cell = Self.textCell(SortRule.Key.modified.column, in: tableView)
-                cell.objectValue = item.modified
+                let cell = Self.textCell(columnID, alignment: .left, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), in: tableView)
+                cell.setText(item.modified)
                 return cell
             }
         }
 
-        private static func textCell(_ identifier: String, in table: NSTableView) -> NSTextField {
-            let identifier = NSUserInterfaceItemIdentifier(identifier)
-            if let reused = table.makeView(withIdentifier: identifier, owner: nil) as? NSTextField { return reused }
-            let field = NSTextField(labelWithString: "")
-            field.identifier = identifier
-            // A size and a date are notes beside the name: smaller, in the third ink, their figures of one width.
-            field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-            field.textColor = Theme.ns("ink3")
-            field.lineBreakMode = .byTruncatingTail
-            return field
+        private static func textCell(_ identifier: String, alignment: NSTextAlignment, font: NSFont, in table: NSTableView) -> TextCell {
+            let id = NSUserInterfaceItemIdentifier(identifier)
+            if let reused = table.makeView(withIdentifier: id, owner: nil) as? TextCell { return reused }
+            let cell = TextCell(alignment: alignment, font: font, colorName: "ink3")
+            cell.identifier = id
+            return cell
         }
 
         func selectionChanged(_ table: EntryTable) {
@@ -475,30 +703,92 @@ struct EntryTableRepresentable: NSViewRepresentable {
 
         // MARK: Dragging out
 
-        /// One file promise per row: dropping it on the Finder writes it there.
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (NSPasteboardWriting)? {
             guard rows.indices.contains(row) else { return nil }
-            return session.promise(for: rows[row].id)
+            let wasLocked = !session.canDragOut && session.info?.needsPassword == true
+            let writer = session.promise(for: rows[row].id)
+            if wasLocked && writer == nil {
+                session.notifyLockedDrag()
+            }
+            return writer
         }
 
-        private var validatedBatch: (id: String, version: Int)?
+        func tableView(_ tableView: NSTableView, draggingSession: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
+            draggingSession.draggingFormation = .pile
+            if rowIndexes.count > 1 {
+                let badge = DragBadge.badgeImage(count: rowIndexes.count)
+                draggingSession.enumerateDraggingItems(options: [], for: tableView, classes: [NSFilePromiseReceiver.self, NSURL.self, NSPasteboardItem.self], searchOptions: [:]) { item, idx, _ in
+                    if idx == 0 {
+                        let original = item.imageComponentsProvider
+                        item.imageComponentsProvider = {
+                            var components = original?() ?? []
+                            let badgeComp = NSDraggingImageComponent(key: NSDraggingItem.ImageComponentKey(rawValue: "mu.badge"))
+                            badgeComp.contents = badge
+                            let origin = components.first?.frame ?? NSRect(x: 0, y: 0, width: 48, height: 48)
+                            badgeComp.frame = NSRect(
+                                x: origin.maxX - badge.size.width * 0.65,
+                                y: origin.maxY - badge.size.height * 0.65,
+                                width: badge.size.width,
+                                height: badge.size.height
+                            )
+                            components.append(badgeComp)
+                            return components
+                        }
+                    }
+                }
+            }
+        }
 
         func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int, proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
             let urls = (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
             let batchID = String(info.draggingSequenceNumber)
             if validatedBatch?.id != batchID { validatedBatch = (batchID, session.archiveVersion) }
-            let target = operation == .on && rows.indices.contains(row) && rows[row].isDirectory ? rows[row].id : session.folder
-            let input = DropInput(batchID: batchID, urls: urls, target: .archiveDirectory(sessionID: session.id, nodeID: target), modifiers: NSEvent.modifierFlags.contains(.option) ? .option : [], archiveVersion: validatedBatch?.version)
-            return session.planDrop(input).action == .reject ? [] : .copy
+            let overFolder = operation == .on && rows.indices.contains(row) && rows[row].isDirectory
+            let target = overFolder ? rows[row].id : session.folder
+            let input = DropInput(
+                batchID: batchID,
+                urls: urls,
+                target: .archiveDirectory(sessionID: session.id, nodeID: target),
+                modifiers: NSEvent.modifierFlags.contains(.option) ? .option : [],
+                archiveVersion: validatedBatch?.version
+            )
+            let plan = session.planDrop(input)
+            if plan.action == .reject {
+                clearDropHighlights()
+                AppModel.shared.dropOverlay.reset()
+                return []
+            }
+
+            if plan.action == .append && overFolder {
+                if highlightedDropRow != row {
+                    if let prev = highlightedDropRow, let rowView = tableView.rowView(atRow: prev, makeIfNecessary: false) as? EntryRowView {
+                        rowView.isDropTarget = false
+                    }
+                    highlightedDropRow = row
+                    if let rowView = tableView.rowView(atRow: row, makeIfNecessary: false) as? EntryRowView {
+                        rowView.isDropTarget = true
+                    }
+                }
+                AppModel.shared.dropOverlay.update(plan: plan, hoveredFolderNodeID: rows[row].id, sessionID: session.id)
+            } else {
+                if let prev = highlightedDropRow, let rowView = tableView.rowView(atRow: prev, makeIfNecessary: false) as? EntryRowView {
+                    rowView.isDropTarget = false
+                }
+                highlightedDropRow = nil
+                AppModel.shared.dropOverlay.update(plan: plan, hoveredFolderNodeID: nil, sessionID: session.id)
+            }
+            return .copy
         }
 
         func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation operation: NSTableView.DropOperation) -> Bool {
             let urls = (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
             let target = operation == .on && rows.indices.contains(row) && rows[row].isDirectory ? rows[row].id : session.folder
             let batchID = String(info.draggingSequenceNumber)
-            guard validatedBatch?.id == batchID else { return false }
-            defer { validatedBatch = nil }
-            return session.drop(urls, into: target, batchID: batchID, expectedVersion: validatedBatch?.version)
+            let expected = validatedBatch?.id == batchID ? validatedBatch?.version : nil
+            clearDropHighlights()
+            AppModel.shared.dropOverlay.reset()
+            guard let expected else { return false }
+            return session.drop(urls, into: target, batchID: batchID, expectedVersion: expected)
         }
 
         func tableView(_ tableView: NSTableView, draggingSession: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
@@ -507,7 +797,6 @@ struct EntryTableRepresentable: NSViewRepresentable {
 
         // MARK: Actions
 
-        /// Double click, Return, Cmd+Down, and context-menu Open share the same action resolution.
         @objc func openFromDoubleClick(_ sender: Any?) {
             guard let table, table.clickedRow >= 0, rows.indices.contains(table.clickedRow) else { return }
             let id = rows[table.clickedRow].id
@@ -595,8 +884,6 @@ struct EntryTableRepresentable: NSViewRepresentable {
 }
 
 /// Writes one entry, or one folder's worth of them, where the Finder asked for it.
-/// The Finder has it written from wherever the drop is handled, so everything
-/// it holds is fixed when it is made.
 final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Sendable {
     private static let queue: OperationQueue = {
         let queue = OperationQueue()
@@ -610,11 +897,9 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
 
     let exportSession: DragExportSession?
     let archive: OpenArchive
-    /// The stored entries to write; empty for a folder with nothing below it.
     let ids: Set<Int>
     let name: String
     let folder: Bool
-    /// Where a folder sits in the archive, counted from its top.
     let path: String
 
     init(archive: OpenArchive, ids: Set<Int>, name: String, folder: Bool, path: String, exportSession: DragExportSession? = nil) {
@@ -644,10 +929,6 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
         try await writeFolder(to: destination)
     }
 
-    /// A folder comes out as itself: what is below it keeps its place, and what
-    /// is above it in the archive is left behind. It is unpacked into a folder
-    /// beside the destination and moved from there, so the Finder sees either
-    /// nothing or the whole folder.
     private func writeFolder(to destination: URL) async throws {
         guard !ids.isEmpty else {
             try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
@@ -664,18 +945,12 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
         try FileManager.default.moveItem(at: unpacked.appendingPathComponent(path), to: destination)
     }
 
-    /// Where the Finder wants what was promised. A file is named exactly, or
-    /// only by the folder it goes into. A folder is named exactly (it is not
-    /// there yet), or handed the folder it is to be written into.
     static func destination(_ supplied: URL, name: String, folder: Bool) -> URL {
         supplied
     }
 }
 
 /// The system's own preview panel over files taken out of the archive.
-///
-/// Not main-actor-isolated as a whole: Quick Look asks for items from wherever
-/// it likes, so the list is guarded by a lock instead of an isolation domain.
 final class QuickLookPanel: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate, @unchecked Sendable {
     static let shared = QuickLookPanel()
     private let lock = NSLock()

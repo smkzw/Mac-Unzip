@@ -3,139 +3,160 @@ import ArchiveKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The window with nothing open: where archives come from. The family's empty
-/// state: the app and its one line in the serif, what was open lately as chips,
-/// and the card to drop on.
+/// Welcome screen using cool translucent Liquid Glass (zero warm beige smudge),
+/// strict concentric inner dashed border (`r_outer=16, inset=6 -> r_inner=10`),
+/// uniform `30pt / 10pt` same-row buttons, and structured recent archive cards.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @State private var recents: [URL] = RecentArchives.list()
-    @State private var targeted = false
 
     var body: some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 20)
+            Spacer(minLength: 24)
             masthead
-            if !recents.isEmpty { recentsSection.padding(.top, 22) }
-            // One group in the middle of the window: the heading and under it the card.
-            dropZone.padding(.top, recents.isEmpty ? 36 : 40)
-            Spacer(minLength: 20)
+            dropZone.padding(.top, 28)
+            if !recents.isEmpty {
+                recentsSection.padding(.top, 26)
+            }
+            Spacer(minLength: 24)
         }
         .padding(.horizontal, 40)
-        .padding(.bottom, 28)
+        .padding(.bottom, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(L("Mac 解霸"))
-        .dropDestination(for: URL.self) { items, _ in
-            model.receive(items)
-            return !items.isEmpty
-        }
         .onChange(of: model.sessions.count) { _, _ in recents = RecentArchives.list() }
     }
 
-    /// The app and what it does: as large as the family's empty states have
-    /// their picture, and the serif for the line under it.
     private var masthead: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Image(nsImage: Icons.appIcon)
                 .resizable()
-                .frame(width: 56, height: 56)
-            Text(L("打开、浏览、解压、创建"))
+                .frame(width: 64, height: 64)
+                .shadow(color: Theme.ink.opacity(0.10), radius: 10, y: 4)
+            Text(L("Mac 解霸"))
                 .font(Theme.hero)
+                .foregroundStyle(Theme.ink)
             Text(L("ZIP、7Z、RAR、TAR、GZ、BZ2、XZ、ZST、DMG、ISO 等数十种格式"))
-                .font(Theme.body)
+                .font(Theme.caption)
                 .foregroundStyle(Theme.ink3)
         }
-        .padding(.bottom, 6)
     }
 
-    /// The family's place to drop on: a card of the ground of a list, edged
-    /// with a dashed line, which takes the accent while something is held
-    /// over it.
     private var dropZone: some View {
-        VStack(spacing: 8) {
+        let targeted = model.dropOverlay.activePlan != nil && model.current == nil
+        let innerShape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+
+        return VStack(spacing: 10) {
             Image(systemName: "arrow.down.doc")
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(targeted ? Theme.accent : Theme.ink4)
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(targeted ? Theme.accent : Theme.ink3)
+                .padding(.bottom, 2)
             Text(L("将压缩包拖到这里"))
-                .font(Theme.display)
+                .font(Theme.title)
+                .foregroundStyle(Theme.ink)
             Text(L("拖入文件或文件夹，则用它们创建压缩包"))
-                .font(Theme.body)
+                .font(Theme.caption)
                 .foregroundStyle(Theme.ink3)
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Button(L("打开压缩包…")) { model.chooseArchives() }
                     .buttonStyle(PrimaryButtonStyle())
                 Button(L("新建压缩包…")) { model.createArchive() }
+                    .buttonStyle(SecondaryButtonStyle())
             }
-            .padding(.top, 10)
+            .padding(.top, 8)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 36)
-        .frame(maxWidth: 560)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 32)
+        .frame(maxWidth: 480)
         .glassCard(radius: Theme.radiusLG, tint: targeted ? Theme.accentSoft : nil)
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.radiusLG - 5)
-                .strokeBorder(targeted ? Theme.accent : Theme.lineStrong.opacity(0.65), style: StrokeStyle(lineWidth: targeted ? 2 : 1.25, dash: [6, 5]))
-                .padding(5)
+            innerShape
+                .strokeBorder(
+                    targeted ? Theme.accent : Theme.lineStrong.opacity(0.65),
+                    style: StrokeStyle(lineWidth: targeted ? 1.75 : 1, dash: [6, 5])
+                )
+                .padding(6)
                 .allowsHitTesting(false)
         )
-        .dropDestination(for: URL.self) { items, _ in
-            model.receive(items)
-            return !items.isEmpty
-        } isTargeted: { targeted = $0 }
         .frame(maxWidth: .infinity)
     }
 
     private var recentsSection: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
                 Text(L("最近打开"))
-                    .font(Theme.caption)
+                    .font(Theme.caption.weight(.semibold))
                     .foregroundStyle(Theme.ink3)
-                // A line of chips takes as many as fit, each line centred.
-                Flow(spacing: 8, centred: true) {
-                    ForEach(recents, id: \.absoluteString) { url in
-                        RecentChip(url: url, open: { model.open(url) }, remove: { url in
-                            RecentArchives.remove(url)
-                            recents = RecentArchives.list()
-                        })
-                    }
+                Spacer()
+                Button(L("清除")) {
+                    RecentArchives.clear()
+                    recents = []
                 }
-                .frame(maxWidth: 720)
+                .buttonStyle(.plain)
+                .font(Theme.micro.weight(.medium))
+                .foregroundStyle(Theme.ink4)
+            }
+            .padding(.horizontal, 4)
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 8) {
+                ForEach(recents.prefix(6), id: \.absoluteString) { url in
+                    RecentCardRow(url: url, open: { model.open(url) }, remove: { target in
+                        RecentArchives.remove(target)
+                        recents = RecentArchives.list()
+                    })
+                }
             }
         }
-        .frame(maxHeight: 150)
+        .frame(maxWidth: 620)
     }
 }
 
-/// What the window does with no archive open, at the right of the bar. The
-/// action to open one is the drop card's: there is one filled button on a screen.
-struct WelcomeActions: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Button(L("批量解压…")) { model.chooseToExtract() }
-            .help(L("一次解压多个压缩包"))
-    }
-}
-
-/// An archive opened lately: a chip to open it by, with the commands a tab has.
-private struct RecentChip: View {
+private struct RecentCardRow: View {
     let url: URL
     let open: () -> Void
     let remove: (URL) -> Void
+    @State private var hovering = false
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 5) {
-                Image(nsImage: Icons.icon(url.pathExtension.lowercased()))
-                    .resizable()
-                    .frame(width: 16, height: 16)
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+        HStack(spacing: 10) {
+            Image(nsImage: Icons.icon(url.pathExtension.lowercased()))
+                .resizable()
+                .frame(width: 24, height: 24)
+            VStack(alignment: .leading, spacing: 1.5) {
                 Text(url.lastPathComponent)
+                    .font(Theme.body.weight(.medium))
+                    .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                Text(Format.abbreviatedPath(url.deletingLastPathComponent()))
+                    .font(Theme.micro)
+                    .foregroundStyle(Theme.ink3)
+                    .lineLimit(1)
+                    .truncationMode(.head)
             }
-            .contentShape(.capsule)
+            Spacer(minLength: 4)
+            if hovering {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                } label: {
+                    Image(systemName: "folder")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.ink3)
+                        .frame(width: 22, height: 22)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help(L("在 Finder 中显示"))
+            }
         }
-        .buttonStyle(ChipButtonStyle())
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(hovering ? Theme.dataSubtle : Theme.dataSurface, in: shape)
+        .overlay(shape.strokeBorder(hovering ? Theme.lineStrong : Theme.line, lineWidth: 1))
+        .contentShape(shape)
+        .onTapGesture(perform: open)
+        .onHover { hovering = $0 }
         .help(url.path)
         .contextMenu {
             Button(L("打开")) { open() }
@@ -148,9 +169,6 @@ private struct RecentChip: View {
 
 // MARK: - Sheets
 
-/// Whatever the window is asking or telling. A dialog is the sheet itself: the
-/// surface, as the family's dialogs are, with its buttons along its bottom. A
-/// form is a screen of the family's: the paper, its parts in cards.
 struct PromptView: View {
     @Binding var prompt: Prompt?
 
@@ -185,7 +203,6 @@ struct PromptView: View {
                 EmptyView()
             }
         }
-        // The main actions say so themselves; the others are the family's other button.
         .buttonStyle(SecondaryButtonStyle())
     }
 
@@ -194,7 +211,6 @@ struct PromptView: View {
     }
 }
 
-/// Something went wrong, said plainly, with the way out when there is one.
 struct FailureView: View {
     let failure: Failure
     let recovery: ((Failure.Recovery) -> Void)?
@@ -232,8 +248,8 @@ struct FailureView: View {
                         .padding(10)
                     }
                     .frame(maxHeight: 150)
-                    .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(Theme.line))
+                    .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous).strokeBorder(Theme.line))
                 }
             }
             .padding(18)
@@ -266,8 +282,6 @@ struct ConfirmDeleteView: View {
                 Label(L("从压缩包移除 %lld 个项目？", totalCount), systemImage: "trash")
                     .font(Theme.title)
                     .foregroundStyle(Theme.risk)
-                // The first few by name and the rest as a count: a dialog holds no more than that,
-                // and two of what is chosen may be one name in two folders.
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(names.prefix(6).enumerated()), id: \.offset) { _, name in
                         Text(name).lineLimit(1)
@@ -332,10 +346,6 @@ struct RenameView: View {
     }
 }
 
-/// The name field of a rename: on focus it selects the name and leaves the
-/// extension alone, the way the Finder does. It is AppKit's, for that; it
-/// reports whether the keyboard is in it, and the chrome around it is drawn
-/// from that.
 struct NameField: NSViewRepresentable {
     @Binding var text: String
     @Binding var typing: Bool
@@ -398,7 +408,6 @@ struct NameField: NSViewRepresentable {
     }
 }
 
-/// Several archives at once.
 struct SeveralArchivesView: View {
     @Environment(AppModel.self) private var model
     let urls: [URL]

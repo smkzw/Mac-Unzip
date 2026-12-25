@@ -92,51 +92,51 @@ struct CreateView: View {
                         .monospacedDigit()
                 }
             }
-            if model.inputs.isEmpty {
-                Text(L("把文件或文件夹拖到这里，或点按“添加…”"))
-                    .foregroundStyle(Theme.ink3)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(targeted ? Theme.accentSoft : Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.radiusMD)
-                            .strokeBorder(targeted ? Theme.accent : Theme.lineStrong, style: StrokeStyle(lineWidth: targeted ? 2 : 1.5, dash: [7]))
-                    )
-            } else {
-                List {
-                    ForEach(model.inputs, id: \.absoluteString) { url in
-                        HStack(spacing: 8) {
-                            Image(nsImage: Icons.fileIcon(at: url))
-                                .resizable()
-                                .frame(width: 22, height: 22)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(url.lastPathComponent)
-                                    .lineLimit(1)
-                                Text(url.deletingLastPathComponent().path)
-                                    .font(Theme.caption)
-                                    .foregroundStyle(Theme.ink3)
-                                    .lineLimit(1)
-                                    .truncationMode(.head)
+                if model.inputs.isEmpty {
+                    Text(L("把文件或文件夹拖到这里，或点按“添加…”"))
+                        .foregroundStyle(Theme.ink3)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(targeted ? Theme.accentSoft : Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+                                .strokeBorder(targeted ? Theme.accent : Theme.lineStrong, style: StrokeStyle(lineWidth: targeted ? 2 : 1.5, dash: [7]))
+                        )
+                } else {
+                    List {
+                        ForEach(model.inputs, id: \.absoluteString) { url in
+                            HStack(spacing: 8) {
+                                Image(nsImage: Icons.fileIcon(at: url))
+                                    .resizable()
+                                    .frame(width: 22, height: 22)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(url.lastPathComponent)
+                                        .lineLimit(1)
+                                    Text(url.deletingLastPathComponent().path)
+                                        .font(Theme.caption)
+                                        .foregroundStyle(Theme.ink3)
+                                        .lineLimit(1)
+                                        .truncationMode(.head)
+                                }
+                                Spacer()
+                                Button { model.remove(url) } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(Theme.ink4)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(L("移除"))
                             }
-                            Spacer()
-                            Button { model.remove(url) } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(Theme.ink4)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(L("移除"))
+                            .padding(.vertical, 2)
+                            .listRowBackground(Theme.dataSubtle)
                         }
-                        .padding(.vertical, 2)
-                        .listRowBackground(Theme.dataSubtle)
                     }
+                    .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
+                    .scrollDisabled(model.inputs.count < 8)
+                    .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous).strokeBorder(Theme.line))
                 }
-                .listStyle(.inset)
-                .scrollContentBackground(.hidden)
-                .scrollDisabled(model.inputs.count < 8)
-                .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(Theme.line))
-            }
-            Button(L("添加…")) { chooseInputs() }
-                .buttonStyle(SecondaryButtonStyle(small: true))
+                Button(L("添加…")) { chooseInputs() }
+                    .buttonStyle(SecondaryButtonStyle())
         }
         .dropDestination(for: URL.self) { items, _ in
             model.add(items)
@@ -165,7 +165,7 @@ struct CreateView: View {
                 }
                 OptionRow(L("位置")) {
                     Button(model.folder.lastPathComponent.isEmpty ? "/" : model.folder.lastPathComponent) { chooseFolder() }
-                        .buttonStyle(SecondaryButtonStyle(small: true))
+                        .buttonStyle(SecondaryButtonStyle())
                         .lineLimit(1)
                         .frame(maxWidth: 190, alignment: .trailing)
                         .help(model.folder.path)
@@ -323,6 +323,22 @@ struct QueueView: View {
     let close: () -> Void
     @State private var passwords: [Int: String] = [:]
 
+    private enum Mode: Hashable { case beside, unified }
+
+    private var mode: Mode {
+        switch queue.destination {
+        case .besideArchive, .looseBesideArchive: .beside
+        case .into, .folder: .unified
+        }
+    }
+
+    private var unifiedFolder: URL? {
+        switch queue.destination {
+        case let .into(url), let .folder(url): url
+        default: nil
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
@@ -331,11 +347,12 @@ struct QueueView: View {
                 if let fraction = queue.fraction {
                     Meter(value: fraction)
                 }
+                destinationBar
             }
             .padding(.horizontal, 18)
             .padding(.top, 18)
-            .padding(.bottom, 14)
-            // The jobs, in a card of the surface.
+            .padding(.bottom, 12)
+
             List {
                 ForEach(queue.jobs.indices, id: \.self) { index in
                     row(index)
@@ -345,13 +362,16 @@ struct QueueView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Theme.dataSurface)
-            .clipShape(.rect(cornerRadius: Theme.radiusMD))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(Theme.line))
+            .clipShape(.rect(cornerRadius: Theme.radiusMD, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous).strokeBorder(Theme.line))
             .padding(.horizontal, 14)
+
             HStack {
-                Text(L("每个压缩包解压到它所在的文件夹"))
-                    .font(Theme.body)
+                Text(footerSummary)
+                    .font(Theme.caption)
                     .foregroundStyle(Theme.ink3)
+                    .lineLimit(1)
+                    .truncationMode(.head)
                 Spacer()
                 if !queue.canClose {
                     Button(L("停止")) {
@@ -365,8 +385,66 @@ struct QueueView: View {
             .padding(.top, 14)
             .dialogFoot()
         }
-        .frame(width: 580, height: 470)
+        .frame(width: 600, height: 500)
         .interactiveDismissDisabled(!queue.canClose)
+    }
+
+    private var destinationBar: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Segmented(
+                    selection: Binding(
+                        get: { mode },
+                        set: { chosen in
+                            if chosen == .beside {
+                                queue.setDestination(.besideArchive)
+                            } else {
+                                chooseUnifiedFolder()
+                            }
+                        }
+                    ),
+                    choices: [Mode.beside, .unified],
+                    name: { $0 == .beside ? L("各自解压到原目录") : L("统一解压到指定文件夹…") },
+                    height: 28
+                ) { choice in
+                    Text(choice == .beside ? L("各自解压到原目录") : L("统一解压到指定文件夹…"))
+                }
+                if unifiedFolder != nil {
+                    Button(L("更改…")) { chooseUnifiedFolder() }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            }
+            if let folder = unifiedFolder {
+                Text(Format.abbreviatedPath(folder))
+                    .font(Theme.micro)
+                    .foregroundStyle(Theme.ink3)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(folder.path)
+            }
+        }
+    }
+
+    private var footerSummary: String {
+        if let folder = unifiedFolder {
+            return L("解压到：%@", Format.abbreviatedPath(folder))
+        }
+        return L("每个压缩包解压到它所在的文件夹")
+    }
+
+    private func chooseUnifiedFolder() {
+        let panel = NSOpenPanel()
+        panel.title = L("解压到…")
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = unifiedFolder ?? queue.jobs.first?.url.deletingLastPathComponent()
+        Task { @MainActor in
+            guard panel.runModal() == .OK, let folder = panel.url else { return }
+            AppPreferences.recordExtractionDestination(folder)
+            app.notifyPreferencesChanged()
+            queue.setDestination(.into(folder))
+        }
     }
 
     @ViewBuilder

@@ -21,9 +21,23 @@ struct Row: Sendable, Equatable, Identifiable {
     let isDirectory: Bool
     let isSymlink: Bool
     let isUnsafe: Bool
+    let isEncrypted: Bool
     let rawSize: UInt64
+    let rawPackedSize: UInt64
     let rawModified: Int64?
-    var size: String { isDirectory ? L("%lld 个项目", count ?? 0) : (isSymlink ? "—" : Format.size(rawSize)) }
+    var kind: String { Format.kind(isDirectory: isDirectory, isSymlink: isSymlink, ext: name.pathExtensionLowercased) }
+    var size: String {
+        if isDirectory {
+            return rawSize > 0 ? L("%lld 项 · %@", count ?? 0, Format.size(rawSize)) : L("%lld 项", count ?? 0)
+        }
+        return isSymlink ? "—" : Format.size(rawSize)
+    }
+    var packedSizeText: String {
+        isDirectory || isSymlink || rawPackedSize == 0 ? "—" : Format.size(rawPackedSize)
+    }
+    var ratioText: String {
+        isDirectory || isSymlink || rawPackedSize == 0 ? "—" : (Format.ratio(rawPackedSize, rawSize) ?? "—")
+    }
     var modified: String { Format.date(rawModified) }
     /// An extension, or "folder", "alias", "unsafe": the key of the row's icon.
     let icon: String
@@ -41,8 +55,10 @@ struct EntryTree: Sendable, Equatable {
         var isDirectory: Bool
         var isSymlink: Bool
         var isUnsafe: Bool
+        var isEncrypted: Bool
         /// For a folder: everything below it.
         var size: UInt64
+        var packedSize: UInt64
         var modified: Int64?
         var children: [Int] = []
         var isImplied = false
@@ -73,8 +89,10 @@ struct EntryTree: Sendable, Equatable {
             let parts = entry.path.split(separator: "/", omittingEmptySubsequences: true)
             nodes.append(Node(
                 name: parts.last.map(String.init) ?? entry.path, path: entry.path, isDirectory: entry.isDirectory,
-                isSymlink: entry.isSymlink, isUnsafe: entry.isUnsafe,
-                size: entry.isDirectory || entry.isSymlink ? 0 : entry.size, modified: entry.modified
+                isSymlink: entry.isSymlink, isUnsafe: entry.isUnsafe, isEncrypted: entry.isEncrypted,
+                size: entry.isDirectory || entry.isSymlink ? 0 : entry.size,
+                packedSize: entry.isDirectory || entry.isSymlink ? 0 : entry.packedSize,
+                modified: entry.modified
             ))
             parents.append(nil)
             if entry.isDirectory, !entry.isUnsafe { folderIDs[entry.path] = entry.id }
@@ -99,8 +117,8 @@ struct EntryTree: Sendable, Equatable {
                 }
                 let folder = nodes.count
                 nodes.append(Node(
-                    name: part, path: prefix, isDirectory: true, isSymlink: false, isUnsafe: false,
-                    size: 0, modified: nil, isImplied: true
+                    name: part, path: prefix, isDirectory: true, isSymlink: false, isUnsafe: false, isEncrypted: false,
+                    size: 0, packedSize: 0, modified: nil, isImplied: true
                 ))
                 parents.append(parent)
                 folderIDs[prefix] = folder
@@ -118,6 +136,7 @@ struct EntryTree: Sendable, Equatable {
             counts[id] += nodes[id].isDirectory ? 0 : 1
             guard let parent = parents[id] else { continue }
             nodes[parent].size += nodes[id].size
+            nodes[parent].packedSize += nodes[id].packedSize
             counts[parent] += counts[id]
         }
 
@@ -269,8 +288,8 @@ struct EntryTree: Sendable, Equatable {
             let count = node.isDirectory ? counts[id] : nil
             return Row(
                 id: id, name: node.name, path: node.path, isDirectory: node.isDirectory,
-                isSymlink: node.isSymlink, isUnsafe: node.isUnsafe,
-                rawSize: node.size,
+                isSymlink: node.isSymlink, isUnsafe: node.isUnsafe, isEncrypted: node.isEncrypted,
+                rawSize: node.size, rawPackedSize: node.packedSize,
                 rawModified: node.modified, icon: icon, count: count
             )
         }

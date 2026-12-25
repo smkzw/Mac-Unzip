@@ -5,10 +5,11 @@ import QuickLook
 import QuickLookThumbnailing
 import QuickLookUI
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// The panel on the right, a panel of the family's: what the selected item
-/// looks like, or what it is. Its edge and its shade are `pane()`'s, where it
-/// is placed.
+/// Seamless right-hand Inspector pane: `38pt` header with centered `26pt` capsule
+/// segmented control, preview with subtle rounded corners & 2-column monospace
+/// metadata grid, and action bar including `解压此文件到…`.
 struct InspectorPane: View {
     let session: DocumentSession
     @State private var pane = Pane.preview
@@ -17,11 +18,15 @@ struct InspectorPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Segmented(selection: $pane, choices: [Pane.preview, .info], name: Self.name) { pane in
-                Text(Self.name(pane))
+            HStack {
+                Spacer(minLength: 0)
+                Segmented(selection: $pane, choices: [Pane.preview, .info], name: Self.name, height: 26) { pane in
+                    Text(Self.name(pane))
+                }
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity)
-            .padding(8)
+            .frame(height: 38)
+            .background(Theme.dataSurface)
             Rule()
             switch pane {
             case .preview:
@@ -30,6 +35,7 @@ struct InspectorPane: View {
                 InfoPane(session: session)
             }
         }
+        .background(Theme.dataSurface)
     }
 
     private static func name(_ pane: Pane) -> String {
@@ -41,7 +47,6 @@ struct InspectorPane: View {
 struct PreviewPane: View {
     let session: DocumentSession
     @State private var file: URL?
-    /// The width and the height in pixels of the picture, when it is one.
     @State private var pixels: CGSize?
     private var aspect: Double? { pixels.flatMap { $0.height > 0 ? $0.width / $0.height : nil } }
 
@@ -52,32 +57,39 @@ struct PreviewPane: View {
         Group {
             if let id, let node, !node.isDirectory, !node.isSymlink {
                 VStack(spacing: 0) {
-                    VStack(spacing: 8) {
-                        if let file {
-                            preview(file)
-                            if let pixels {
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            if let file {
+                                preview(file)
                                 VStack(spacing: 3) {
                                     Text(node.name)
                                         .font(Theme.section)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.center)
                                         .truncationMode(.middle)
                                         .textSelection(.enabled)
-                                    Text(L("%lld × %lld 像素", Int(pixels.width), Int(pixels.height)))
-                                        .font(Theme.caption)
-                                        .foregroundStyle(Theme.ink3)
-                                        .monospacedDigit()
+                                    if let pixels {
+                                        Text(L("%lld × %lld 像素", Int(pixels.width), Int(pixels.height)))
+                                            .font(Theme.caption)
+                                            .foregroundStyle(Theme.ink3)
+                                            .monospacedDigit()
+                                    }
                                 }
                                 .padding(.horizontal, 12)
+                            } else {
+                                StateView(symbol: "eye", title: L("正在准备预览…"))
+                                    .frame(minHeight: 220)
                             }
-                        } else {
-                            StateView(symbol: "eye", title: L("正在准备预览…"))
                         }
+                        .padding(.bottom, 12)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.dataSurface)
+
                     Rule()
-                    metadataStrip(node: node, entry: session.entry(id))
+                    metadataGrid(node: node, entry: session.entry(id))
                     Rule()
+
                     HStack(spacing: 8) {
                         Button(L("快速查看")) {
                             if let file { QuickLookPanel.shared.show([file]) }
@@ -86,8 +98,12 @@ struct PreviewPane: View {
                         Button(L("打开")) {
                             session.unpack([id], for: .open) { files in files.forEach { _ = NSWorkspace.shared.open($0) } }
                         }
-                        Spacer(minLength: 8)
+                        Spacer(minLength: 4)
+                        Button(L("解压此文件到…")) {
+                            session.extractSingleElsewhere(id)
+                        }
                     }
+                    .buttonStyle(SecondaryButtonStyle())
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .background(Theme.dataSurface)
@@ -112,49 +128,43 @@ struct PreviewPane: View {
         }
     }
 
-    /// Compact key metadata strip displayed below the previewed file.
-    private func metadataStrip(node: EntryTree.Node, entry: Entry?) -> some View {
+    private func metadataGrid(node: EntryTree.Node, entry: Entry?) -> some View {
         let showPacked = entry.map { $0.packedSize > 0 && (!$0.isEncrypted || $0.packedSize != $0.size) } ?? false
         let hasFlags = entry.map { $0.isEncrypted || $0.encodingRepaired || $0.isUnsafe } ?? false
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                MetaItem(label: L("原大小"), value: Format.size(node.size))
-                if let entry, showPacked {
-                    MetaItem(label: L("压缩后"), value: Format.size(entry.packedSize))
-                }
-                Spacer(minLength: 0)
+        let kind = Format.kind(isDirectory: false, isSymlink: false, ext: node.name.pathExtensionLowercased)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], alignment: .leading, spacing: 8) {
+                MetaCell(label: L("原大小"), value: Format.size(node.size))
+                MetaCell(label: L("压缩后"), value: showPacked && entry != nil ? Format.size(entry!.packedSize) : "—")
+                MetaCell(label: L("种类"), value: kind)
+                MetaCell(label: L("修改日期"), value: Format.date(node.modified))
             }
-            if node.modified != nil || hasFlags {
+            if hasFlags, let entry {
                 HStack(spacing: 6) {
-                    if node.modified != nil {
-                        MetaItem(label: L("修改日期"), value: Format.date(node.modified))
-                    }
-                    Spacer(minLength: 4)
-                    if let entry {
-                        if entry.isEncrypted { Badge(L("已加密"), tone: .warn) }
-                        if entry.encodingRepaired { Badge(L("文件名编码已修正"), tone: .info) }
-                        if entry.isUnsafe { Badge(L("路径不安全"), tone: .risk) }
-                    }
+                    if entry.isEncrypted { Badge(L("已加密"), tone: .warn) }
+                    if entry.encodingRepaired { Badge(L("文件名编码已修正"), tone: .info) }
+                    if entry.isUnsafe { Badge(L("路径不安全"), tone: .risk) }
                 }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.dataSubtle)
     }
 
-    private struct MetaItem: View {
+    private struct MetaCell: View {
         let label: String
         let value: String
 
         var body: some View {
-            HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 1.5) {
                 Text(label)
                     .font(Theme.micro)
                     .foregroundStyle(Theme.ink3)
                 Text(value)
-                    .font(Theme.micro.weight(.medium))
+                    .font(Theme.caption.weight(.medium))
                     .foregroundStyle(Theme.ink2)
                     .monospacedDigit()
                     .lineLimit(1)
@@ -162,11 +172,9 @@ struct PreviewPane: View {
         }
     }
 
-    /// A picture is given its own shape and starts at the top, named under
-    /// itself, with the room the family's panels keep at their edges; anything
-    /// else is shown the way Quick Look lays it out in the room there is.
     @ViewBuilder
     private func preview(_ file: URL) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
         Group {
             if let aspect {
                 QuickLookPreview(url: file)
@@ -174,14 +182,16 @@ struct PreviewPane: View {
                     .id(file)
             } else {
                 QuickLookPreview(url: file)
+                    .frame(minHeight: 220)
                     .id(file)
             }
         }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Theme.line, lineWidth: 0.75))
         .padding(.horizontal, 12)
         .padding(.top, 12)
     }
 
-    /// Read from the header of the file: the picture itself is not decoded.
     private static func pixels(of url: URL) -> CGSize? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -191,8 +201,7 @@ struct PreviewPane: View {
     }
 }
 
-/// What the selection is, and what the archive is: the archive's figures in a
-/// strip along the top, as the family shows figures, and the rest in rows.
+/// Archive & selected item metadata pane.
 struct InfoPane: View {
     let session: DocumentSession
 
@@ -219,10 +228,10 @@ struct InfoPane: View {
                 HStack(spacing: 10) {
                     Image(nsImage: Icons.icon(node.isDirectory ? "folder" : node.name.pathExtensionLowercased))
                         .resizable()
-                        .frame(width: 40, height: 40)
+                        .frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(node.name)
-                            .font(Theme.detailTitle)
+                            .font(Theme.section)
                             .lineLimit(2)
                             .textSelection(.enabled)
                         Text(L("所选项目"))
@@ -238,7 +247,7 @@ struct InfoPane: View {
                     }
                     Detail(L("种类"), value: kind(of: node))
                 } else {
-                    Detail(L("内容"), value: L("%lld 个项目", session.tree?.fileCount(of: ids.first!) ?? 0))
+                    Detail(L("内容"), value: L("%lld 项 · %@", session.tree?.fileCount(of: ids.first!) ?? 0, Format.size(node.size)))
                 }
                 Detail(L("修改日期"), value: Format.date(node.modified), last: true)
                 if let entry = session.entry(ids.first!) {
@@ -265,11 +274,11 @@ struct InfoPane: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "doc.zipper")
-                    .font(.system(size: 28))
-                    .foregroundStyle(Theme.ink3)
+                    .font(.system(size: 26))
+                    .foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(info.fileName)
-                        .font(Theme.detailTitle)
+                        .font(Theme.section)
                         .lineLimit(2)
                         .textSelection(.enabled)
                     HStack(spacing: 6) {
@@ -282,8 +291,8 @@ struct InfoPane: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 12)
 
             HStack(spacing: 0) {
                 Stat(value: L("%lld", info.fileCount + info.directoryCount), label: L("项目"))
@@ -305,7 +314,7 @@ struct InfoPane: View {
                 if info.symlinkCount > 0 { Detail(L("符号链接"), value: String(info.symlinkCount)) }
                 if let warning = info.warning {
                     Label(warning, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Theme.ink3)
+                        .foregroundStyle(Theme.warn)
                         .padding(.vertical, 6)
                         .overlay(alignment: .bottom) { Rule() }
                 }
@@ -316,8 +325,6 @@ struct InfoPane: View {
     }
 }
 
-/// One figure of what is open with its name under it: a cell of the strip
-/// along the top of the panel.
 private struct Stat: View {
     let value: String
     let label: String
@@ -325,22 +332,20 @@ private struct Stat: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(value)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(label)
-                .font(Theme.caption)
+                .font(Theme.micro)
                 .foregroundStyle(Theme.ink3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
     }
 }
 
-/// A thing named and its value, on one line, a line under each. A long value,
-/// a path, has the line to itself under its name.
 private struct Detail: View {
     let label: String
     let value: String
@@ -376,12 +381,14 @@ private struct Detail: View {
 
     private var name: some View {
         Text(label)
+            .font(Theme.caption)
             .foregroundStyle(Theme.ink3)
-            .frame(width: wide ? nil : 72, alignment: .leading)
+            .frame(width: wide ? nil : 68, alignment: .leading)
     }
 
     private var figure: some View {
         Text(value)
+            .font(Theme.caption)
             .textSelection(.enabled)
             .monospacedDigit()
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -393,7 +400,6 @@ struct QuickLookPreview: NSViewRepresentable {
     let url: URL
 
     func makeNSView(context: Context) -> QLPreviewView {
-        // Only an unknown style makes this fail.
         let view = QLPreviewView(frame: .zero, style: .normal)!
         view.autostarts = true
         view.shouldCloseWithWindow = true
@@ -404,29 +410,26 @@ struct QuickLookPreview: NSViewRepresentable {
         if (view.previewItem as? URL) != url { view.previewItem = url as NSURL }
     }
 
-    /// The room it is given. Asked on its own, it names a modest size: left to
-    /// say what a picture would like, it asks for the picture's every pixel
-    /// and the pane beside the list grows to make room for it.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: QLPreviewView, context: Context) -> CGSize {
         CGSize(width: proposal.width ?? 320, height: proposal.height ?? 240)
     }
 }
 
-/// The folder's pictures and video, as cards on the paper.
+// MARK: - Gallery View with Native AppKit Drag-Out & .pile Preview
+
 struct GalleryView: View {
     @Bindable var session: DocumentSession
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 230), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 152, maximum: 224), spacing: 12)], spacing: 12) {
                 ForEach(session.rows) { row in
                     GalleryCell(session: session, row: row)
                 }
             }
-            // The room under the last row of cards is part of what scrolls: the list of cards runs to the window's edge.
-            .padding(2)
-            .padding(.bottom, 10)
+            .padding(14)
         }
+        .background(Theme.dataSurface)
     }
 }
 
@@ -435,65 +438,59 @@ struct GalleryCell: View {
     let row: Row
     @State private var thumbnail: NSImage?
     @State private var locked = false
+    @State private var hovering = false
 
     private var selected: Bool { session.selection.contains(row.id) }
 
     var body: some View {
+        let outerShape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+        let innerShape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
+
         VStack(spacing: 7) {
-            Group {
-                if let thumbnail {
-                    Image(nsImage: thumbnail)
-                        .resizable()
-                        .scaledToFill()
-                } else if locked {
-                    Image(systemName: "lock.fill")
-                        .font(.title)
-                        .foregroundStyle(Theme.ink3)
-                } else if row.isDirectory {
-                    VStack(spacing: 4) {
-                        Image(systemName: "folder.fill")
-                            .font(.system(size: 44))
-                            .foregroundStyle(.tint)
-                        Text(row.size)
-                            .font(Theme.caption)
+            Color.clear
+                .frame(height: 128)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    if let thumbnail {
+                        Image(nsImage: thumbnail)
+                            .resizable()
+                            .scaledToFill()
+                    } else if locked {
+                        Image(systemName: "lock.fill")
+                            .font(.title)
                             .foregroundStyle(Theme.ink3)
-                            .monospacedDigit()
+                    } else if row.isDirectory {
+                        VStack(spacing: 4) {
+                            Image(systemName: "folder.fill")
+                                .font(.system(size: 42))
+                                .foregroundStyle(Theme.accent)
+                            Text(row.size)
+                                .font(Theme.micro)
+                                .foregroundStyle(Theme.ink3)
+                                .monospacedDigit()
+                        }
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
                     }
-                } else {
-                    ProgressView()
-                        .controlSize(.small)
                 }
-            }
-            .frame(height: 128)
-            .frame(maxWidth: .infinity)
-            .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusSM))
-            .clipShape(.rect(cornerRadius: Theme.radiusSM))
+                .background(Theme.dataSubtle, in: innerShape)
+                .clipShape(innerShape)
             Text(row.name)
-                .font(Theme.caption)
-                .foregroundStyle(selected ? Theme.ink : Theme.ink3)
+                .font(Theme.caption.weight(selected ? .medium : .regular))
+                .foregroundStyle(selected ? Theme.ink : Theme.ink2)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity)
         }
-        .padding(8)
-        .background(selected ? Theme.rowSelected : Theme.dataSurface, in: .rect(cornerRadius: Theme.radiusMD))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: selected ? 1.5 : 1))
-        .contentShape(.rect(cornerRadius: Theme.radiusMD))
-        .onTapGesture(count: 2) {
-            if row.isDirectory {
-                session.enter(row.id)
-            } else {
-                session.unpack([row.id], for: .open) { $0.forEach { _ = NSWorkspace.shared.open($0) } }
-            }
-        }
-        .onTapGesture {
-            let flags = NSApp.currentEvent?.modifierFlags ?? []
-            session.selection = flags.contains(.command)
-                ? session.selection.symmetricDifference([row.id])
-                : [row.id]
+        .padding(7)
+        .background(selected ? Theme.rowSelected : (hovering ? Theme.rowHover : Theme.dataSurface), in: outerShape)
+        .overlay(outerShape.strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: selected ? 1.5 : 1))
+        .onHover { hovering = $0 }
+        .overlay {
+            GalleryDragSourceOverlay(session: session, row: row, thumbnail: thumbnail)
         }
         .task(id: row.id) {
-            // A folder is shown as itself; only a file has a picture to wait for.
             guard !row.isDirectory else { return }
             do {
                 thumbnail = try await Thumbnail.of(row.id, in: session)
@@ -502,6 +499,219 @@ struct GalleryCell: View {
             } catch {
                 locked = false
             }
+        }
+    }
+}
+
+/// AppKit bridge overlaid on each gallery cell giving Gallery full parity with Table:
+/// single/multi/folder drag-out via `DragExportSession` / `EntryPromise`, `.pile` preview
+/// with cobalt count badge, locked-archive unlock prompt, selection, double-click open, and context menu.
+struct GalleryDragSourceOverlay: NSViewRepresentable {
+    let session: DocumentSession
+    let row: Row
+    let thumbnail: NSImage?
+
+    func makeNSView(context: Context) -> GalleryDragSourceView {
+        GalleryDragSourceView()
+    }
+
+    func updateNSView(_ view: GalleryDragSourceView, context: Context) {
+        view.session = session
+        view.row = row
+        view.thumbnail = thumbnail
+    }
+}
+
+final class GalleryDragSourceView: NSView, NSDraggingSource {
+    weak var session: DocumentSession?
+    var row: Row?
+    var thumbnail: NSImage?
+    private var mouseDownEvent: NSEvent?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func sourceOperationMask(for context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? .copy : []
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        sourceOperationMask(for: context)
+    }
+
+    func draggingSession(_ draggingSession: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        session?.endDrag(cancelled: operation.isEmpty)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownEvent = event
+        guard let session, let row else { return }
+        if event.clickCount == 2 {
+            openRow(row, in: session)
+            return
+        }
+        if event.modifierFlags.contains(.command) {
+            session.selection = session.selection.symmetricDifference([row.id])
+        } else if !session.selection.contains(row.id) {
+            session.selection = [row.id]
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { mouseDownEvent = nil }
+        guard let session, let row, let down = mouseDownEvent else { return }
+        let dist = hypot(event.locationInWindow.x - down.locationInWindow.x, event.locationInWindow.y - down.locationInWindow.y)
+        if dist < 4, !event.modifierFlags.contains(.command), event.clickCount == 1 {
+            session.selection = [row.id]
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let session, let row, let down = mouseDownEvent else { return }
+        let dist = hypot(event.locationInWindow.x - down.locationInWindow.x, event.locationInWindow.y - down.locationInWindow.y)
+        guard dist >= 4 else { return }
+        mouseDownEvent = nil
+
+        let chosen = session.selection.contains(row.id) ? session.selection : [row.id]
+        let normalized = Array(session.tree?.normalizedSelection(chosen) ?? chosen).sorted()
+        guard !normalized.isEmpty else { return }
+
+        if !session.canDragOut, session.info?.needsPassword == true {
+            _ = session.promise(for: normalized[0])
+            session.notifyLockedDrag()
+            return
+        }
+
+        var items: [NSDraggingItem] = []
+        let dragPoint = convert(down.locationInWindow, from: nil)
+        let previewImage = thumbnail ?? Icons.icon(row.icon)
+        let previewSize = NSSize(width: 72, height: 72)
+
+        for (index, id) in normalized.enumerated() {
+            guard let provider = session.promise(for: id) else { continue }
+            let item = NSDraggingItem(pasteboardWriter: provider)
+            let frame = NSRect(
+                x: dragPoint.x - previewSize.width / 2 + CGFloat(min(index, 3)) * 4,
+                y: dragPoint.y - previewSize.height / 2 - CGFloat(min(index, 3)) * 4,
+                width: previewSize.width,
+                height: previewSize.height
+            )
+            let itemImage = session.tree?.node(id).map { Icons.icon($0.isDirectory ? "folder" : $0.name.pathExtensionLowercased) } ?? previewImage
+            let shownImage = index == 0 ? previewImage : itemImage
+            let badge = (index == 0 && normalized.count > 1) ? DragBadge.badgeImage(count: normalized.count) : nil
+
+            item.setDraggingFrame(frame, contents: shownImage)
+            if let badge {
+                item.imageComponentsProvider = {
+                    let baseComp = NSDraggingImageComponent(key: .icon)
+                    baseComp.contents = shownImage
+                    baseComp.frame = NSRect(origin: .zero, size: previewSize)
+                    let badgeComp = NSDraggingImageComponent(key: NSDraggingItem.ImageComponentKey(rawValue: "mu.badge"))
+                    badgeComp.contents = badge
+                    badgeComp.frame = NSRect(
+                        x: previewSize.width - badge.size.width * 0.65,
+                        y: previewSize.height - badge.size.height * 0.65,
+                        width: badge.size.width,
+                        height: badge.size.height
+                    )
+                    return [baseComp, badgeComp]
+                }
+            }
+            items.append(item)
+        }
+        guard !items.isEmpty else { return }
+        let draggingSession = beginDraggingSession(with: items, event: down, source: self)
+        draggingSession.draggingFormation = .pile
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        forwardDragValidation(sender)
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        forwardDragValidation(sender)
+    }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        AppModel.shared.dropOverlay.reset()
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard let session else { return false }
+        let urls = (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        let batchID = String(sender.draggingSequenceNumber)
+        let targetNode = (row?.isDirectory == true) ? row?.id : session.folder
+        AppModel.shared.dropOverlay.reset()
+        return session.drop(urls, into: targetNode, batchID: batchID, expectedVersion: session.archiveVersion)
+    }
+
+    private func forwardDragValidation(_ info: any NSDraggingInfo) -> NSDragOperation {
+        guard let session else { return [] }
+        let urls = (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        let batchID = String(info.draggingSequenceNumber)
+        let targetNode = (row?.isDirectory == true) ? row?.id : session.folder
+        let input = DropInput(
+            batchID: batchID,
+            urls: urls,
+            target: .archiveDirectory(sessionID: session.id, nodeID: targetNode),
+            modifiers: NSEvent.modifierFlags.contains(.option) ? .option : [],
+            archiveVersion: session.archiveVersion
+        )
+        let plan = session.planDrop(input)
+        guard plan.action != .reject else {
+            AppModel.shared.dropOverlay.reset()
+            return []
+        }
+        AppModel.shared.dropOverlay.update(plan: plan, hoveredFolderNodeID: nil, sessionID: session.id)
+        return .copy
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let session, let row else { return nil }
+        if !session.selection.contains(row.id) { session.selection = [row.id] }
+        let menu = NSMenu()
+        menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "").target = self
+        if !row.isDirectory, !row.isSymlink {
+            menu.addItem(withTitle: L("快速查看"), action: #selector(quickLookAction), keyEquivalent: " ").target = self
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: L("解压到…"), action: #selector(extractAction), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: L("拷贝项目名称"), action: #selector(copyNameAction), keyEquivalent: "").target = self
+        return menu
+    }
+
+    @objc private func openAction() {
+        guard let session, let row else { return }
+        openRow(row, in: session)
+    }
+
+    @objc private func quickLookAction() {
+        guard let session, let row else { return }
+        session.unpack([row.id], for: .quickLook) { QuickLookPanel.shared.show($0) }
+    }
+
+    @objc private func extractAction() {
+        session?.extractElsewhere()
+    }
+
+    @objc private func copyNameAction() {
+        guard let row else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(row.name, forType: .string)
+    }
+
+    private func openRow(_ row: Row, in session: DocumentSession) {
+        if row.isDirectory {
+            session.enter(row.id)
+        } else {
+            session.unpack([row.id], for: .open) { $0.forEach { _ = NSWorkspace.shared.open($0) } }
         }
     }
 }
@@ -518,8 +728,6 @@ enum ThumbnailFailure: Error, Equatable {
     }
 }
 
-/// The request is configured once and never mutated; Quick Look supports cancellation
-/// from another thread while a representation is being generated.
 private final class ThumbnailRequest: @unchecked Sendable {
     let value: QLThumbnailGenerator.Request
     init(file: URL) {
@@ -529,7 +737,6 @@ private final class ThumbnailRequest: @unchecked Sendable {
 
 @MainActor
 enum Thumbnail {
-    /// The picture Quick Look would show, small.
     static func of(_ id: Int, in session: DocumentSession) async throws -> NSImage? {
         let file: URL
         do { file = try await session.scratchFile(for: id) }

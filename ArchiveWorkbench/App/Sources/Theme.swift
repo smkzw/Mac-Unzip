@@ -1,15 +1,15 @@
 import AppKit
 import SwiftUI
 
-/// Visual KV v1.0 (Kangzhe Design 8.0 Liquid Glass).
+/// Visual KV v1.0 (Kangzhe Design 8.0 Liquid Glass) — v3 Native macOS 26 Craft.
 ///
 /// Color values live in `design-tokens.json` and are generated into
 /// `Assets.xcassets` by `Scripts/make_theme.py` with both Light and Dark
 /// appearances. Swift code references semantic roles only.
 ///
 /// Material separation (LG-01 / LG-02):
-/// - Shell chrome, fused 52pt title bar, welcome/lock cards, and overlays use
-///   native Liquid Glass with a 1px refractive rim and soft ambient shadow.
+/// - Native Unified Toolbar controls, welcome/lock cards, task capsule, and
+///   drop shield use true macOS 26 Liquid Glass with crisp refractive borders.
 /// - Dense reading surfaces (NSTableView, gallery content, QuickLook preview)
 ///   use opaque high-scatter `dataSurface` / `dataSubtle` grounds with zero
 ///   blur stacking and zero colored edge bars.
@@ -121,20 +121,21 @@ enum Theme {
     static let micro = Font.system(size: 11)
     static let mono = Font.system(size: 12, design: .monospaced)
 
-    // MARK: 4-Step Radius Scale & Chrome Measures
+    // MARK: 4-Step Continuous Radius Scale & Chrome Measures
 
     static let radiusXS: CGFloat = 4
     static let radiusSM: CGFloat = 6
     static let radiusMD: CGFloat = 10
     static let radiusLG: CGFloat = 16
 
-    static let barHeight: CGFloat = 52
+    static let toolbarControlHeight: CGFloat = 32
+    static let tabStripHeight: CGFloat = 32
+    static let statusBarHeight: CGFloat = 28
     static let buttonHeight: CGFloat = 30
     static let outerPadding: CGFloat = 12
-    static let trafficLightInset: CGFloat = 78
 
-    static let bodyLineSpacing: CGFloat = 3.0
-    static let dialogLineSpacing: CGFloat = 4.5
+    static let bodyLineSpacing: CGFloat = 2.5
+    static let dialogLineSpacing: CGFloat = 4.0
 
     /// Named colors for AppKit views (NSTableView, NSWindow).
     static func ns(_ name: String) -> NSColor {
@@ -142,41 +143,49 @@ enum Theme {
     }
 }
 
-/// Primary filled action button: solid deep cobalt blue, at most one per view.
+// MARK: - Form & Dialog Buttons (Unified 30pt / 10pt Continuous)
+
+/// Primary filled action button: refined cobalt capsule/squircle with subtle vertical depth.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill = configuration.isPressed ? Theme.accentActive : (hovering ? Theme.accentHover : Theme.accent)
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD)
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+        let topColor = configuration.isPressed ? Theme.accentActive : (hovering ? Theme.accentHover : Theme.accent)
+        let bottomColor: Color = configuration.isPressed
+            ? Theme.accentActive
+            : (scheme == .dark ? Theme.accent.mix(with: Theme.accentActive, by: 0.34) : Theme.accent.mix(with: Theme.accentHover, by: 0.25))
+
         configuration.label
             .font(Theme.body.weight(.semibold))
             .foregroundStyle(Theme.inkOnAccent)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 13)
+            .padding(.horizontal, 14)
             .frame(minHeight: Theme.buttonHeight)
             .background {
                 shape
-                    .fill(fill)
-                    .overlay(alignment: .top) {
-                        Capsule()
-                            .fill(Theme.specularHighlight.opacity(scheme == .dark ? 0.35 : 0.28))
-                            .frame(height: 1)
-                            .padding(.horizontal, 10)
+                    .fill(LinearGradient(colors: [topColor, bottomColor], startPoint: .top, endPoint: .bottom))
+                    .overlay {
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.42 : 0.34), .clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            ),
+                            lineWidth: 0.5
+                        )
                     }
-                    .clipShape(shape)
             }
             .shadow(
-                color: Theme.accent.opacity(scheme == .dark ? (hovering ? 0.36 : 0.22) : (hovering ? 0.30 : 0.18)),
+                color: Theme.accent.opacity(scheme == .dark ? (hovering ? 0.32 : 0.18) : (hovering ? 0.26 : 0.14)),
                 radius: hovering ? 6 : 2,
                 y: hovering ? 3 : 1
             )
             .opacity(isEnabled ? 1 : 0.48)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .offset(y: configuration.isPressed ? 0.5 : 0)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
             .animation(.easeOut(duration: 0.12), value: hovering)
             .onHover { hovering = $0 && isEnabled }
@@ -190,27 +199,30 @@ struct DangerPrimaryButtonStyle: ButtonStyle {
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD)
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
         configuration.label
             .font(Theme.body.weight(.semibold))
             .foregroundStyle(Theme.inkOnAccent)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 13)
+            .padding(.horizontal, 14)
             .frame(minHeight: Theme.buttonHeight)
             .background {
                 shape
                     .fill(Theme.risk)
-                    .brightness(configuration.isPressed ? -0.06 : (hovering ? 0.05 : 0))
-                    .overlay(alignment: .top) {
-                        Capsule()
-                            .fill(Theme.specularHighlight.opacity(scheme == .dark ? 0.28 : 0.25))
-                            .frame(height: 1)
-                            .padding(.horizontal, 10)
+                    .brightness(configuration.isPressed ? -0.06 : (hovering ? 0.04 : 0))
+                    .overlay {
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.34 : 0.28), .clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            ),
+                            lineWidth: 0.5
+                        )
                     }
-                    .clipShape(shape)
             }
-            .shadow(color: Theme.risk.opacity(hovering ? 0.30 : 0.16), radius: hovering ? 6 : 2, y: hovering ? 3 : 1)
+            .shadow(color: Theme.risk.opacity(hovering ? 0.28 : 0.14), radius: hovering ? 6 : 2, y: hovering ? 3 : 1)
             .opacity(isEnabled ? 1 : 0.48)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
@@ -219,7 +231,7 @@ struct DangerPrimaryButtonStyle: ButtonStyle {
     }
 }
 
-/// Secondary outlined button with monotonic Dark elevation.
+/// Secondary outlined button with monotonic Dark elevation and unified 30pt / 10pt continuous geometry.
 struct SecondaryButtonStyle: ButtonStyle {
     var small = false
     var on = false
@@ -230,6 +242,7 @@ struct SecondaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let radius = small ? Theme.radiusSM : Theme.radiusMD
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let restFill = scheme == .dark ? Theme.dataSubtle : Theme.dataSurface
         let hoverFill = scheme == .dark ? Theme.elevated : Theme.dataSubtle
         let fill: Color = on ? Theme.accentSoft : (danger && hovering ? Theme.riskSoft : (hovering ? hoverFill : restFill))
@@ -241,44 +254,112 @@ struct SecondaryButtonStyle: ButtonStyle {
             .foregroundStyle(fg)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, small ? 10 : 12)
+            .padding(.horizontal, small ? 10 : 13)
             .frame(minHeight: small ? 24 : Theme.buttonHeight)
-            .background(fill, in: .rect(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(border))
+            .background(fill, in: shape)
+            .overlay(shape.strokeBorder(border, lineWidth: 1))
             .opacity(isEnabled ? 1 : 0.48)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .offset(y: configuration.isPressed ? 0.5 : 0)
             .onHover { hovering = $0 && isEnabled }
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
             .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 
-/// Compact 32x32 toolbar icon button.
-struct IconButtonStyle: ButtonStyle {
+// MARK: - Unified 32pt Native Toolbar Liquid Glass Controls (All Capsule)
+
+/// True Liquid Glass capsule shell for grouped Unified Toolbar controls.
+struct ToolbarGlassCapsule: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .frame(height: Theme.toolbarControlHeight)
+            .background {
+                Capsule()
+                    .fill(scheme == .dark ? Theme.elevated.opacity(0.32) : Theme.dataSurface.opacity(0.55))
+                    .glassEffect(.regular, in: .capsule)
+            }
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        scheme == .dark ? Theme.rimBorder : Theme.line.opacity(0.92),
+                        lineWidth: 0.5
+                    )
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+extension View {
+    func toolbarGlassCapsule() -> some View {
+        modifier(ToolbarGlassCapsule())
+    }
+}
+
+/// Compact capsule icon button placed inside a `32pt` toolbar glass group.
+struct ToolbarIconButtonStyle: ButtonStyle {
     var on = false
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13.5, weight: .medium))
+            .font(.system(size: 13, weight: .medium))
             .foregroundStyle(on ? Theme.accent : (hovering ? Theme.ink : Theme.ink2))
-            .frame(width: 30, height: 30)
-            .background(on ? Theme.accentSoft : (hovering ? Theme.rowHover : .clear), in: .rect(cornerRadius: Theme.radiusSM))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.radiusSM)
-                    .strokeBorder(on ? Theme.accentLine : .clear)
+            .frame(minWidth: 28, minHeight: 26)
+            .background(
+                on ? Theme.accentSoft : (hovering ? Theme.rowHover : .clear),
+                in: .capsule
             )
-            .opacity(isEnabled ? 1 : 0.42)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .overlay(
+                Capsule().strokeBorder(on ? Theme.accentLine.opacity(0.85) : .clear, lineWidth: 0.5)
+            )
+            .contentShape(.capsule)
+            .opacity(isEnabled ? 1 : 0.36)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .onHover { hovering = $0 && isEnabled }
             .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 
-/// Pill-shaped segmented control with an elevated active thumb.
-struct Segmented<Choice: Hashable, Label: View>: View {
+/// Standalone `32pt` glass capsule button for toolbar text actions.
+struct ToolbarCapsuleButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(hovering ? Theme.ink : Theme.ink2)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 12)
+            .frame(height: Theme.toolbarControlHeight)
+            .background {
+                Capsule()
+                    .fill(
+                        hovering
+                            ? (scheme == .dark ? Theme.elevated.opacity(0.55) : Theme.dataSurface.opacity(0.82))
+                            : (scheme == .dark ? Theme.elevated.opacity(0.32) : Theme.dataSurface.opacity(0.55))
+                    )
+                    .glassEffect(.regular, in: .capsule)
+            }
+            .overlay {
+                Capsule()
+                    .strokeBorder(scheme == .dark ? Theme.rimBorder : Theme.line.opacity(0.92), lineWidth: 0.5)
+            }
+            .contentShape(.capsule)
+            .opacity(isEnabled ? 1 : 0.45)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .onHover { hovering = $0 && isEnabled }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+}
+
+/// `32pt` Liquid Glass capsule segmented control for Unified Toolbar.
+struct ToolbarSegmented<Choice: Hashable, Label: View>: View {
     @Binding var selection: Choice
     let choices: [Choice]
     let name: (Choice) -> String
@@ -292,10 +373,8 @@ struct Segmented<Choice: Hashable, Label: View>: View {
                 }
             }
         }
-        .font(Theme.caption.weight(.medium))
         .padding(3)
-        .background(Theme.dataSubtle, in: .capsule)
-        .overlay(Capsule().strokeBorder(Theme.line))
+        .toolbarGlassCapsule()
     }
 
     private struct Segment<SegmentLabel: View>: View {
@@ -310,14 +389,15 @@ struct Segmented<Choice: Hashable, Label: View>: View {
             Button(action: choose) { label() }
                 .buttonStyle(.plain)
                 .foregroundStyle(chosen ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(chosen ? Theme.elevated : .clear, in: .capsule)
+                .frame(minWidth: 28)
+                .frame(height: 26)
+                .background(chosen ? Theme.elevated : (hovering ? Theme.rowHover : .clear), in: .capsule)
                 .shadow(
-                    color: chosen ? (scheme == .dark ? Color.black.opacity(0.36) : Theme.shadow.opacity(0.10)) : .clear,
+                    color: chosen ? (scheme == .dark ? Color.black.opacity(0.38) : Theme.ink.opacity(0.08)) : .clear,
                     radius: scheme == .dark ? 3 : 1.5,
                     y: 1
                 )
+                .contentShape(.capsule)
                 .onHover { hovering = $0 }
                 .help(name)
                 .accessibilityLabel(name)
@@ -326,24 +406,60 @@ struct Segmented<Choice: Hashable, Label: View>: View {
     }
 }
 
-/// Compact capsule label for counts and archive format tags.
-struct Pill: View {
-    let text: String
-    var accent = false
+/// Compact pill-shaped segmented control used inside Inspector header.
+struct Segmented<Choice: Hashable, Label: View>: View {
+    @Binding var selection: Choice
+    let choices: [Choice]
+    let name: (Choice) -> String
+    var height: CGFloat = 26
+    @ViewBuilder let label: (Choice) -> Label
 
     var body: some View {
-        Text(text)
-            .font(Theme.micro.weight(.medium))
-            .monospacedDigit()
-            .foregroundStyle(accent ? Theme.accent : Theme.ink3)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(accent ? Theme.accentSoft : Theme.dataSubtle, in: .capsule)
-            .overlay(Capsule().strokeBorder(accent ? Theme.accentLine : Theme.line))
+        HStack(spacing: 2) {
+            ForEach(choices, id: \.self) { choice in
+                Segment(chosen: choice == selection, height: height, name: name(choice)) { selection = choice } label: {
+                    label(choice)
+                }
+            }
+        }
+        .font(Theme.caption.weight(.medium))
+        .padding(2)
+        .frame(height: height)
+        .background(Theme.dataSubtle, in: .capsule)
+        .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 0.75))
+    }
+
+    private struct Segment<SegmentLabel: View>: View {
+        let chosen: Bool
+        let height: CGFloat
+        let name: String
+        let choose: () -> Void
+        @ViewBuilder let label: () -> SegmentLabel
+        @Environment(\.colorScheme) private var scheme
+        @State private var hovering = false
+
+        var body: some View {
+            Button(action: choose) { label() }
+                .buttonStyle(.plain)
+                .foregroundStyle(chosen ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
+                .padding(.horizontal, 12)
+                .frame(height: max(18, height - 4))
+                .background(chosen ? Theme.elevated : .clear, in: .capsule)
+                .shadow(
+                    color: chosen ? (scheme == .dark ? Color.black.opacity(0.32) : Theme.ink.opacity(0.08)) : .clear,
+                    radius: scheme == .dark ? 2 : 1,
+                    y: 0.5
+                )
+                .contentShape(.capsule)
+                .onHover { hovering = $0 }
+                .help(name)
+                .accessibilityLabel(name)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+        }
     }
 }
 
-/// Small semantic status badge using the 4pt (`radiusXS`) corner radius.
+/// Small semantic status badge using the 4pt (`radiusXS`) continuous radius.
 struct Badge: View {
     enum Tone {
         case plain, accent, ok, high, warn, risk, info
@@ -370,17 +486,18 @@ struct Badge: View {
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusXS, style: .continuous)
         Text(text)
             .font(Theme.micro.weight(.medium))
             .foregroundStyle(tone.colors.ink)
             .padding(.horizontal, 6)
-            .frame(height: 19)
-            .background(tone.colors.ground, in: .rect(cornerRadius: Theme.radiusXS))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radiusXS).strokeBorder(tone.colors.border))
+            .frame(height: 18)
+            .background(tone.colors.ground, in: shape)
+            .overlay(shape.strokeBorder(tone.colors.border, lineWidth: 0.75))
     }
 }
 
-/// Selectable chip button for recents and default-app format chips.
+/// Selectable chip button for default-app format chips.
 struct ChipButtonStyle: ButtonStyle {
     var selected = false
     @Environment(\.colorScheme) private var scheme
@@ -398,14 +515,14 @@ struct ChipButtonStyle: ButtonStyle {
             .padding(.horizontal, 10)
             .frame(height: 26)
             .background(hovering ? hoverFill : restFill, in: .capsule)
-            .overlay(Capsule().strokeBorder(border))
+            .overlay(Capsule().strokeBorder(border, lineWidth: 0.75))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 
-/// Text input wrapper with KV v1.0 focus ring and 6pt radius.
+/// Text input wrapper with KV v1.0 focus ring and unified 30pt / 10pt continuous radius.
 struct FamilyField<Content: View>: View {
     var autofocus = false
     @ViewBuilder let content: () -> Content
@@ -421,7 +538,7 @@ struct FamilyField<Content: View>: View {
     }
 }
 
-/// Styled chrome around a SwiftUI or AppKit text input control.
+/// Styled chrome around a SwiftUI or AppKit text input control (matches 30pt / 10pt buttons & dropdowns).
 struct FieldChrome<Content: View>: View {
     let focused: Bool
     @ViewBuilder let content: () -> Content
@@ -430,19 +547,20 @@ struct FieldChrome<Content: View>: View {
 
     var body: some View {
         let fill = scheme == .dark ? Theme.dataSubtle : Theme.dataSurface
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
+        let ringShape = RoundedRectangle(cornerRadius: Theme.radiusMD + 2.5, style: .continuous)
         content()
             .textFieldStyle(.plain)
             .font(Theme.body)
-            .padding(.horizontal, 9)
-            .frame(height: 30)
-            .background(fill, in: .rect(cornerRadius: Theme.radiusSM))
+            .padding(.horizontal, 10)
+            .frame(height: Theme.buttonHeight)
+            .background(fill, in: shape)
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.radiusSM)
-                    .strokeBorder(focused ? Theme.accent : (hovering ? Theme.lineStrong : Theme.line))
+                shape.strokeBorder(focused ? Theme.accent : (hovering ? Theme.lineStrong : Theme.line), lineWidth: 1)
             )
-            .padding(3)
-            .background(focused ? AnyShapeStyle(Theme.focusRing) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Theme.radiusSM + 3))
-            .padding(-3)
+            .padding(2.5)
+            .background(focused ? AnyShapeStyle(Theme.focusRing) : AnyShapeStyle(.clear), in: ringShape)
+            .padding(-2.5)
             .onHover { hovering = $0 }
     }
 }
@@ -455,16 +573,16 @@ struct CheckboxStyle: ToggleStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let offFill = scheme == .dark ? Theme.dataSubtle : Theme.dataSurface
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusXS, style: .continuous)
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(configuration.isOn ? Theme.inkOnAccent : .clear)
                     .frame(width: 16, height: 16)
-                    .background(configuration.isOn ? Theme.accent : offFill, in: .rect(cornerRadius: Theme.radiusXS))
+                    .background(configuration.isOn ? Theme.accent : offFill, in: shape)
                     .overlay(
-                        RoundedRectangle(cornerRadius: Theme.radiusXS)
-                            .strokeBorder(configuration.isOn ? Theme.accent : Theme.lineStrong, lineWidth: 1)
+                        shape.strokeBorder(configuration.isOn ? Theme.accent : Theme.lineStrong, lineWidth: 1)
                     )
                 if showsLabel { configuration.label }
             }
@@ -475,7 +593,7 @@ struct CheckboxStyle: ToggleStyle {
     }
 }
 
-/// Custom dropdown menu aligned to the KV v1.0 control height and radius.
+/// Custom dropdown menu aligned to the unified 30pt / 10pt continuous geometry.
 struct DropDown<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [Value]
@@ -485,6 +603,7 @@ struct DropDown<Value: Hashable>: View {
     @State private var hovering = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
         let fill = scheme == .dark
             ? (hovering ? Theme.elevated : Theme.dataSubtle)
             : (hovering ? Theme.dataSubtle : Theme.dataSurface)
@@ -504,10 +623,10 @@ struct DropDown<Value: Hashable>: View {
             }
             .font(Theme.body)
             .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 11)
             .frame(height: Theme.buttonHeight)
-            .background(fill, in: .rect(cornerRadius: Theme.radiusMD))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(hovering ? Theme.lineStrong : Theme.line))
+            .background(fill, in: shape)
+            .overlay(shape.strokeBorder(hovering ? Theme.lineStrong : Theme.line, lineWidth: 1))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -569,15 +688,16 @@ struct Flow: Layout {
 /// Thin progress bar using `well` track and deep cobalt fill.
 struct Meter: View {
     let value: Double
+    var height: CGFloat = 3
 
     var body: some View {
         GeometryReader { frame in
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.well)
-                Capsule().fill(Theme.accent).frame(width: max(4, frame.size.width * min(1, max(0, value))))
+                Capsule().fill(Theme.accent).frame(width: max(value > 0 ? height : 0, frame.size.width * min(1, max(0, value))))
             }
         }
-        .frame(height: 4)
+        .frame(height: height)
     }
 }
 
@@ -592,121 +712,59 @@ struct Rule: View {
     }
 }
 
-/// Single-row 52pt Liquid Glass bar, merged with the window traffic lights when `mergedTitleBar` is true.
-struct Bar<Content: View>: View {
-    var mergedTitleBar = false
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        HStack(spacing: 12) {
-            content()
-        }
-        .frame(height: Theme.barHeight)
-        .padding(.leading, mergedTitleBar ? Theme.trafficLightInset : 14)
-        .padding(.trailing, 14)
-        .frame(maxWidth: .infinity)
-        .background {
-            ZStack {
-                if mergedTitleBar {
-                    TitleBarDoubleClickHandler()
-                }
-                Rectangle()
-                    .fill(Theme.chromeBg)
-                    .glassEffect(.regular, in: .rect)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            GeometryReader { proxy in
-                Capsule()
-                    .fill(Theme.specularHighlight)
-                    .frame(width: proxy.size.width * 0.28, height: 1)
-                    .padding(.leading, mergedTitleBar ? Theme.trafficLightInset : 16)
-                    .allowsHitTesting(false)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.divider).frame(height: 1)
-        }
-    }
-}
-
-/// Handles standard macOS title-bar double-click action on empty areas of the fused 52pt bar.
-private struct TitleBarDoubleClickHandler: NSViewRepresentable {
-    func makeNSView(context: Context) -> DoubleClickView { DoubleClickView() }
-    func updateNSView(_ nsView: DoubleClickView, context: Context) {}
-
-    final class DoubleClickView: NSView {
-        override var mouseDownCanMoveWindow: Bool { true }
-
-        override func mouseDown(with event: NSEvent) {
-            guard event.clickCount == 2, let window else {
-                super.mouseDown(with: event)
-                return
-            }
-            let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
-            switch action {
-            case "Minimize":
-                window.performMiniaturize(nil)
-            case "None":
-                break
-            default:
-                window.performZoom(nil)
-            }
-        }
-    }
-}
-
-/// App icon and title at the leading edge of the fused bar.
+/// Compact app mark for the Welcome toolbar.
 struct Brand: View {
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             Image(nsImage: Icons.appIcon)
                 .resizable()
-                .frame(width: 24, height: 24)
-                .clipShape(.rect(cornerRadius: Theme.radiusSM))
-                .shadow(color: Theme.shadow.opacity(0.14), radius: 2, y: 1)
+                .frame(width: 20, height: 20)
+                .clipShape(.rect(cornerRadius: 5, style: .continuous))
+                .shadow(color: Theme.ink.opacity(0.10), radius: 1.5, y: 0.5)
             Text(L("Mac 解霸"))
-                .font(Theme.body.weight(.semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
         }
+        .padding(.horizontal, 4)
+        .frame(height: Theme.toolbarControlHeight)
         .fixedSize()
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Applies window background color across appearance changes and configures merged hidden title bar chrome.
+/// Applies window background color across appearance changes and configures native macOS 26 Unified Toolbar.
 struct WindowChrome: View {
     let color: String
-    var mergedTitleBar = false
+    var unifiedToolbar = false
 
     var body: some View {
-        ChromeHost(color: color, mergedTitleBar: mergedTitleBar)
+        ChromeHost(color: color, unifiedToolbar: unifiedToolbar)
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
     }
 
     private struct ChromeHost: NSViewRepresentable {
         let color: String
-        let mergedTitleBar: Bool
+        let unifiedToolbar: Bool
 
         func makeNSView(context: Context) -> HostView {
-            HostView(color: color, mergedTitleBar: mergedTitleBar)
+            HostView(color: color, unifiedToolbar: unifiedToolbar)
         }
 
         func updateNSView(_ view: HostView, context: Context) {
             view.color = color
-            view.mergedTitleBar = mergedTitleBar
+            view.unifiedToolbar = unifiedToolbar
             view.apply()
         }
 
         final class HostView: NSView {
             var color: String
-            var mergedTitleBar: Bool
+            var unifiedToolbar: Bool
 
-            init(color: String, mergedTitleBar: Bool) {
+            init(color: String, unifiedToolbar: Bool) {
                 self.color = color
-                self.mergedTitleBar = mergedTitleBar
+                self.unifiedToolbar = unifiedToolbar
                 super.init(frame: .zero)
             }
 
@@ -725,113 +783,92 @@ struct WindowChrome: View {
             func apply() {
                 guard let window else { return }
                 window.backgroundColor = Theme.ns(color)
-                guard mergedTitleBar else { return }
+                guard unifiedToolbar else { return }
+                window.toolbarStyle = .unified
                 window.titleVisibility = .hidden
-                window.titlebarAppearsTransparent = true
                 window.titlebarSeparatorStyle = .none
-                window.isMovableByWindowBackground = true
+                window.titlebarAppearsTransparent = false
+                window.isMovableByWindowBackground = false
             }
         }
     }
 }
 
-/// Three-layer soft ambient shadow used on cards, reading panes, and glass surfaces.
+/// Cool-neutral soft ambient shadows on Light; deep obsidian elevation shadows on Dark.
 private struct ElevationShadow: ViewModifier {
     enum Level { case rest, raised, overlay }
     let level: Level
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let base = scheme == .dark ? Color.black : Theme.shadow
+        let base = scheme == .dark ? Color.black : Theme.ink
         switch (level, scheme) {
         case (.rest, .dark):
             content
                 .shadow(color: base.opacity(0.32), radius: 2, y: 1)
-                .shadow(color: base.opacity(0.28), radius: 10, y: 6)
+                .shadow(color: base.opacity(0.26), radius: 10, y: 6)
         case (.rest, _):
             content
-                .shadow(color: base.opacity(0.06), radius: 2, y: 1)
-                .shadow(color: base.opacity(0.05), radius: 7, y: 4)
-                .shadow(color: base.opacity(0.06), radius: 18, y: 10)
+                .shadow(color: base.opacity(0.04), radius: 1.5, y: 1)
+                .shadow(color: base.opacity(0.04), radius: 8, y: 4)
         case (.raised, .dark):
             content
-                .shadow(color: base.opacity(0.40), radius: 3, y: 2)
-                .shadow(color: base.opacity(0.38), radius: 16, y: 10)
+                .shadow(color: base.opacity(0.38), radius: 3, y: 2)
+                .shadow(color: base.opacity(0.34), radius: 16, y: 10)
         case (.raised, _):
             content
-                .shadow(color: base.opacity(0.08), radius: 2, y: 2)
-                .shadow(color: base.opacity(0.08), radius: 12, y: 8)
-                .shadow(color: base.opacity(0.10), radius: 28, y: 16)
+                .shadow(color: base.opacity(0.05), radius: 3, y: 1)
+                .shadow(color: base.opacity(0.06), radius: 16, y: 8)
         case (.overlay, .dark):
             content
-                .shadow(color: base.opacity(0.48), radius: 6, y: 4)
-                .shadow(color: base.opacity(0.50), radius: 28, y: 18)
+                .shadow(color: base.opacity(0.46), radius: 6, y: 4)
+                .shadow(color: base.opacity(0.48), radius: 24, y: 14)
         case (.overlay, _):
             content
-                .shadow(color: base.opacity(0.08), radius: 3, y: 2)
-                .shadow(color: base.opacity(0.09), radius: 20, y: 14)
-                .shadow(color: base.opacity(0.12), radius: 40, y: 24)
+                .shadow(color: base.opacity(0.07), radius: 4, y: 2)
+                .shadow(color: base.opacity(0.09), radius: 20, y: 10)
         }
     }
 }
 
-private struct PaneGround: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: Theme.radiusLG)
-            .fill(Theme.dataSurface)
+private extension Color {
+    func mix(with other: Color, by fraction: Double) -> Color {
+        self.mix(with: other, by: fraction, in: .perceptual)
     }
 }
 
 extension View {
     /// Clean cold-white (Light) or cool obsidian (Dark) window canvas.
-    func canvasWindow(mergedTitleBar: Bool = false) -> some View {
+    func canvasWindow(unifiedToolbar: Bool = false) -> some View {
         lineSpacing(Theme.bodyLineSpacing)
             .background(Theme.canvas)
-            .background(WindowChrome(color: "canvas", mergedTitleBar: mergedTitleBar))
+            .background(WindowChrome(color: "canvas", unifiedToolbar: unifiedToolbar))
     }
 
     /// Elevated surface for modal sheets and confirmation dialogs.
     func dialogSheet() -> some View {
         lineSpacing(Theme.dialogLineSpacing)
             .background(Theme.elevated)
-            .background(WindowChrome(color: "elevated", mergedTitleBar: false))
-    }
-
-    /// Opaque high-scatter reading pane (LG-01) for inspector and dense data views.
-    func pane() -> some View {
-        background { PaneGround() }
-            .clipShape(.rect(cornerRadius: Theme.radiusLG))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radiusLG).strokeBorder(Theme.line))
-            .modifier(ElevationShadow(level: .rest))
+            .background(WindowChrome(color: "elevated", unifiedToolbar: false))
     }
 
     /// Opaque card container with 1px subtle border and soft rest shadow.
     func card(radius: CGFloat = Theme.radiusMD) -> some View {
-        background(Theme.dataSurface, in: .rect(cornerRadius: radius))
-            .clipShape(.rect(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.line))
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(Theme.dataSurface, in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Theme.line, lineWidth: 1))
             .modifier(ElevationShadow(level: .rest))
     }
 
-    /// Translucent Liquid Glass card with refractive rim, short top specular highlight, and raised shadow.
+    /// Cool translucent Liquid Glass card (zero warm beige tint on Light).
     func glassCard(radius: CGFloat = Theme.radiusLG, tint: Color? = nil) -> some View {
-        background {
-            RoundedRectangle(cornerRadius: radius)
-                .fill(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(Theme.glassCardGradient))
-                .glassEffect(.regular, in: .rect(cornerRadius: radius))
-        }
-        .overlay(alignment: .topLeading) {
-            GeometryReader { proxy in
-                Capsule()
-                    .fill(Theme.specularHighlight)
-                    .frame(width: min(proxy.size.width * 0.28, 180), height: 1)
-                    .padding(.leading, radius)
-                    .allowsHitTesting(false)
-            }
-        }
-        .clipShape(.rect(cornerRadius: radius))
-        .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.rimBorder))
-        .modifier(ElevationShadow(level: .raised))
+        CoolGlassCard(radius: radius, tint: tint, elevation: .raised) { self }
+    }
+
+    /// Floating Liquid Glass surface for task capsule, drop shield card, and toasts.
+    func floatingGlassSurface(radius: CGFloat = Theme.radiusLG, tint: Color? = nil, border: Color? = nil) -> some View {
+        CoolGlassCard(radius: radius, tint: tint, border: border, elevation: .overlay) { self }
     }
 
     /// Footer action strip along the bottom edge of a modal dialog.
@@ -840,11 +877,47 @@ extension View {
             .padding(.vertical, 14)
             .overlay(alignment: .top) { Rule() }
     }
+}
 
-    /// Elevated capsule for transient activity progress over AppKit or SwiftUI views.
-    func floatingCapsule() -> some View {
-        background(Theme.elevated, in: .capsule)
-            .overlay(Capsule().strokeBorder(Theme.rimBorder))
-            .modifier(ElevationShadow(level: .overlay))
+private struct CoolGlassCard<Content: View>: View {
+    let radius: CGFloat
+    var tint: Color? = nil
+    var border: Color? = nil
+    let elevation: ElevationShadow.Level
+    @ViewBuilder let content: () -> Content
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let veil: Color = tint ?? (scheme == .dark ? Theme.elevated.opacity(0.50) : Theme.dataSurface.opacity(0.72))
+        let strokeColor: Color = border ?? (scheme == .dark ? Theme.rimBorder : Theme.line.opacity(0.95))
+
+        content()
+            .background {
+                shape
+                    .fill(veil)
+                    .glassEffect(.regular, in: shape)
+            }
+            .overlay {
+                shape
+                    .strokeBorder(strokeColor, lineWidth: scheme == .dark ? 0.75 : 1)
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                if scheme == .dark {
+                    shape
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Theme.specularHighlight.opacity(0.28), .clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            ),
+                            lineWidth: 0.5
+                        )
+                        .allowsHitTesting(false)
+                }
+            }
+            .clipShape(shape)
+            .modifier(ElevationShadow(level: elevation))
     }
 }

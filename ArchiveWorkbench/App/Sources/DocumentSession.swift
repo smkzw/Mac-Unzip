@@ -43,7 +43,7 @@ final class DocumentSession {
 
     private enum Operation {
         case load(encoding: LegacyEncodingPreference)
-        case extract(selection: Set<Int>, target: Target, overrideLimits: Bool)
+        case extract(selection: Set<Int>, target: Target, overrideLimits: Bool, overrides: ExtractionOverrides?)
         case unpack([Int], for: Purpose)
         case verify
         case edit(EditPlan)
@@ -70,6 +70,8 @@ final class DocumentSession {
     @ObservationIgnored private var dragExport: (version: Int, selection: Set<Int>, session: DragExportSession)?
     private(set) var operationID = UUID()
     private(set) var operationUpdate: OperationUpdate?
+    private(set) var activeDestination: URL?
+    private(set) var activityStartedAt: ContinuousClock.Instant?
     @ObservationIgnored private var transferMetrics = TransferMetrics()
     private(set) var activity: Activity?
     private(set) var password: SecurePassword?
@@ -394,6 +396,20 @@ final class DocumentSession {
     /// The same, after asking where.
     func extractElsewhere() { app.extract(self, selection: selection, askingWhere: true) }
 
+    /// Quick extract directly beside the archive (`⌘E`).
+    func extractBesideArchive() { extract(selection: selection, to: .besideArchive) }
+
+    /// Extract a single item via the enhanced directory picker (used by Inspector).
+    func extractSingleElsewhere(_ id: Int) { app.extract(self, selection: [id], askingWhere: true) }
+
+    /// Extract current selection (or whole archive) directly into a specific folder.
+    func extractToFolder(_ folder: URL) { app.extract(self, selection: selection, toFolder: folder) }
+
+    /// Clear guidance when a user attempts to drag out of a locked archive.
+    func notifyLockedDrag() {
+        notify("lock.fill", L("请先输入密码解锁压缩包后再拖出"))
+    }
+
     func askRename(_ id: Int) {
         guard let node = tree?.node(id), !node.isImplied else { return }
         app.prompt = .rename(node.name) { [weak self] name in self?.rename(id, to: name) }
@@ -469,6 +485,8 @@ final class DocumentSession {
         task?.cancel()
         operationID = UUID()
         activity = nil
+        activeDestination = nil
+        activityStartedAt = nil
         isEditing = false
         transferMetrics = TransferMetrics()
         operationUpdate = nil
@@ -490,8 +508,8 @@ final class DocumentSession {
             switch operation {
             case let .load(encoding):
                 await load(encoding)
-            case let .extract(selection, target, overrideLimits):
-                await extract(selection, to: target, overrideLimits: overrideLimits)
+            case let .extract(selection, target, overrideLimits, overrides):
+                await extract(selection, to: target, overrideLimits: overrideLimits, overrides: overrides)
             case let .unpack(ids, purpose):
                 await unpack(ids, for: purpose)
             case .verify:
@@ -513,6 +531,8 @@ final class DocumentSession {
         task?.cancel()
         operation = nil
         activity = nil
+        activeDestination = nil
+        activityStartedAt = nil
         isEditing = false
     }
 
@@ -552,8 +572,8 @@ final class DocumentSession {
         guard let failure = Failure.from(error) else { return false }
         app.show(failure) { [weak self] recovery in
             guard let self, recovery == .overrideLimits else { return }
-            if case let .extract(selection, target, _) = self.operation {
-                self.start(.extract(selection: selection, target: target, overrideLimits: true))
+            if case let .extract(selection, target, _, overrides) = self.operation {
+                self.start(.extract(selection: selection, target: target, overrideLimits: true, overrides: overrides))
             }
         }
         return false
@@ -591,17 +611,38 @@ final class DocumentSession {
 
     // MARK: Extracting
 
-    func extract(selection: Set<Int> = [], to target: Target) {
-        start(.extract(selection: selection, target: target, overrideLimits: false))
+    func extract(selection: Set<Int> = [], to target: Target, overrides: ExtractionOverrides? = nil) {
+        start(.extract(selection: selection, target: target, overrideLimits: false, overrides: overrides))
     }
 
-    private func extract(_ selection: Set<Int>, to target: Target, overrideLimits: Bool) async {
+    private func extract(_ selection: Set<Int>, to target: Target, overrideLimits: Bool, overrides: ExtractionOverrides?) async {
         guard let archive else { return }
         let whole = selection.isEmpty
+        activityStartedAt = .now
+        switch target {
+        case .besideArchive:
+            activeDestination = url.deletingLastPathComponent()
+        case let .folder(dest):
+            if case let .alwaysCreate(name)? = overrides?.folderPolicy {
+                activeDestination = dest.appendingPathComponent(name, isDirectory: true)
+            } else {
+                activeDestination = dest
+            }
+        case let .newFolder(dest):
+            activeDestination = dest
+        }
         activity = Activity(label: whole ? L("正在解压…") : L("正在解压选中的项目…"), progress: 0)
         let token = operationID
-        defer { if operationID == token { activity = nil } }
+        defer {
+            if operationID == token {
+                activity = nil
+                activeDestination = nil
+                activityStartedAt = nil
+            }
+        }
         var options = AppPreferences.extractionOptions
+        if let folderPolicy = overrides?.folderPolicy { options.folderPolicy = folderPolicy }
+        if let conflictPolicy = overrides?.conflictPolicy { options.conflictPolicy = conflictPolicy }
         options.overrideLimits = overrideLimits
         let ids = entryIDs(for: selection)
         guard whole || !ids.isEmpty else { return }
@@ -616,7 +657,7 @@ final class DocumentSession {
                 to: destination, selection: whole ? ExtractSelection.all : .entries(ids), options: options, progress: progress
             )
             guard operationID == token, !Task.isCancelled else { return }
-            app.extracted(outcome)
+            app.extracted(outcome, revealOverride: overrides?.revealAfterExtraction)
         } catch {
             handle(error)
         }
@@ -632,11 +673,12 @@ final class DocumentSession {
 
     private func unpack(_ ids: [Int], for purpose: Purpose) async {
         guard archive != nil else { return }
+        activityStartedAt = .now
         activity = Activity(
             label: purpose == .quickLook ? L("正在准备预览…") : L("正在取出项目…"), progress: ids.count > 1 ? 0 : nil
         )
         let token = operationID
-        defer { if operationID == token { activity = nil } }
+        defer { if operationID == token { activity = nil; activityStartedAt = nil } }
         var files: [URL] = []
         do {
             for id in ids {
@@ -694,9 +736,10 @@ final class DocumentSession {
 
     private func verify() async {
         guard let archive else { return }
+        activityStartedAt = .now
         activity = Activity(label: L("正在校验…"), progress: 0)
         let token = operationID
-        defer { if operationID == token { activity = nil } }
+        defer { if operationID == token { activity = nil; activityStartedAt = nil } }
         do {
             let problems = try await archive.verify(progress: progress)
             guard operationID == token, !Task.isCancelled else { return }
@@ -739,10 +782,11 @@ final class DocumentSession {
     private func apply(_ plan: EditPlan) async {
         guard let archive else { return }
         isEditing = true
+        activityStartedAt = .now
         activity = Activity(label: L("正在修改压缩包…"), progress: nil)
         let token = operationID
         defer {
-            if operationID == token { activity = nil; isEditing = false }
+            if operationID == token { activity = nil; activityStartedAt = nil; isEditing = false }
         }
         let keep = entryIDs(for: selection)
         do {

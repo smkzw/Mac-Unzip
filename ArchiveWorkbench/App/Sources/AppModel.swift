@@ -76,6 +76,23 @@ enum AppPreferences {
     }
 }
 
+/// Optional per-extraction overrides chosen inside the enhanced NSOpenPanel or quick destination menu.
+struct ExtractionOverrides: Sendable {
+    var folderPolicy: ContainingFolderPolicy?
+    var conflictPolicy: ConflictPolicy?
+    var revealAfterExtraction: Bool?
+
+    init(
+        folderPolicy: ContainingFolderPolicy? = nil,
+        conflictPolicy: ConflictPolicy? = nil,
+        revealAfterExtraction: Bool? = nil
+    ) {
+        self.folderPolicy = folderPolicy
+        self.conflictPolicy = conflictPolicy
+        self.revealAfterExtraction = revealAfterExtraction
+    }
+}
+
 /// Where the Extract button sends an archive or a selection.
 enum Target: Equatable {
     case besideArchive
@@ -157,12 +174,123 @@ enum Prompt: Identifiable {
     }
 }
 
+/// Target helper for the enhanced `NSOpenPanel` accessory view.
+@MainActor
+private final class OpenPanelAccessoryController: NSObject {
+    let createFolderCheckbox: NSButton
+    let folderNameField: NSTextField
+    let revealCheckbox: NSButton
+    let conflictPopup: NSPopUpButton
+    let view: NSView
+
+    private static let policyChoices: [AppPreferences.DefaultConflictPolicy] = [.ask, .keepBoth, .overwrite, .skip]
+
+    init(archiveName: String, selectionEmpty: Bool) {
+        createFolderCheckbox = NSButton(checkboxWithTitle: L("自动创建文件夹"), target: nil, action: nil)
+        let shouldCreate = selectionEmpty && AppPreferences.createContainingFolder
+        createFolderCheckbox.state = shouldCreate ? .on : .off
+
+        folderNameField = NSTextField(string: Naming.stem(of: archiveName))
+        folderNameField.font = .systemFont(ofSize: 12.5)
+        folderNameField.isEnabled = shouldCreate
+        folderNameField.placeholderString = L("文件夹名称")
+        folderNameField.translatesAutoresizingMaskIntoConstraints = false
+        folderNameField.widthAnchor.constraint(greaterThanOrEqualToConstant: 210).isActive = true
+
+        revealCheckbox = NSButton(checkboxWithTitle: L("完成后在 Finder 中显示"), target: nil, action: nil)
+        revealCheckbox.state = AppPreferences.revealAfterExtraction ? .on : .off
+
+        conflictPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        conflictPopup.font = .systemFont(ofSize: 12.5)
+        let labels = [L("每次询问"), L("保留两者"), L("覆盖已有"), L("跳过已有")]
+        conflictPopup.addItems(withTitles: labels)
+        if let idx = Self.policyChoices.firstIndex(of: AppPreferences.defaultConflictPolicy) {
+            conflictPopup.selectItem(at: idx)
+        }
+
+        let conflictLabel = NSTextField(labelWithString: L("文件冲突时"))
+        conflictLabel.font = .systemFont(ofSize: 12.5)
+        conflictLabel.textColor = .secondaryLabelColor
+
+        let row1 = NSStackView(views: [createFolderCheckbox, folderNameField])
+        row1.orientation = .horizontal
+        row1.alignment = .centerY
+        row1.spacing = 8
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let row2 = NSStackView(views: [revealCheckbox, spacer, conflictLabel, conflictPopup])
+        row2.orientation = .horizontal
+        row2.alignment = .centerY
+        row2.spacing = 8
+
+        let stack = NSStackView(views: [row1, row2])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 76))
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: container.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            row1.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32),
+            row2.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32),
+        ])
+        container.layoutSubtreeIfNeeded()
+        let fit = container.fittingSize
+        container.frame = NSRect(x: 0, y: 0, width: max(480, fit.width), height: max(76, fit.height))
+        view = container
+
+        super.init()
+        createFolderCheckbox.target = self
+        createFolderCheckbox.action = #selector(toggleFolderField)
+    }
+
+    @objc private func toggleFolderField() {
+        folderNameField.isEnabled = createFolderCheckbox.state == .on
+        if folderNameField.isEnabled {
+            folderNameField.window?.makeFirstResponder(folderNameField)
+        }
+    }
+
+    func makeOverrides(selectionEmpty: Bool) -> ExtractionOverrides {
+        let name = folderNameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let folderPolicy: ContainingFolderPolicy
+        if createFolderCheckbox.state == .on, !name.isEmpty, !name.contains("/") {
+            folderPolicy = .alwaysCreate(named: name)
+        } else {
+            folderPolicy = .extractLoose
+        }
+        let selectedIndex = conflictPopup.indexOfSelectedItem
+        let choice = Self.policyChoices.indices.contains(selectedIndex) ? Self.policyChoices[selectedIndex] : .ask
+        let conflictPolicy: ConflictPolicy
+        switch choice {
+        case .ask: conflictPolicy = .ask { await ConflictPrompt.decide($0) }
+        case .keepBoth: conflictPolicy = .keepBoth
+        case .overwrite: conflictPolicy = .overwrite
+        case .skip: conflictPolicy = .skip
+        }
+        return ExtractionOverrides(
+            folderPolicy: folderPolicy,
+            conflictPolicy: conflictPolicy,
+            revealAfterExtraction: revealCheckbox.state == .on
+        )
+    }
+}
+
 @MainActor
 @Observable
 final class AppModel {
     static let shared = AppModel()
 
     private let dropRouter = DropRouter()
+    let dropOverlay = DropOverlayState()
     let engine: ArchiveEngine
     private(set) var dragExports: [DragExportTaskView] = []
     func trackDragExport(_ session: DragExportSession, title: String, isEstimated: Bool) {
@@ -175,6 +303,9 @@ final class AppModel {
     private(set) var sessions: [DocumentSession] = []
     /// The tab in front; nil shows the welcome screen.
     var current: DocumentSession?
+    /// Incremented whenever preferences read by toolbar menus/buttons mutate.
+    private(set) var preferencesVersion = 0
+    func notifyPreferencesChanged() { preferencesVersion += 1 }
     @ObservationIgnored private var pendingPrompts: [Prompt] = []
     var prompt: Prompt? {
         didSet {
@@ -192,6 +323,11 @@ final class AppModel {
     }
     var toast: Toast?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
+
+    #if DEBUG
+    var debugShowcaseCapsule: ShowcaseCapsuleState?
+    var debugShowcaseConflict: ConflictDisplay?
+    #endif
 
     init(engine: ArchiveEngine = ArchiveEngine()) {
         self.engine = engine
@@ -279,21 +415,46 @@ final class AppModel {
 
     // MARK: Extraction
 
+    /// Smart containing folder policy for explicit folder targets (`folder:`):
+    /// avoids double-folder nesting when an archive already has a single top-level directory.
+    static func smartFolderPolicy(for session: DocumentSession, selection: Set<Int>) -> ContainingFolderPolicy {
+        guard selection.isEmpty, AppPreferences.createContainingFolder, let info = session.info else {
+            return .extractLoose
+        }
+        let sidecars = info.entries.filter { $0.isMacMetadataSidecar }.count
+        if info.topLevelItems.count == 1, sidecars == 0 {
+            if let single = info.singleTopLevelItem, single.isDirectory {
+                return .extractLoose
+            }
+            if info.singleTopLevelItem?.isDirectory == false {
+                return .extractLoose
+            }
+        }
+        return .alwaysCreate(named: Naming.stem(of: session.url.lastPathComponent))
+    }
+
     /// The Extract button: to the place the setting names, or wherever is picked.
     func extract(_ session: DocumentSession, selection: Set<Int>, askingWhere: Bool = false) {
         switch askingWhere ? AppPreferences.Destination.ask : AppPreferences.Destination.current {
         case .besideArchive:
             session.extract(selection: selection, to: .besideArchive)
         case let .folder(url):
-            session.extract(selection: selection, to: .folder(url))
+            extract(session, selection: selection, toFolder: url)
         case .ask:
-            askDestination(for: session, selection: selection) { target in session.extract(selection: selection, to: target) }
+            askDestination(for: session, selection: selection)
         }
     }
 
-    /// Asks for a folder: the archive goes into a new one named after it inside
-    /// the folder picked, a selection into the folder picked itself.
-    private func askDestination(for session: DocumentSession, selection: Set<Int>, then completion: @escaping (Target) -> Void) {
+    /// Quick extraction into a chosen folder (Desktop, Downloads, Documents, recent 3, or fixed folder).
+    func extract(_ session: DocumentSession, selection: Set<Int>, toFolder folder: URL) {
+        AppPreferences.recordExtractionDestination(folder)
+        notifyPreferencesChanged()
+        let overrides = ExtractionOverrides(folderPolicy: Self.smartFolderPolicy(for: session, selection: selection))
+        session.extract(selection: selection, to: .folder(folder), overrides: overrides)
+    }
+
+    /// Enhanced directory picker pre-positioned at the archive's parent folder with inline container, reveal, and conflict controls.
+    private func askDestination(for session: DocumentSession, selection: Set<Int>) {
         let panel = NSOpenPanel()
         panel.title = L("解压到…")
         panel.prompt = L("解压")
@@ -301,19 +462,28 @@ final class AppModel {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.directoryURL = session.url.deletingLastPathComponent()
-        panel.nameFieldLabel = L("解压到")
-        panel.nameFieldStringValue = Naming.stem(of: session.url.lastPathComponent)
+
+        let accessory = OpenPanelAccessoryController(archiveName: session.url.lastPathComponent, selectionEmpty: selection.isEmpty)
+        panel.accessoryView = accessory.view
+
         Task { @MainActor in
-            guard panel.runModal() == .OK, let folder = panel.url else { return }
+            let response: NSApplication.ModalResponse
+            if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+                response = await panel.beginSheetModal(for: window)
+            } else {
+                response = panel.runModal()
+            }
+            guard response == .OK, let folder = panel.url else { return }
             AppPreferences.recordExtractionDestination(folder)
-            let name = panel.nameFieldStringValue.trimmingCharacters(in: .whitespaces)
-            completion(name.isEmpty || !selection.isEmpty ? .folder(folder) : .newFolder(folder.appendingPathComponent(name, isDirectory: true)))
+            notifyPreferencesChanged()
+            let overrides = accessory.makeOverrides(selectionEmpty: selection.isEmpty)
+            session.extract(selection: selection, to: .folder(folder), overrides: overrides)
         }
     }
 
     /// What became of an extraction: a word of success, and the problems if any.
-    func extracted(_ outcome: ExtractionOutcome) {
-        if AppPreferences.revealAfterExtraction { reveal(outcome.destination) }
+    func extracted(_ outcome: ExtractionOutcome, revealOverride: Bool? = nil) {
+        if revealOverride ?? AppPreferences.revealAfterExtraction { reveal(outcome.destination) }
         let report = outcome.report
         let name = outcome.destination.lastPathComponent
         if report.isComplete {

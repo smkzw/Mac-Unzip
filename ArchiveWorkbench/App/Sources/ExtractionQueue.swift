@@ -28,7 +28,7 @@ final class ExtractionQueue: Identifiable {
     let id = UUID()
     private(set) var jobs: [Job]
     private(set) var isRunning = false
-    let destination: ExtractionDestination
+    private(set) var destination: ExtractionDestination
     private unowned let app: AppModel
     @ObservationIgnored private var worker: Task<Void, Never>?
 
@@ -37,6 +37,10 @@ final class ExtractionQueue: Identifiable {
         jobs = urls.map { Job(url: $0) }
         self.app = app
         start()
+    }
+
+    func setDestination(_ next: ExtractionDestination) {
+        destination = next
     }
 
     var doneCount: Int {

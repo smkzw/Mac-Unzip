@@ -1,5 +1,6 @@
 import AppKit
 import ArchiveKit
+import SwiftUI
 
 extension AppPreferences {
     enum DefaultConflictPolicy: String { case ask, keepBoth, overwrite, skip }
@@ -28,33 +29,42 @@ extension AppPreferences {
 enum ConflictPrompt {
     static func decide(_ item: ConflictItem) async -> ConflictDecision {
         guard !Task.isCancelled else { return .cancel }
-        let alert = NSAlert()
-        alert.messageText = L("目标已存在同名项目")
-        alert.informativeText = item.destination.path
-        alert.addButton(withTitle: L("保留两者"))
-        alert.addButton(withTitle: L("跳过"))
-        alert.addButton(withTitle: L("覆盖"))
-        alert.addButton(withTitle: L("取消"))
-        alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = L("应用到剩余冲突")
-        let response: NSApplication.ModalResponse
-        if let window = NSApp.keyWindow {
-            response = await withTaskCancellationHandler {
-                await alert.beginSheetModal(for: window)
-            } onCancel: {
-                Task { @MainActor in
-                    if let parent = alert.window.sheetParent { parent.endSheet(alert.window, returnCode: .cancel) }
+        guard let parent = NSApp.keyWindow ?? NSApp.mainWindow else { return .cancel }
+
+        @MainActor final class Box {
+            var sheet: NSWindow?
+            var resolved = false
+        }
+        let box = Box()
+
+        let decision = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<ConflictDecision, Never>) in
+                let hosting = NSHostingController(rootView: ConflictSheetView(item: item) { answer in
+                    guard !box.resolved else { return }
+                    box.resolved = true
+                    if let sheet = box.sheet {
+                        parent.endSheet(sheet)
+                    }
+                    continuation.resume(returning: answer)
+                })
+                let sheet = NSWindow(contentViewController: hosting)
+                sheet.styleMask = [.titled]
+                sheet.titleVisibility = .hidden
+                sheet.isReleasedWhenClosed = false
+                box.sheet = sheet
+                parent.beginSheet(sheet) { _ in
+                    guard !box.resolved else { return }
+                    box.resolved = true
+                    continuation.resume(returning: .cancel)
                 }
             }
-        } else { return .cancel }
-        guard !Task.isCancelled else { return .cancel }
-        let action: ConflictDecision.Action
-        switch response {
-        case .alertFirstButtonReturn: action = .keepBoth
-        case .alertSecondButtonReturn: action = .skip
-        case .alertThirdButtonReturn: action = .overwrite
-        default: action = .cancel
+        } onCancel: {
+            Task { @MainActor in
+                if let sheet = box.sheet, sheet.sheetParent != nil {
+                    parent.endSheet(sheet)
+                }
+            }
         }
-        return ConflictDecision(action, applyToRemaining: alert.suppressionButton?.state == .on)
+        return Task.isCancelled ? .cancel : decision
     }
 }

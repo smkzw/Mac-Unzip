@@ -1,6 +1,11 @@
 import AppKit
 import ArchiveKit
+import SwiftUI
 import UniformTypeIdentifiers
+
+extension Notification.Name {
+    static let macUnzipFocusSearch = Notification.Name("com.smkzw.MacUnzip.focusSearch")
+}
 
 /// Worded text: `L("已解压 %lld 个项目", count)`. The Chinese is the key;
 /// the string catalog holds the other languages.
@@ -42,10 +47,15 @@ enum Format {
         return formatter
     }()
 
+    private static let decimalCounter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        return formatter
+    }()
+
     private static let dates: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
         formatter.doesRelativeDateFormatting = false
         return formatter
     }()
@@ -56,7 +66,48 @@ enum Format {
 
     static func date(_ seconds: Int64?) -> String {
         guard let seconds else { return "—" }
-        return cache.value("d:\(seconds):\(Locale.current.identifier):\(TimeZone.current.identifier)") { dates.string(from: Date(timeIntervalSince1970: TimeInterval(seconds))) }
+        return cache.value("d:\(seconds):\(Locale.current.identifier):\(TimeZone.current.identifier)") {
+            dates.string(from: Date(timeIntervalSince1970: TimeInterval(seconds)))
+        }
+    }
+
+    static func kind(isDirectory: Bool, isSymlink: Bool, ext: String) -> String {
+        if isDirectory { return L("文件夹") }
+        if isSymlink { return L("链接") }
+        let key = ext.isEmpty ? "_empty" : ext
+        return cache.value("k:\(key):\(Locale.current.identifier)") {
+            if !ext.isEmpty, let description = UTType(filenameExtension: ext)?.localizedDescription, !description.isEmpty {
+                return description
+            }
+            return L("文稿")
+        }
+    }
+
+    static func rate(_ bytesPerSecond: Double) -> String {
+        "\(size(UInt64(max(0, bytesPerSecond.rounded()))))/s"
+    }
+
+    static func eta(_ seconds: Double) -> String {
+        let rounded = max(1, Int(seconds.rounded(.up)))
+        if rounded < 60 { return L("约 %lld 秒", rounded) }
+        let minutes = rounded / 60
+        let rest = rounded % 60
+        if minutes < 60 {
+            return rest == 0 ? L("约 %lld 分钟", minutes) : L("约 %lld 分 %lld 秒", minutes, rest)
+        }
+        return L("约 %lld 小时", (minutes + 30) / 60)
+    }
+
+    static func groupedInt(_ value: Int) -> String {
+        decimalCounter.string(from: NSNumber(value: value)) ?? String(value)
+    }
+
+    static func abbreviatedPath(_ url: URL) -> String {
+        let path = url.standardizedFileURL.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
+        return path
     }
 
     /// A ratio of two sizes as text: "63%".
@@ -237,8 +288,6 @@ enum Scratch {
     }
 }
 
-import SwiftUI
-
 /// Room between a dialog's buttons. Not a `Spacer`: in a sheet the system
 /// runs the buttons together and drops spacers between them. It takes the
 /// width there is and no height of its own, so that a dialog given more
@@ -265,5 +314,37 @@ actor ScratchWork {
         active += 1
         defer { active -= 1 }
         try await operation()
+    }
+}
+
+/// Shared deep cobalt circular count badge image used by both Table and Gallery drag sessions.
+@MainActor
+enum DragBadge {
+    static func badgeImage(count: Int) -> NSImage {
+        let text = Format.groupedInt(count) as NSString
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .bold)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: Theme.ns("inkOnAccent"),
+        ]
+        let textSize = text.size(withAttributes: attrs)
+        let diameter = max(22, ceil(textSize.width) + 12)
+        let height: CGFloat = 22
+        let size = NSSize(width: diameter, height: height)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let path = NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2)
+            Theme.ns("accent").setFill()
+            path.fill()
+            Theme.ns("inkOnAccent").withAlphaComponent(0.28).setStroke()
+            path.lineWidth = 1
+            path.stroke()
+            let origin = NSPoint(
+                x: (rect.width - textSize.width) / 2,
+                y: (rect.height - textSize.height) / 2
+            )
+            text.draw(at: origin, withAttributes: attrs)
+            return true
+        }
+        return image
     }
 }
