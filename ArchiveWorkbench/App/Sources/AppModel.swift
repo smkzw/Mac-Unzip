@@ -164,10 +164,32 @@ final class AppModel {
 
     private let dropRouter = DropRouter()
     let engine: ArchiveEngine
+    private(set) var dragExports: [DragExportTaskView] = []
+    func trackDragExport(_ session: DragExportSession, title: String, isEstimated: Bool) {
+        dragExports.removeAll { !$0.isCancellable }
+        dragExports.append(DragExportTaskView(title: title, session: session, isEstimated: isEstimated))
+    }
+    func dismissDragExport(_ id: UUID) {
+        dragExports.removeAll { $0.id == id && !$0.isCancellable }
+    }
     private(set) var sessions: [DocumentSession] = []
     /// The tab in front; nil shows the welcome screen.
     var current: DocumentSession?
-    var prompt: Prompt?
+    @ObservationIgnored private var pendingPrompts: [Prompt] = []
+    var prompt: Prompt? {
+        didSet {
+            if prompt == nil, !pendingPrompts.isEmpty {
+                Task { @MainActor [weak self] in
+                    await Task.yield()
+                    guard let self, self.prompt == nil, !self.pendingPrompts.isEmpty else { return }
+                    self.prompt = self.pendingPrompts.removeFirst()
+                }
+            }
+        }
+    }
+    func enqueuePrompt(_ next: Prompt) {
+        if prompt == nil { prompt = next } else { pendingPrompts.append(next) }
+    }
     var toast: Toast?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
@@ -215,9 +237,9 @@ final class AppModel {
 
     @discardableResult
     func receive(_ input: DropInput) -> Bool {
-        if case let .archiveDirectory(id, nodeID) = input.target,
-           let session = sessions.first(where: { $0.id == id }) {
-            return session.drop(input.urls, into: nodeID, batchID: input.batchID)
+        if case let .archiveDirectory(id, nodeID) = input.target {
+            guard let session = sessions.first(where: { $0.id == id }) else { return false }
+            return session.drop(input.urls, into: nodeID, batchID: input.batchID, expectedVersion: input.archiveVersion, modifiers: input.modifiers)
         }
         let plan = dropRouter.accept(input)
         guard plan.action != .reject else { return false }
@@ -225,7 +247,7 @@ final class AppModel {
         if plan.extractArchives && !archives.isEmpty { extractAll(archives) }
         else { for archive in archives { open(archive) } }
         let files = plan.affectedURLs.filter { !archives.contains($0) }
-        if !files.isEmpty { prompt = .create(CreateModel(inputs: files, in: self)) }
+        if !files.isEmpty { enqueuePrompt(.create(CreateModel(inputs: files, in: self))) }
         return true
     }
 
@@ -296,13 +318,14 @@ final class AppModel {
         let name = outcome.destination.lastPathComponent
         if report.isComplete {
             let skipped = report.skippedUnsafe + report.skippedLinks
-            let text = skipped > 0
+            var text = skipped > 0
                 ? L("已解压 %@，其中 %lld 个不安全的项目已跳过", name, skipped)
-                : L("已解压 %lld 个项目到“%@”", report.files, name)
+                : L("已解压 %lld 个项目到“%@”", report.publishedFiles, name)
+            if report.skippedConflicts > 0 { text += L("，跳过 %lld 个同名文件", report.skippedConflicts) }
             notify("checkmark.circle.fill", text, actionTitle: L("在 Finder 中显示")) { [reveal] in reveal(outcome.destination) }
         } else {
             var failure = Failure(
-                title: L("已解压 %lld 个项目，%lld 个未能解压", report.files, report.problems.count),
+                title: L("已解压 %lld 个项目，%lld 个未能解压", report.publishedFiles, report.problems.count),
                 message: L("压缩包可能有损坏，或磁盘空间不足。"), severity: .warning,
                 details: report.problems.prefix(12).map { $0.path.isEmpty ? $0.reason : "\($0.path)：\($0.reason)" }
             )
@@ -361,7 +384,7 @@ final class AppModel {
 
     /// Several archives, one after another, each next to where it is.
     func extractAll(_ urls: [URL], destination: ExtractionDestination = .besideArchive) {
-        prompt = .queue(ExtractionQueue(urls: urls, in: self, destination: destination))
+        enqueuePrompt(.queue(ExtractionQueue(urls: urls, in: self, destination: destination)))
     }
 
     /// An archive stored inside another one: unpacked for a moment, opened in its own tab.

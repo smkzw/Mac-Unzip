@@ -5,10 +5,15 @@ import XCTest
 
 @MainActor
 final class CoreV3Tests: XCTestCase {
-    func testDropPlansPreserveMixedFilesAndDeduplicateAcceptedBatch() {
+    func testDropPlansPreserveMixedFilesAndDeduplicateAcceptedBatch() throws {
         let router = DropRouter()
-        let zip = URL(fileURLWithPath: "/tmp/test.zip")
-        let text = URL(fileURLWithPath: "/tmp/test.txt")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let zip = root.appendingPathComponent("test.zip")
+        let text = root.appendingPathComponent("test.txt")
+        try Data().write(to: zip)
+        try Data().write(to: text)
         let session = UUID()
         let cases: [([URL], DropInput.Target, Bool, DropPlan.Action)] = [
             ([zip], .welcome, false, .openTabs),
@@ -17,6 +22,10 @@ final class CoreV3Tests: XCTestCase {
             ([text], .archiveDirectory(sessionID: session, nodeID: nil), false, .create),
             ([zip, text], .globalBlank, false, .mixed),
         ]
+        let stale = DropInput(batchID: "stale", urls: [text], target: .archiveDirectory(sessionID: session, nodeID: nil), archiveVersion: 2)
+        XCTAssertEqual(router.plan(stale, editable: true, archiveVersion: 3).action, .reject)
+        XCTAssertEqual(router.plan(stale, editable: true, archiveVersion: 2).action, .append)
+        XCTAssertEqual(router.plan(stale, editable: true, archiveVersion: 2).action, .append)
         for (urls, target, editable, action) in cases {
             let input = DropInput(batchID: UUID().uuidString, urls: urls, target: target, modifiers: .option)
             let plan = router.plan(input, editable: editable, archiveVersion: 7)
@@ -46,6 +55,27 @@ final class CoreV3Tests: XCTestCase {
         XCTAssertEqual(ThumbnailFailure.classify(ArchiveError.corrupted("image")), .failed)
     }
 
+    func testFormattingCacheIsStableUnderConcurrentScrolling() async {
+        let expected = Format.size(123456789) + Format.date(1720000000)
+        let values = await withTaskGroup(of: String.self, returning: [String].self) { group in
+            for _ in 0..<32 {
+                group.addTask {
+                    var value = ""
+                    for index in 0..<256 {
+                        _ = Format.size(UInt64(index))
+                        value = Format.size(123456789) + Format.date(1720000000)
+                    }
+                    return value
+                }
+            }
+            var values: [String] = []
+            for await value in group { values.append(value) }
+            return values
+        }
+        XCTAssertEqual(values.count, 32)
+        XCTAssertTrue(values.allSatisfy { $0 == expected })
+    }
+
     func testMetricsUnknownStalledAndSmoothed() {
         var metrics = TransferMetrics()
         let start = ContinuousClock.now
@@ -57,10 +87,7 @@ final class CoreV3Tests: XCTestCase {
         XCTAssertNil(metrics.update(ArchiveKit.Progress(completedBytes: 100, totalBytes: 1000), operationID: id, now: start.advanced(by: .seconds(2))).bytesPerSecond)
     }
 
-    func testPromisePasteboardReceiverProtocol() async throws {
-        guard ProcessInfo.processInfo.environment["MACUNZIP_RUN_RECEIVER_PROBE"] == "1" else {
-            throw XCTSkip("AppKit receiver asserts without a live dragging session on this OS; opt-in probe retained, live drag integration remains required")
-        }
+    func testReceiverRejectsCallsOutsideDraggingCallbacks() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -80,13 +107,9 @@ final class CoreV3Tests: XCTestCase {
         XCTAssertEqual(receivers.count, 1)
         let destination = root.appendingPathComponent("received", isDirectory: true)
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        let done = expectation(description: "promise received")
-        let queue = OperationQueue()
-        receivers[0].receivePromisedFiles(atDestination: destination, options: [:], operationQueue: queue) { url, error in
-            XCTAssertNil(error)
-            XCTAssertEqual(try? Data(contentsOf: url), Data("hello".utf8))
-            done.fulfill()
-        }
-        await fulfillment(of: [done], timeout: 10)
+        let reason = MUReceiverContextFailure(receivers[0], destination)
+        XCTAssertEqual(reason, "NSInternalInconsistencyException: receivePromisedFilesAtDestination:options:operationQueue:reader: can only be called during -prepareForDragOperation:, -performDragOperation:, and -concludeDragOperation:.")
+        // This is a negative AppKit lifecycle contract test, not a successful drag test.
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path), [])
     }
 }

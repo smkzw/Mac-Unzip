@@ -609,6 +609,7 @@ enum TarReader {
             let member = listing.entries[kept]
             kept += 1
             let isSelected = selection?.contains(member.id) ?? true
+            if isSelected { stats.setCurrentEntry(member.path) }
             if !isSelected || member.isUnsafe {
                 archive_read_data_skip(archive)
                 continue
@@ -653,14 +654,14 @@ enum TarReader {
                 lastReport = now
                 let snapshot = stats.snapshot
                 let done = UInt64(max(0, archive_filter_bytes(archive, 0)))
-                progress(Progress(completedBytes: min(done, compressedSize), totalBytes: compressedSize, completedItems: snapshot.files, totalItems: selected))
+                progress(Progress(completedBytes: min(done, compressedSize), totalBytes: compressedSize, completedItems: snapshot.files, totalItems: selected, currentEntryPath: stats.currentEntryPath))
             }
         }
         // Deepest first: a folder's time must not change while its children are written.
         for folder in folders.reversed() { root?.fixUp(folder.path, mode: folder.mode, modified: folder.modified) }
         if let stream, stream.wait() != 0, let failure = stream.failure { stats.addProblem("", failure) }
         let snapshot = stats.snapshot
-        progress(Progress(completedBytes: compressedSize, totalBytes: compressedSize, completedItems: snapshot.files, totalItems: selected))
+        progress(Progress(completedBytes: compressedSize, totalBytes: compressedSize, completedItems: snapshot.files, totalItems: selected, currentEntryPath: stats.currentEntryPath))
         return snapshot
     }
 

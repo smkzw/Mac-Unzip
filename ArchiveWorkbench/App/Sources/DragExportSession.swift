@@ -3,11 +3,12 @@ import Foundation
 
 /// Owned by promise delegates, independently of the originating tab.
 actor DragExportSession {
-    enum State: Sendable { case waiting, extracting, ready, cancelled, failed }
+    enum State: Sendable { case waiting, extracting, ready, completed, cancelled, failed }
     let id = UUID()
     private let archive: OpenArchive
     private let selection: Set<Int>
     private var preparation: Task<URL, Error>?
+    private var deliveries: [UUID: Task<Void, Error>] = [:]
     private var staging: URL?
     private var pendingPaths: Set<String>
     private(set) var state: State = .waiting
@@ -17,21 +18,31 @@ actor DragExportSession {
         pendingPaths = paths
         self.archive = archive
         self.selection = selection
+        let entries = archive.info.entries.filter { selection.contains($0.id) && !$0.isDirectory }
+        progress = ArchiveKit.Progress(totalBytes: entries.reduce(0) { $0 &+ $1.size }, totalItems: entries.count)
     }
 
     deinit {
         preparation?.cancel()
+        for delivery in deliveries.values { delivery.cancel() }
         if let staging { try? FileManager.default.removeItem(at: staging) }
     }
 
     func cancel() {
+        guard state == .waiting || state == .extracting || state == .ready else { return }
         state = .cancelled
         preparation?.cancel()
+        for delivery in deliveries.values { delivery.cancel() }
         if let staging { try? FileManager.default.removeItem(at: staging) }
         staging = nil
     }
 
-    private func update(_ value: ArchiveKit.Progress) { progress = value }
+    struct Snapshot: Sendable { let state: State; let progress: ArchiveKit.Progress? }
+    func snapshot() -> Snapshot { Snapshot(state: state, progress: progress) }
+    private func update(_ value: ArchiveKit.Progress) {
+        guard state == .extracting || state == .ready else { return }
+        progress = value
+    }
 
     func write(path: String, folder: Bool, to destination: URL) async throws {
         guard state != .cancelled else { throw ArchiveError.cancelled }
@@ -66,17 +77,30 @@ actor DragExportSession {
             let source = root.appendingPathComponent(path)
             let temporary = destination.deletingLastPathComponent().appendingPathComponent(".macunzip-promise-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: temporary) }
-            if selection.isEmpty && folder {
-                try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false)
-            } else {
-                try FileManager.default.copyItem(at: source, to: temporary)
+            let deliveryID = UUID()
+            let empty = selection.isEmpty && folder
+            let copying = Task.detached {
+                try Task.checkCancellation()
+                if empty { try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false) }
+                else { try FileManager.default.copyItem(at: source, to: temporary) }
+                try Task.checkCancellation()
             }
+            deliveries[deliveryID] = copying
+            defer { deliveries[deliveryID] = nil }
+            try await withTaskCancellationHandler { try await copying.value } onCancel: { copying.cancel() }
+            guard state != .cancelled else { throw ArchiveError.cancelled }
             try Task.checkCancellation()
             try FileManager.default.moveItem(at: temporary, to: destination)
             pendingPaths.remove(path)
             if pendingPaths.isEmpty {
                 try? FileManager.default.removeItem(at: root)
                 staging = nil
+                if var value = progress {
+                    value.completedBytes = value.totalBytes
+                    value.completedItems = value.totalItems
+                    progress = value
+                }
+                state = .completed
             }
         } catch {
             if state != .cancelled { state = .failed }

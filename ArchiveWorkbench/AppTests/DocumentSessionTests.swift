@@ -1,3 +1,4 @@
+import AppKit
 import ArchiveKit
 import UniformTypeIdentifiers
 import XCTest
@@ -335,6 +336,163 @@ final class DocumentSessionTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(try names(in: destination), [])
         XCTAssertFalse(session.busy)
+    }
+
+    func testControlledOldAdoptionCannotOverwriteNewOperation() async throws {
+        let session = try await opened(try await fixture("ordered"))
+        var continuation: CheckedContinuation<Void, Never>?
+        var oldToken: UUID?
+        var finishedTokens = Set<UUID>()
+        session.adoptionDidFinish = { finishedTokens.insert($0) }
+        session.beforeAdoption = { token in
+            if oldToken == nil {
+                oldToken = token
+                await withCheckedContinuation { continuation = $0 }
+            }
+        }
+        session.reopen(encoding: .automatic)
+        try await settle(until: { continuation != nil })
+        let version = session.archiveVersion
+        session.reopen(encoding: .automatic)
+        let newest = session.operationID
+        try await settle(until: { session.archiveVersion > version && session.isReady })
+        let committedVersion = session.archiveVersion
+        let committedRows = session.rows
+        let resume = continuation
+        continuation = nil
+        resume?.resume()
+        try await settle(until: { oldToken.map { finishedTokens.contains($0) } == true })
+        XCTAssertNotEqual(oldToken, newest)
+        XCTAssertEqual(session.operationID, newest)
+        XCTAssertEqual(session.archiveVersion, committedVersion)
+        XCTAssertEqual(session.rows, committedRows)
+        XCTAssertFalse(session.busy)
+    }
+
+    func testGalleryFilteringDoesNotClaimSearchWasTruncated() async throws {
+        let session = try await opened(try await fixture("search"))
+        session.viewMode = .gallery
+        session.searchText = "docs"
+        try await settle(until: { session.matches != nil })
+        XCTAssertGreaterThan(session.matches ?? 0, session.rows.count)
+        XCTAssertFalse(session.isSearchTruncated)
+    }
+
+    func testOptionMixedBatchKeepsBothPromptsInOrder() async throws {
+        let zip = try await fixture("mixed")
+        let file = root.appendingPathComponent("input.txt")
+        try Data("input".utf8).write(to: file)
+        XCTAssertTrue(app.receive(DropInput(batchID: "mixed", urls: [zip, file], target: .welcome, modifiers: .option)))
+        guard case .queue = app.prompt else { return XCTFail("extraction queue must appear first") }
+        app.prompt = nil
+        try await settle(until: { if case .create = app.prompt { return true }; return false })
+    }
+
+    func testMultiPromiseNormalizationSurvivesTabCloseAndPublishesEmptyFolders() async throws {
+        let source = root.appendingPathComponent("payload")
+        for dir in ["a/deep", "b", "empty"] {
+            try FileManager.default.createDirectory(at: source.appendingPathComponent(dir), withIntermediateDirectories: true)
+        }
+        try Data("first".utf8).write(to: source.appendingPathComponent("a/deep/same.txt"))
+        try Data("second".utf8).write(to: source.appendingPathComponent("b/same.txt"))
+        let zip = try await app.engine.create(CreationRequest(folder: root, name: "promises", format: .sevenZip, inputs: [source])).archives[0]
+        let session = try await opened(zip)
+        let tree = try XCTUnwrap(session.tree)
+        let parent = try XCTUnwrap(tree.nodes.indices.first { tree.nodes[$0].path.hasSuffix("/a") })
+        let child = try XCTUnwrap(tree.nodes.indices.first { tree.nodes[$0].path.hasSuffix("a/deep/same.txt") })
+        let other = try XCTUnwrap(tree.nodes.indices.first { tree.nodes[$0].path.hasSuffix("b/same.txt") })
+        let empty = try XCTUnwrap(tree.nodes.indices.first { tree.nodes[$0].path.hasSuffix("/empty") })
+        session.selection = [parent, child, other, empty]
+        XCTAssertNil(session.promise(for: child))
+        let providers = try [parent, other, empty].map { try XCTUnwrap(session.promise(for: $0)) }
+        let task = try XCTUnwrap(app.dragExports.last)
+        session.close()
+        let output = root.appendingPathComponent("delivered", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        for (index, name) in ["a", "same.txt", "empty"].enumerated() {
+            let delegate = try XCTUnwrap(providers[index].delegate as? EntryPromise)
+            try await delegate.filePromiseProvider(NSFilePromiseProvider(fileType: providers[index].fileType, delegate: delegate), writePromiseTo: output.appendingPathComponent(name))
+        }
+        XCTAssertEqual(try String(contentsOf: output.appendingPathComponent("a/deep/same.txt"), encoding: .utf8), "first")
+        XCTAssertEqual(try String(contentsOf: output.appendingPathComponent("same.txt"), encoding: .utf8), "second")
+        XCTAssertEqual(try names(in: output.appendingPathComponent("empty")), [])
+        XCTAssertEqual(try names(in: output), ["a", "empty", "same.txt"])
+        try await settle(until: { task.state == .completed })
+        XCTAssertEqual(task.fraction, 1)
+        XCTAssertFalse(task.isCancellable)
+    }
+
+    func testDuplicateNamesUseExactlyTheReceiversFinalNames() async throws {
+        let source = root.appendingPathComponent("duplicates")
+        for name in ["a", "b"] {
+            let folder = source.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(name.utf8).write(to: folder.appendingPathComponent("same.txt"))
+        }
+        let zip = try await app.engine.create(CreationRequest(folder: root, name: "duplicates", format: .zip, inputs: [source])).archives[0]
+        let session = try await opened(zip)
+        let entries = try XCTUnwrap(session.info).entries.filter { $0.name == "same.txt" }.sorted { $0.path < $1.path }
+        session.selection = Set(entries.map(\.id))
+        let output = root.appendingPathComponent("duplicate-output")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        for (index, entry) in entries.enumerated() {
+            let provider = try XCTUnwrap(session.promise(for: entry.id))
+            let delegate = try XCTUnwrap(provider.delegate as? EntryPromise)
+            let finalName = index == 0 ? "same.txt" : "same 2.txt"
+            try await delegate.filePromiseProvider(NSFilePromiseProvider(fileType: provider.fileType, delegate: delegate), writePromiseTo: output.appendingPathComponent(finalName))
+        }
+        XCTAssertEqual(try String(contentsOf: output.appendingPathComponent("same.txt"), encoding: .utf8), "a")
+        XCTAssertEqual(try String(contentsOf: output.appendingPathComponent("same 2.txt"), encoding: .utf8), "b")
+        XCTAssertEqual(try names(in: output), ["same 2.txt", "same.txt"])
+    }
+
+    func testLockedDragUnlocksAndCancellationPublishesNothing() async throws {
+        let session = try await opened(try await fixture("locked-drag", password: "test123"))
+        let node = try XCTUnwrap(session.rows.first)
+        XCTAssertNil(session.promise(for: node.id))
+        let version = session.archiveVersion
+        session.unlock(with: "test123")
+        try await settle(until: { session.archiveVersion > version && session.canDragOut })
+        let provider = try XCTUnwrap(session.promise(for: node.id))
+        let delegate = try XCTUnwrap(provider.delegate as? EntryPromise)
+        let export = try XCTUnwrap(delegate.exportSession)
+        let delivered = root.appendingPathComponent("unlocked")
+        try await delegate.filePromiseProvider(NSFilePromiseProvider(fileType: provider.fileType, delegate: delegate), writePromiseTo: delivered)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: delivered.appendingPathComponent("README.md").path))
+        session.endDrag()
+        let cancelled = try XCTUnwrap(session.promise(for: node.id))
+        let cancelledDelegate = try XCTUnwrap(cancelled.delegate as? EntryPromise)
+        await cancelledDelegate.exportSession?.cancel()
+        let missing = root.appendingPathComponent("cancelled")
+        do { try await cancelledDelegate.filePromiseProvider(NSFilePromiseProvider(fileType: cancelled.fileType, delegate: cancelledDelegate), writePromiseTo: missing); XCTFail("cancel must fail") }
+        catch { XCTAssertEqual(error as? ArchiveError, .cancelled) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: missing.path))
+        let snapshot = await export.snapshot()
+        XCTAssertEqual(snapshot.state, .completed)
+    }
+
+    func testCorruptFolderPromiseDoesNotPublishPartialDirectory() async throws {
+        let zip = try await fixture("broken")
+        var bytes = try Data(contentsOf: zip)
+        for index in 0..<(bytes.count - 46) where Array(bytes[index..<index+4]) == [0x50, 0x4b, 0x01, 0x02] {
+            let size = UInt32(bytes[index+24]) | UInt32(bytes[index+25]) << 8 | UInt32(bytes[index+26]) << 16 | UInt32(bytes[index+27]) << 24
+            if size > 0 { bytes[index+16] ^= 0xff; break }
+        }
+        try bytes.write(to: zip)
+        let session = try await opened(zip)
+        let node = try XCTUnwrap(session.rows.first)
+        let provider = try XCTUnwrap(session.promise(for: node.id))
+        let delegate = try XCTUnwrap(provider.delegate as? EntryPromise)
+        let output = root.appendingPathComponent("must-not-exist")
+        do { try await delegate.filePromiseProvider(NSFilePromiseProvider(fileType: provider.fileType, delegate: delegate), writePromiseTo: output); XCTFail("partial folder must not publish") }
+        catch { XCTAssertFalse(FileManager.default.fileExists(atPath: output.path)) }
+        let direct = EntryPromise(archive: try XCTUnwrap(session.archive), ids: session.entryIDs(for: [node.id]), name: node.name, folder: true, path: node.path)
+        let directOutput = root.appendingPathComponent("direct-must-not-exist")
+        do {
+            try await direct.filePromiseProvider(NSFilePromiseProvider(fileType: UTType.folder.identifier, delegate: direct), writePromiseTo: directOutput)
+            XCTFail("direct folder delegate must not publish partial data")
+        } catch { XCTAssertFalse(FileManager.default.fileExists(atPath: directOutput.path)) }
+        XCTAssertFalse(try names(in: root).contains { $0.hasPrefix(".macunzip-") })
     }
 
     // MARK: Extracting

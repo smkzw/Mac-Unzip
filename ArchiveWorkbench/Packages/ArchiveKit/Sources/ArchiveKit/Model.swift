@@ -244,6 +244,10 @@ public struct EntryProblem: Hashable, Sendable {
 /// What one extraction produced.
 public struct ExtractionReport: Hashable, Sendable {
     public var files = 0
+    /// Files actually published, excluding conflicts explicitly skipped.
+    public var publishedFiles = 0
+    /// Regular files skipped by a conflict decision (including files under a skipped directory).
+    public var skippedConflicts = 0
     public var bytes: UInt64 = 0
     /// Files renamed because they collided case-insensitively (`A.txt` + `a.txt`).
     public var renamed = 0

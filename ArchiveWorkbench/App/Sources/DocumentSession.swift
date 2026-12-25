@@ -65,7 +65,7 @@ final class DocumentSession {
     private(set) var rowsVersion = 0
     /// Nil while browsing, the number of matches while searching.
     private(set) var matches: Int?
-    var isSearchTruncated: Bool { (matches ?? 0) > rows.count }
+    private(set) var isSearchTruncated = false
     private(set) var archiveVersion = 0
     @ObservationIgnored private var dragExport: (version: Int, selection: Set<Int>, session: DragExportSession)?
     private(set) var operationID = UUID()
@@ -185,9 +185,19 @@ final class DocumentSession {
     /// Files dropped on the list: archives open in tabs, anything else joins
     /// this archive when it can be changed.
     private let dropRouter = DropRouter()
-    func drop(_ items: [URL], into directory: Int? = nil, batchID: String = UUID().uuidString) -> Bool {
-        let input = DropInput(batchID: batchID, urls: items, target: .archiveDirectory(sessionID: id, nodeID: directory ?? folder), modifiers: NSEvent.modifierFlags.contains(.option) ? .option : [])
-        let plan = dropRouter.accept(input, editable: isEditable && !busy, archiveVersion: archiveVersion)
+    func planDrop(_ input: DropInput) -> DropPlan {
+        if case let .archiveDirectory(sessionID, nodeID) = input.target,
+           sessionID != id || (nodeID != nil && tree?.node(nodeID!)?.isDirectory != true) {
+            return DropPlan(action: .reject, affectedURLs: input.urls, targetDirectory: nil,
+                            feedback: L("这些项目已失效或已处理，请重新拖入"), reason: "stale target", archiveVersion: archiveVersion, extractArchives: false)
+        }
+        return dropRouter.plan(input, editable: isEditable && !busy, archiveVersion: archiveVersion,
+                        directoryName: { if case let .archiveDirectory(_, nodeID) = input.target { return nodeID.flatMap { tree?.node($0)?.name } }; return nil }())
+    }
+    func drop(_ items: [URL], into directory: Int? = nil, batchID: String = UUID().uuidString, expectedVersion: Int? = nil, modifiers: DropInput.Modifiers? = nil) -> Bool {
+        let input = DropInput(batchID: batchID, urls: items, target: .archiveDirectory(sessionID: id, nodeID: directory ?? folder), modifiers: modifiers ?? (NSEvent.modifierFlags.contains(.option) ? .option : []), archiveVersion: expectedVersion)
+        guard planDrop(input).action != .reject else { return false }
+        let plan = dropRouter.accept(input, editable: isEditable && !busy, archiveVersion: archiveVersion, directoryName: directory.flatMap { tree?.node($0)?.name })
         guard plan.action != .reject else { return false }
         let archives = plan.affectedURLs.filter { !AppModel.isDirectory($0) && ArchiveFileTypes.isArchive($0) }
         let files = plan.affectedURLs.filter { !archives.contains($0) }
@@ -250,8 +260,17 @@ final class DocumentSession {
     }
 
     /// Takes a listing as it is now: after opening, unlocking or an edit.
+    #if DEBUG
+    @ObservationIgnored var beforeAdoption: (@MainActor (UUID) async -> Void)?
+    @ObservationIgnored var adoptionDidFinish: (@MainActor (UUID) -> Void)?
+    #endif
+
     private func adopt(_ opened: OpenArchive) async {
         let token = operationID
+        #if DEBUG
+        defer { adoptionDidFinish?(token) }
+        await beforeAdoption?(token)
+        #endif
         let entries = opened.info.entries
         let built = await Task.detached(priority: .userInitiated) { EntryTree(entries: entries) }.value
         guard operationID == token, !Task.isCancelled else { return }
@@ -282,6 +301,7 @@ final class DocumentSession {
         guard let tree else {
             rows = []
             matches = nil
+            isSearchTruncated = false
             return
         }
         let listing = Listing(tree: tree, folder: folder, rule: sort, query: searchText.trimmingCharacters(in: .whitespacesAndNewlines), gallery: viewMode == .gallery)
@@ -289,7 +309,7 @@ final class DocumentSession {
         listingTask = Task { [weak self] in
             let made = await listing.made()
             guard let self, self.generation == current else { return }
-            self.show(made.rows, made.matches)
+            self.show(made.rows, made.matches, truncated: made.truncated)
         }
     }
 
@@ -300,16 +320,18 @@ final class DocumentSession {
         guard let tree else {
             rows = []
             matches = nil
+            isSearchTruncated = false
             return
         }
         let listing = Listing(tree: tree, folder: folder, rule: sort, query: searchText.trimmingCharacters(in: .whitespacesAndNewlines), gallery: viewMode == .gallery)
         let made = await listing.made()
         // A newer list was asked for while this one was made: that one is shown.
         guard generation == current else { return }
-        show(made.rows, made.matches)
+        show(made.rows, made.matches, truncated: made.truncated)
     }
 
-    private func show(_ rows: [Row], _ matches: Int?) {
+    private func show(_ rows: [Row], _ matches: Int?, truncated: Bool) {
+        isSearchTruncated = truncated
         self.rows = rows
         rowsVersion += 1
         self.matches = matches
@@ -404,12 +426,21 @@ final class DocumentSession {
     /// what cannot be written as it is: a link, an entry stored at an unsafe
     /// path, or anything of an archive still waiting for its password.
     func promise(for id: Int) -> NSFilePromiseProvider? {
-        if !canDragOut, info?.needsPassword == true { lock = Lock(attempts: wrongPasswords) }
+        if !canDragOut, info?.needsPassword == true {
+            lock = Lock(attempts: wrongPasswords)
+            operation = .load(encoding: encoding)
+        }
         if selection.contains(id), tree?.normalizedSelection(selection).contains(id) != true { return nil }
         guard canDragOut, let archive, let node = tree?.node(id), !node.isUnsafe, !node.isSymlink else { return nil }
-        let chosen = selection.contains(id) ? selection : [id]
+        let chosen = Set((selection.contains(id) ? selection : [id]).filter { candidate in
+            guard let node = tree?.node(candidate) else { return false }
+            return !node.isUnsafe && !node.isSymlink
+        })
         if dragExport?.version != archiveVersion || dragExport?.selection != chosen {
             dragExport = (archiveVersion, chosen, DragExportSession(archive: archive, selection: entryIDs(for: chosen), paths: Set((tree?.normalizedSelection(chosen) ?? []).compactMap { tree?.node($0)?.path })))
+        }
+        if let export = dragExport?.session, !app.dragExports.contains(where: { $0.id == export.id }) {
+            app.trackDragExport(export, title: name, isEstimated: info?.format == .sevenZip)
         }
         let promise = EntryPromise(
             archive: archive, ids: entryIDs(for: [id]), name: node.name, folder: node.isDirectory, path: node.path, exportSession: dragExport?.session
@@ -421,7 +452,10 @@ final class DocumentSession {
         return provider
     }
 
-    func endDrag() { dragExport = nil }
+    func endDrag(cancelled: Bool = false) {
+        if cancelled, let export = dragExport?.session { Task { await export.cancel() } }
+        dragExport = nil
+    }
 
     // MARK: Operations
 
@@ -737,11 +771,11 @@ private struct Listing {
     let query: String
     let gallery: Bool
 
-    func made() async -> (rows: [Row], matches: Int?) {
+    func made() async -> (rows: [Row], matches: Int?, truncated: Bool) {
         let worker = Task.detached(priority: .userInitiated) {
             let result = tree.searchResult(query)
             let ids = query.isEmpty ? tree.children(of: folder) : result.ids
-            return (rows: tree.rows(tree.sorted(gallery ? ids.filter(tree.isGalleryItem) : ids, by: rule)), matches: query.isEmpty ? nil : result.totalMatches)
+            return (rows: tree.rows(tree.sorted(gallery ? ids.filter(tree.isGalleryItem) : ids, by: rule)), matches: query.isEmpty ? nil : result.totalMatches, truncated: !query.isEmpty && result.isTruncated)
         }
         return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
     }

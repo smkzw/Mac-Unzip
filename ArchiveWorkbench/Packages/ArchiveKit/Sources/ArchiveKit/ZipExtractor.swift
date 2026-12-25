@@ -294,7 +294,7 @@ enum ParallelExtractor {
     private static func finish(
         _ stats: ExtractionStats, totalBytes: UInt64, items: Int, progress: @escaping ProgressHandler
     ) -> ExtractionReport {
-        progress(Progress(completedBytes: totalBytes, totalBytes: totalBytes, completedItems: items, totalItems: items))
+        progress(Progress(completedBytes: totalBytes, totalBytes: totalBytes, completedItems: items, totalItems: items, currentEntryPath: stats.currentEntryPath))
         return stats.snapshot
     }
 

@@ -63,6 +63,66 @@ final class ExtractionPolicyTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "new")
     }
 
+    func testPublishedAndSkippedCountsAndCancellationCleanup() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let zip = root.appendingPathComponent("archive.zip")
+        try Fixture.zip([.text("a.txt", "new"), .text("b.txt", "other")]).write(to: zip)
+        let archive = try await ArchiveEngine(configuration: .ephemeral).open(zip)
+        for (index, policy) in [ConflictPolicy.skip, .ask { _ in .skip }, .ask { _ in .cancel }].enumerated() {
+            let destination = root.appendingPathComponent("out\(index)")
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            try Data("old".utf8).write(to: destination.appendingPathComponent("a.txt"))
+            var options = ExtractOptions()
+            options.conflictPolicy = policy
+            do {
+                let result = try await archive.extract(to: .into(destination), options: options)
+                XCTAssertNotEqual(index, 2)
+                XCTAssertEqual(result.report.files, 2)
+                XCTAssertEqual(result.report.publishedFiles, 1)
+                XCTAssertEqual(result.report.skippedConflicts, 1)
+            } catch { XCTAssertEqual(index, 2); XCTAssertEqual(error as? ArchiveError, .cancelled) }
+            XCTAssertEqual(try String(contentsOf: destination.appendingPathComponent("a.txt"), encoding: .utf8), "old")
+            XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: destination.path).contains { $0.contains("macunzip-partial") })
+        }
+    }
+
+    func testIncompleteOverwriteDoesNotPublish() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var data = Fixture.zip([.text("a.txt", "first"), .text("b.txt", "second")])
+        let signature: [UInt8] = [0x50, 0x4b, 0x01, 0x02]
+        let index = try XCTUnwrap((0..<(data.count - 4)).first { Array(data[$0..<$0+4]) == signature })
+        data[index + 16] ^= 0xff
+        let zip = root.appendingPathComponent("bad.zip")
+        try data.write(to: zip)
+        let archive = try await ArchiveEngine(configuration: .ephemeral).open(zip)
+        let destination = root.appendingPathComponent("output")
+        var options = ExtractOptions(); options.conflictPolicy = .overwrite
+        do { _ = try await archive.extract(to: .folder(destination), options: options); XCTFail("incomplete overwrite") }
+        catch { XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path)) }
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: root.path).contains { $0.contains("macunzip-partial") })
+    }
+
+    func testLibarchiveProgressIncludesCurrentEntry() async throws {
+        final class Paths: @unchecked Sendable {
+            private let lock = NSLock()
+            private var storage: [String] = []
+            func record(_ progress: ArchiveKit.Progress) { lock.lock(); defer { lock.unlock() }; if let path = progress.currentEntryPath { storage.append(path) } }
+            var values: [String] { lock.lock(); defer { lock.unlock() }; return storage }
+        }
+        let (root, engine) = try Fixture.workspace()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = try Fixture.write(Fixture.gzip(Fixture.tar([.text("one.txt", "one"), .text("two.txt", "two")])), named: "test.tar.gz", in: root)
+        let archive = try await engine.open(url)
+        let paths = Paths()
+        _ = try await archive.extract(to: .folder(root.appendingPathComponent("out")), progress: { paths.record($0) })
+        XCTAssertEqual(paths.values.last, "two.txt")
+        XCTAssertFalse(paths.values.isEmpty)
+    }
+
     func testFolderPolicies() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

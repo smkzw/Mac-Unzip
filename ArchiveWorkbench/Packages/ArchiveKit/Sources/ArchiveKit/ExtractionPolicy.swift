@@ -42,6 +42,17 @@ public enum ConflictPolicy: Sendable {
 struct ConflictResolver {
     let policy: ConflictPolicy
     var remaining: ConflictDecision.Action?
+    private(set) var skippedConflicts = 0
+
+    private static func fileCount(_ url: URL) throws -> Int {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { throw ArchiveError.io("cannot count publication") }
+        if info.st_mode & S_IFMT == S_IFDIR {
+            return try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+                .reduce(0) { try $0 + fileCount($1) }
+        }
+        return info.st_mode & S_IFMT == S_IFREG ? 1 : 0
+    }
 
     mutating func place(_ source: URL, at destination: URL) async throws {
         try Task.checkCancellation()
@@ -78,7 +89,9 @@ struct ConflictResolver {
         try Task.checkCancellation()
         switch decision {
         case .cancel: throw ArchiveError.cancelled
-        case .skip: TreeRemoval.remove(source)
+        case .skip:
+            skippedConflicts += try Self.fileCount(source)
+            TreeRemoval.remove(source)
         case .keepBoth:
             for attempt in 2...10_000 {
                 let name = ExtractionRoot.uniquified(destination.lastPathComponent, attempt: attempt)

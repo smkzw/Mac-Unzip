@@ -19,7 +19,21 @@ private enum Wording {
     static let oneOfSomething = try! NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}.])1 (\\p{L}+)s(?![\\p{L}])")
 }
 
+private final class FormattedRows: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: String] = [:]
+    func value(_ key: String, make: () -> String) -> String {
+        lock.lock(); defer { lock.unlock() }
+        if let found = values[key] { return found }
+        let result = make()
+        if values.count >= 4096 { values.removeAll(keepingCapacity: true) }
+        values[key] = result
+        return result
+    }
+}
+
 enum Format {
+    private static let cache = FormattedRows()
     // Formatters are thread-safe at run time; the type system does not know.
     nonisolated(unsafe) private static let byteCounter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -37,11 +51,12 @@ enum Format {
     }()
 
     static func size(_ bytes: UInt64) -> String {
-        byteCounter.string(fromByteCount: Int64(clamping: bytes))
+        cache.value("s:\(bytes):\(Locale.current.identifier)") { byteCounter.string(fromByteCount: Int64(clamping: bytes)) }
     }
 
     static func date(_ seconds: Int64?) -> String {
-        seconds.map { dates.string(from: Date(timeIntervalSince1970: TimeInterval($0))) } ?? "—"
+        guard let seconds else { return "—" }
+        return cache.value("d:\(seconds):\(Locale.current.identifier):\(TimeZone.current.identifier)") { dates.string(from: Date(timeIntervalSince1970: TimeInterval(seconds))) }
     }
 
     /// A ratio of two sizes as text: "63%".

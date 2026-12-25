@@ -2739,6 +2739,127 @@
           }
         }
       }
+    },
+    "这些项目已失效或已处理，请重新拖入": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These items are unavailable or already handled. Drag them again."
+          }
+        }
+      }
+    },
+    "释放以批量解压 %lld 个压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to extract %lld archives"
+          }
+        }
+      }
+    },
+    "释放以打开「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to open “%@”"
+          }
+        }
+      }
+    },
+    "释放以在新标签打开 %lld 个压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to open %lld archives in new tabs"
+          }
+        }
+      }
+    },
+    "释放以添加到文件夹「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to add to folder “%@”"
+          }
+        }
+      }
+    },
+    "释放以添加到当前目录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to add to the current folder"
+          }
+        }
+      }
+    },
+    "当前格式仅支持只读浏览，释放将用这 %lld 个项目创建新压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This archive is read-only. Drop to create a new archive from these %lld items."
+          }
+        }
+      }
+    },
+    "释放以用这 %lld 个项目创建压缩包": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to create an archive from these %lld items"
+          }
+        }
+      }
+    },
+    "释放以先批量解压 %lld 个压缩包，再处理 %lld 个普通项目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to extract %lld archives, then handle %lld other items"
+          }
+        }
+      }
+    },
+    "释放以打开 %lld 个压缩包，并处理 %lld 个普通项目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to open %lld archives and handle %lld other items"
+          }
+        }
+      }
+    },
+    "，跳过 %lld 个同名文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "; skipped %lld conflicting files"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

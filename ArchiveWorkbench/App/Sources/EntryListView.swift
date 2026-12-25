@@ -481,19 +481,28 @@ struct EntryTableRepresentable: NSViewRepresentable {
             return session.promise(for: rows[row].id)
         }
 
+        private var validatedBatch: (id: String, version: Int)?
+
         func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int, proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
             let urls = (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-            return urls.isEmpty ? [] : .copy
+            let batchID = String(info.draggingSequenceNumber)
+            if validatedBatch?.id != batchID { validatedBatch = (batchID, session.archiveVersion) }
+            let target = operation == .on && rows.indices.contains(row) && rows[row].isDirectory ? rows[row].id : session.folder
+            let input = DropInput(batchID: batchID, urls: urls, target: .archiveDirectory(sessionID: session.id, nodeID: target), modifiers: NSEvent.modifierFlags.contains(.option) ? .option : [], archiveVersion: validatedBatch?.version)
+            return session.planDrop(input).action == .reject ? [] : .copy
         }
 
         func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation operation: NSTableView.DropOperation) -> Bool {
             let urls = (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
             let target = operation == .on && rows.indices.contains(row) && rows[row].isDirectory ? rows[row].id : session.folder
-            return session.drop(urls, into: target, batchID: String(info.draggingSequenceNumber))
+            let batchID = String(info.draggingSequenceNumber)
+            guard validatedBatch?.id == batchID else { return false }
+            defer { validatedBatch = nil }
+            return session.drop(urls, into: target, batchID: batchID, expectedVersion: validatedBatch?.version)
         }
 
         func tableView(_ tableView: NSTableView, draggingSession: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-            session.endDrag()
+            session.endDrag(cancelled: operation.isEmpty)
         }
 
         // MARK: Actions

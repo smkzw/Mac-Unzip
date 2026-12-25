@@ -110,6 +110,7 @@ targets:
       - target: MacUnzip
     settings:
       base:
+        SWIFT_OBJC_BRIDGING_HEADER: AppTests/PromiseReceiverBridge.h
         GENERATE_INFOPLIST_FILE: YES
 schemes:
   MacUnzip:

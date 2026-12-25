@@ -312,7 +312,9 @@ public struct OpenArchive: Sendable {
             }
         }
         let final = try await Self.publishWithPolicy(staging, layout: layout, policy: options.conflictPolicy, otherwise: report.problems.first?.reason)
-        return ExtractionOutcome(destination: final, report: report)
+        report.skippedConflicts = final.skipped
+        report.publishedFiles = max(0, report.files - final.skipped)
+        return ExtractionOutcome(destination: final.destination, report: report)
         }
     }
 
@@ -439,9 +441,9 @@ public struct OpenArchive: Sendable {
         return candidate
     }
 
-    private static func publishWithPolicy(_ staging: URL, layout: Layout, policy: ConflictPolicy, otherwise reason: String?) async throws -> URL {
+    private static func publishWithPolicy(_ staging: URL, layout: Layout, policy: ConflictPolicy, otherwise reason: String?) async throws -> (destination: URL, skipped: Int) {
         // Preserve the established safe merge behavior for the default policy.
-        if case .keepBoth = policy { return try publish(staging, layout: layout, otherwise: reason) }
+        if case .keepBoth = policy { return (try publish(staging, layout: layout, otherwise: reason), 0) }
         let items = try FileManager.default.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil).sorted { $0.path < $1.path }
         guard let first = items.first else { throw ArchiveError.corrupted(reason ?? "nothing was extracted") }
         var resolver = ConflictResolver(policy: policy)
@@ -449,16 +451,16 @@ public struct OpenArchive: Sendable {
         case .folder:
             let target = layout.parent.appendingPathComponent(layout.name)
             try await resolver.place(staging, at: target)
-            return target
+            return (target, resolver.skippedConflicts)
         case .single:
             let target = layout.parent.appendingPathComponent(layout.name)
             try await resolver.place(first, at: target)
-            return target
+            return (target, resolver.skippedConflicts)
         case .loose:
             for source in items {
                 try await resolver.place(source, at: layout.parent.appendingPathComponent(source.lastPathComponent))
             }
-            return layout.parent
+            return (layout.parent, resolver.skippedConflicts)
         }
     }
 
