@@ -1,0 +1,33 @@
+Test Suite 'All tests' started at 2026-12-25 10:11:53.717.
+Test Suite 'ArchiveKitTests.xctest' started at 2026-12-25 10:11:53.719.
+Test Suite 'CacheAndBudgetTests' started at 2026-12-25 10:11:53.719.
+Test Suite 'CacheAndBudgetTests' passed at 2026-12-25 10:11:53.987.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.267 (0.268) seconds
+Test Suite 'CreateAndEditTests' started at 2026-12-25 10:11:53.987.
+Test Suite 'CreateAndEditTests' passed at 2026-12-25 10:11:56.097.
+	 Executed 13 tests, with 0 failures (0 unexpected) in 2.108 (2.110) seconds
+Test Suite 'EncryptionTests' started at 2026-12-25 10:11:56.097.
+Test Suite 'EncryptionTests' passed at 2026-12-25 10:11:56.138.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.041 (0.041) seconds
+Test Suite 'LayoutTests' started at 2026-12-25 10:11:56.138.
+Test Suite 'LayoutTests' passed at 2026-12-25 10:11:56.318.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.179 (0.180) seconds
+Test Suite 'Phase3Tests' started at 2026-12-25 10:11:56.318.
+Test Suite 'Phase3Tests' passed at 2026-12-25 10:11:56.474.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.156 (0.157) seconds
+Test Suite 'SevenZipTests' started at 2026-12-25 10:11:56.474.
+Test Suite 'SevenZipTests' passed at 2026-12-25 10:11:57.052.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.577 (0.578) seconds
+Test Suite 'TarTests' started at 2026-12-25 10:11:57.052.
+Test Suite 'TarTests' passed at 2026-12-25 10:11:57.169.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.117 (0.117) seconds
+Test Suite 'ZipTests' started at 2026-12-25 10:11:57.170.
+Test Suite 'ZipTests' passed at 2026-12-25 10:12:14.252.
+	 Executed 17 tests, with 0 failures (0 unexpected) in 17.081 (17.083) seconds
+Test Suite 'ArchiveKitTests.xctest' passed at 2026-12-25 10:12:14.252.
+	 Executed 71 tests, with 0 failures (0 unexpected) in 20.524 (20.533) seconds
+Test Suite 'All tests' passed at 2026-12-25 10:12:14.252.
+	 Executed 71 tests, with 0 failures (0 unexpected) in 20.524 (20.535) seconds
+Native-only RAR listing: ["test.txt", "testlink", "testdir/test.txt", "testdir", "testemptydir"]
+Native-only encrypted 7z fallback: corrupted(The archive header is encrypted, but currently not supported)
+Native-only encrypted 7z fallback: passwordRequired

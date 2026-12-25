@@ -1,0 +1,28 @@
+2026-12-25 10:11:54.809 appintentsmetadataprocessor[96633:302136425] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+2026-12-25 10:11:55.079 appintentsmetadataprocessor[96639:302136477] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+2026-12-25 10:11:55.307 appintentsmetadataprocessor[96681:302136597] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+Test Suite 'All tests' started at 2026-12-25 10:11:56.779.
+Test Suite 'MacUnzipTests.xctest' started at 2026-12-25 10:11:56.780.
+Test Suite 'AppLaunchTests' started at 2026-12-25 10:11:56.780.
+Test Suite 'AppLaunchTests' passed at 2026-12-25 10:11:56.784.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'DocumentSessionTests' started at 2026-12-25 10:11:56.784.
+Test Suite 'DocumentSessionTests' passed at 2026-12-25 10:12:03.015.
+	 Executed 24 tests, with 0 failures (0 unexpected) in 6.222 (6.231) seconds
+Test Suite 'EntryTreeTests' started at 2026-12-25 10:12:03.015.
+Test Suite 'EntryTreeTests' passed at 2026-12-25 10:12:03.025.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.007 (0.010) seconds
+Test Suite 'FileTypeTests' started at 2026-12-25 10:12:03.025.
+Test Suite 'FileTypeTests' passed at 2026-12-25 10:12:03.037.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.011 (0.012) seconds
+Test Suite 'PreviewPageTests' started at 2026-12-25 10:12:03.037.
+Test Suite 'PreviewPageTests' passed at 2026-12-25 10:12:03.072.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.035 (0.035) seconds
+Test Suite 'ThemeTests' started at 2026-12-25 10:12:03.073.
+Test Suite 'ThemeTests' passed at 2026-12-25 10:12:03.077.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
+Test Suite 'MacUnzipTests.xctest' passed at 2026-12-25 10:12:03.077.
+	 Executed 47 tests, with 0 failures (0 unexpected) in 6.282 (6.298) seconds
+Test Suite 'All tests' passed at 2026-12-25 10:12:03.077.
+	 Executed 47 tests, with 0 failures (0 unexpected) in 6.282 (6.298) seconds
+** TEST SUCCEEDED **
