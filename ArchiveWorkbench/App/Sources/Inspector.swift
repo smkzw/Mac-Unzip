@@ -243,7 +243,13 @@ struct PreviewPane: View {
             HStack(spacing: 8) {
                 Button(L("打开")) { session.enter(id) }
                 Spacer(minLength: 4)
-                Button(L("解压到…")) { session.extractSingleElsewhere(id) }
+                Button {
+                    session.extractSingleElsewhere(id)
+                } label: {
+                    Text(L("解压到…"))
+                        .background(EnabledStateAnchor(id: "preview.directoryExtract"))
+                }
+                .disabled(!session.canOperate)
             }
             .buttonStyle(SecondaryButtonStyle())
             .padding(.horizontal, 12)
@@ -375,6 +381,15 @@ struct PreviewPane: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.dataSubtle)
+    }
+
+    private struct EnabledStateAnchor: View {
+        @Environment(\.isEnabled) private var isEnabled
+        let id: String
+
+        var body: some View {
+            ToolbarFrameAnchor(id: id, value: isEnabled ? "enabled" : "disabled")
+        }
     }
 
     private struct MetaCell: View {
@@ -739,26 +754,23 @@ struct QuickLookPreview: NSViewRepresentable {
 
 struct GalleryView: View {
     @Bindable var session: DocumentSession
-    @State private var gridWidth: CGFloat = 0
     @State private var focusRequestID: Int?
 
-    private var columnsPerRow: Int {
-        max(1, Int(floor((max(128, gridWidth - 32) + 12) / (128 + 12))))
+    static func columnsPerRow(for width: CGFloat) -> Int {
+        max(1, Int(floor((max(128, width - 32) + 12) / (128 + 12))))
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                        .contentShape(.rect)
-                        .onTapGesture { session.selection = [] }
+        GeometryReader { geometry in
+            let columns = Self.columnsPerRow(for: geometry.size.width)
+            ScrollViewReader { proxy in
+                ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 128, maximum: 164), spacing: 12)], alignment: .leading, spacing: 12) {
                         ForEach(session.rows) { row in
                             GalleryCell(
                                 session: session,
                                 row: row,
-                                columnsPerRow: columnsPerRow,
+                                columnsPerRow: columns,
                                 focusRequestID: focusRequestID,
                                 onNavigateFocus: { nextID in focusRequestID = nextID }
                             )
@@ -766,22 +778,116 @@ struct GalleryView: View {
                         }
                     }
                     .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .topLeading)
+                    .background {
+                        GalleryBackgroundOverlay(
+                            session: session,
+                            columnsPerRow: columns,
+                            onNavigateFocus: { nextID in focusRequestID = nextID }
+                        )
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            .background(Theme.dataSurface)
-            .onAppear {
-                if let id = session.lastVisibleID ?? session.selection.first {
-                    proxy.scrollTo(id)
+                .background(Theme.dataSurface)
+                .onAppear {
+                    if let id = session.lastVisibleID ?? session.selection.first {
+                        proxy.scrollTo(id)
+                    }
                 }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
-            .onChange(of: focusRequestID) { _, nextID in
-                if let nextID {
-                    withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(nextID) }
+                .onChange(of: focusRequestID) { _, nextID in
+                    if let nextID {
+                        withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(nextID) }
+                    }
                 }
             }
         }
+    }
+}
+
+/// Full-viewport AppKit background behind icon cells so clicks in lower blank
+/// space, padding, and inter-item gaps explicitly clear selection without
+/// stealing hits from icon cells, drags, or scrollbars.
+struct GalleryBackgroundOverlay: NSViewRepresentable {
+    let session: DocumentSession
+    let columnsPerRow: Int
+    let onNavigateFocus: (Int) -> Void
+
+    func makeNSView(context: Context) -> GalleryBackgroundView {
+        GalleryBackgroundView()
+    }
+
+    func updateNSView(_ view: GalleryBackgroundView, context: Context) {
+        view.session = session
+        view.columnsPerRow = columnsPerRow
+        view.onNavigateFocus = onNavigateFocus
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: GalleryBackgroundView, context: Context) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
+    }
+}
+
+final class GalleryBackgroundView: NSView {
+    weak var session: DocumentSession?
+    var columnsPerRow: Int = 1
+    var onNavigateFocus: ((Int) -> Void)?
+    private var mouseDownLocation: NSPoint?
+    private var mouseDownModifiers: NSEvent.ModifierFlags = []
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityIdentifier("gallery.background")
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        mouseDownLocation = event.locationInWindow
+        mouseDownModifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let down = mouseDownLocation else { return }
+        if hypot(event.locationInWindow.x - down.x, event.locationInWindow.y - down.y) >= 4 {
+            mouseDownLocation = nil
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer {
+            mouseDownLocation = nil
+            mouseDownModifiers = []
+        }
+        guard let session, let down = mouseDownLocation, mouseDownModifiers.isEmpty else { return }
+        let dist = hypot(event.locationInWindow.x - down.x, event.locationInWindow.y - down.y)
+        if dist < 4 {
+            session.clearSelection()
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if !handleKey(keyCode: event.keyCode, modifiers: modifiers) {
+            super.keyDown(with: event)
+        }
+    }
+
+    @discardableResult
+    func handleKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard let session else { return false }
+        return GalleryDragSourceView.handleKey(
+            keyCode: keyCode,
+            modifiers: modifiers,
+            in: session,
+            fallbackRow: nil,
+            columnsPerRow: columnsPerRow,
+            hasAttachedSheet: window?.attachedSheet != nil,
+            onNavigateFocus: onNavigateFocus
+        )
     }
 }
 
@@ -1019,12 +1125,39 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
     @discardableResult
     func handleKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
         guard let session else { return false }
+        return Self.handleKey(
+            keyCode: keyCode,
+            modifiers: modifiers,
+            in: session,
+            fallbackRow: row,
+            columnsPerRow: columnsPerRow,
+            hasAttachedSheet: window?.attachedSheet != nil,
+            onNavigateFocus: onNavigateFocus
+        )
+    }
+
+    @discardableResult
+    static func handleKey(
+        keyCode: UInt16,
+        modifiers: NSEvent.ModifierFlags,
+        in session: DocumentSession,
+        fallbackRow: Row?,
+        columnsPerRow: Int,
+        hasAttachedSheet: Bool,
+        onNavigateFocus: ((Int) -> Void)?
+    ) -> Bool {
         let modifiers = modifiers.intersection([.command, .control, .option, .shift])
         if keyCode == 0, modifiers == .command { session.selectAll(); return true }
         let rows = session.rows
         let selectedIDs = rows.map(\.id).filter { session.selection.contains($0) }
-        let currentIndex = (session.lastVisibleID ?? selectedIDs.first).flatMap { id in rows.firstIndex { $0.id == id } }
-            ?? row.flatMap { item in rows.firstIndex { $0.id == item.id } }
+        let selectedSet = Set(selectedIDs)
+        let activeID: Int? = if !selectedIDs.isEmpty {
+            session.lastVisibleID.flatMap { selectedSet.contains($0) ? $0 : nil } ?? selectedIDs.first
+        } else {
+            nil
+        }
+        let currentIndex = activeID.flatMap { id in rows.firstIndex { $0.id == id } }
+            ?? fallbackRow.flatMap { item in rows.firstIndex { $0.id == item.id } }
 
         func moveSelection(to index: Int) {
             guard rows.indices.contains(index) else { return }
@@ -1051,7 +1184,7 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
             moveSelection(to: currentIndex.map { max(0, $0 - step) } ?? 0)
             return true
         case 125 where modifiers == .command: // Cmd+Down
-            openSelected(selectedIDs, in: session)
+            session.openItems(selectedIDs)
             return true
         case 125 where modifiers.isEmpty || modifiers == .shift: // Down
             guard !rows.isEmpty else { return true }
@@ -1062,18 +1195,14 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
             session.quickLook(selectedIDs)
             return true
         case 36 where modifiers.isEmpty, 76 where modifiers.isEmpty: // Return / Enter
-            openSelected(selectedIDs, in: session)
+            session.openItems(selectedIDs)
             return true
         case 51 where modifiers.isEmpty, 117 where modifiers.isEmpty: // Delete / Forward Delete
             session.delete(selectedIDs)
             return true
         case 53 where modifiers.isEmpty: // Esc
-            if !session.selection.isEmpty {
-                session.selection = []
-            } else if session.isSearching {
-                session.searchText = ""
-            }
-            return true
+            if hasAttachedSheet { return false }
+            return session.handleBrowseEscape()
         default:
             return false
         }
@@ -1210,7 +1339,8 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let session, let row else { return nil }
-        if !session.selection.contains(row.id) { session.selection = [row.id] }
+        window?.makeFirstResponder(self)
+        if !session.selection.contains(row.id) { session.select(row.id) }
         let selectedIDs = session.rows.map(\.id).filter { session.selection.contains($0) }
         let ids = selectedIDs.isEmpty ? [row.id] : selectedIDs
         let singleNode = ids.count == 1 ? session.tree?.node(ids[0]) : nil

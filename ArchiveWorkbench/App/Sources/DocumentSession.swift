@@ -137,6 +137,12 @@ final class DocumentSession: Redacted {
         selectionAnchorID = rows.first?.id
     }
 
+    func clearSelection() {
+        selection = []
+        selectionWasFiltered = false
+        selectionAnchorID = nil
+    }
+
     func syncTableSelection(_ ids: Set<Int>, lead: Int?, extending: Bool) {
         let anchor = selectionAnchorID
         selection = ids
@@ -192,6 +198,34 @@ final class DocumentSession: Redacted {
 
     func toggleInspector() { showsPreview.toggle() }
     func closeInspector() { showsPreview = false }
+
+    /// Unified unmodified-Escape priority shared by List and Icon Grid browse controls:
+    /// 1. Pass through when a modal sheet (`app.prompt`) or password lock (`lock`) is active.
+    /// 2. Dismiss active risk popover (`isRiskPopoverPresented`).
+    /// 3. Clear active search query (`isSearching` or non-empty `searchText`).
+    /// 4. Close the inspector (`showsPreview`) while preserving current selection.
+    /// 5. Explicitly clear selection (`clearSelection()`).
+    @discardableResult
+    func handleBrowseEscape() -> Bool {
+        guard app.prompt == nil, lock == nil else { return false }
+        if isRiskPopoverPresented {
+            isRiskPopoverPresented = false
+            return true
+        }
+        if isSearching || !searchText.isEmpty {
+            searchText = ""
+            return true
+        }
+        if showsPreview {
+            closeInspector()
+            return true
+        }
+        if !selection.isEmpty || selectionWasFiltered {
+            clearSelection()
+            return true
+        }
+        return true
+    }
 
     var selectedSize: UInt64 {
         guard let tree else { return 0 }

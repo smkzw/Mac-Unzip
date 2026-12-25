@@ -27,6 +27,7 @@ final class UIAlignAndDragTests: XCTestCase {
         for session in model.sessions {
             model.close(session)
         }
+        model.toast = nil
         model.showWelcome()
         NSApp.appearance = savedAppearance
         for window in NSApp.windows { window.appearance = nil }
@@ -693,5 +694,521 @@ final class UIAlignAndDragTests: XCTestCase {
         XCTAssertNil(findView(identifier: "inspector.close", in: window.contentView), "Inspector must not render behind LockView")
         try assertSameRowGeom(["lock.cancelButton", "lock.unlockButton"], in: window, expectedHeight: 34, label: "LockButtons")
         try assertSameRowGeom(["lock.passwordField"], in: window, expectedHeight: 34, label: "LockPasswordField")
+    }
+
+    // MARK: - Track B Interactive Regressions (P1-1 / P1-2 / P1-3 / P2-2)
+
+    private func findAllSubviews<T: NSView>(of type: T.Type, in view: NSView?) -> [T] {
+        guard let view else { return [] }
+        var result: [T] = []
+        if let match = view as? T { result.append(match) }
+        for child in view.subviews {
+            result.append(contentsOf: findAllSubviews(of: type, in: child))
+        }
+        return result
+    }
+
+    private func makePythonZip(name: String, entries: [(String, Data)]) throws -> URL {
+        let zipURL = root.appendingPathComponent(name)
+        let manifest = entries.map { path, data in
+            ["path": path, "data": data.base64EncodedString()]
+        }
+        let manifestURL = root.appendingPathComponent("manifest-\(UUID().uuidString).json")
+        try JSONSerialization.data(withJSONObject: manifest).write(to: manifestURL)
+        defer { try? FileManager.default.removeItem(at: manifestURL) }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = ["-c", """
+        import base64, json, sys, zipfile
+        items = json.loads(open(sys.argv[2], "r", encoding="utf-8").read())
+        with zipfile.ZipFile(sys.argv[1], "w") as z:
+            for item in items:
+                z.writestr(item["path"], base64.b64decode(item["data"]))
+        """, zipURL.path, manifestURL.path]
+        let stderr = Pipe()
+        process.standardError = stderr
+        try process.run()
+        process.waitUntilExit()
+        if process.terminationStatus != 0 {
+            let text = String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            XCTFail("Failed to create python zip \(name): \(text)")
+        }
+        return zipURL
+    }
+
+    private func sendDrag(from start: NSPoint, to end: NSPoint, in window: NSWindow) {
+        let mid = NSPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
+        if let down = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: start,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 1
+        ) {
+            window.sendEvent(down)
+        }
+        for point in [mid, end] {
+            if let drag = NSEvent.mouseEvent(
+                with: .leftMouseDragged,
+                location: point,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 1,
+                clickCount: 1,
+                pressure: 1
+            ) {
+                window.sendEvent(drag)
+            }
+        }
+        if let up = NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: end,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 0
+        ) {
+            window.sendEvent(up)
+        }
+        pumpLayout(window, duration: 0.15)
+    }
+
+    private func sendKey(
+        keyCode: UInt16,
+        characters: String = "\u{1B}",
+        modifiers: NSEvent.ModifierFlags = [],
+        in window: NSWindow
+    ) {
+        if let event = NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: modifiers,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: false,
+            keyCode: keyCode
+        ) {
+            window.sendEvent(event)
+        }
+        pumpLayout(window, duration: 0.15)
+    }
+
+    private func windowRect(of view: NSView) -> NSRect {
+        view.convert(view.bounds, to: nil)
+    }
+
+    private func center(of view: NSView) -> NSPoint {
+        let rect = windowRect(of: view)
+        return NSPoint(x: rect.midX, y: rect.midY)
+    }
+
+    func testGalleryBlankSpaceAndGapClicksClearSelectionInSingleAndMultiRow() async throws {
+        let model = AppModel.shared
+        let window = try mainWindow()
+        window.setContentSize(NSSize(width: 1000, height: 560))
+
+        // Single-row (4 icons) with Inspector open so all 4 sit on one row with large blank space below.
+        let singleZip = try makePythonZip(
+            name: "gallery-single-row.zip",
+            entries: (1...4).map { ("file\($0).txt", Data("item-\($0)".utf8)) }
+        )
+        model.open(singleZip)
+        try await settle { model.current?.isReady == true && model.current?.rows.count == 4 }
+        let singleSession = try XCTUnwrap(model.current)
+        singleSession.viewMode = .grid
+        singleSession.showsPreview = true
+        pumpLayout(window, duration: 0.35)
+
+        let bgSingle = try XCTUnwrap(findSubview(of: GalleryBackgroundView.self, in: window.contentView))
+        let bgSingleRect = windowRect(of: bgSingle)
+        let singleCellsByID = Dictionary(uniqueKeysWithValues: findAllSubviews(of: GalleryDragSourceView.self, in: window.contentView).compactMap { view in
+            view.row.map { ($0.id, view) }
+        })
+        XCTAssertEqual(singleCellsByID.count, 4)
+        let singleOrdered = singleSession.rows.compactMap { singleCellsByID[$0.id] }
+        XCTAssertEqual(singleOrdered.count, 4)
+
+        let singleRects = singleOrdered.map { windowRect(of: $0) }
+        let lowestCellMinY = try XCTUnwrap(singleRects.map(\.minY).min())
+        let highestCellMaxY = try XCTUnwrap(singleRects.map(\.maxY).max())
+        XCTAssertGreaterThan(lowestCellMinY - bgSingleRect.minY, 100, "Expected large blank space below single icon row")
+
+        // Positive control: click second icon.
+        sendClick(at: center(of: singleOrdered[1]), in: window)
+        XCTAssertEqual(singleSession.selection, [singleSession.rows[1].id])
+
+        // Lower blank area clears selection.
+        let lowerBlank = NSPoint(x: bgSingleRect.midX, y: (bgSingleRect.minY + lowestCellMinY) / 2)
+        sendClick(at: lowerBlank, in: window)
+        XCTAssertTrue(singleSession.selection.isEmpty)
+
+        // Horizontal gap between first and second icon clears selection.
+        sendClick(at: center(of: singleOrdered[0]), in: window)
+        XCTAssertEqual(singleSession.selection, [singleSession.rows[0].id])
+        let horizontalGap = NSPoint(
+            x: (singleRects[0].maxX + singleRects[1].minX) / 2,
+            y: singleRects[0].midY
+        )
+        sendClick(at: horizontalGap, in: window)
+        XCTAssertTrue(singleSession.selection.isEmpty)
+
+        // Top padding clears selection.
+        sendClick(at: center(of: singleOrdered[2]), in: window)
+        XCTAssertEqual(singleSession.selection, [singleSession.rows[2].id])
+        let topPadding = NSPoint(x: singleRects[2].midX, y: (highestCellMaxY + bgSingleRect.maxY) / 2)
+        sendClick(at: topPadding, in: window)
+        XCTAssertTrue(singleSession.selection.isEmpty)
+
+        // Dragging >= 4pt in blank space must not clear selection.
+        sendClick(at: center(of: singleOrdered[1]), in: window)
+        XCTAssertEqual(singleSession.selection, [singleSession.rows[1].id])
+        sendDrag(from: lowerBlank, to: NSPoint(x: lowerBlank.x + 24, y: lowerBlank.y - 12), in: window)
+        XCTAssertEqual(singleSession.selection, [singleSession.rows[1].id])
+
+        // Explicit blank-space clear releases P0-1 filtered-selection guard back to .all.
+        singleSession.select(singleSession.rows[0].id)
+        singleSession.searchText = "file2.txt"
+        try await settle { singleSession.isSearching && singleSession.rows.count == 1 }
+        XCTAssertEqual(singleSession.extractionScope, .selected([]))
+        pumpLayout(window, duration: 0.25)
+        let bgFiltered = try XCTUnwrap(findSubview(of: GalleryBackgroundView.self, in: window.contentView))
+        let bgFilteredRect = windowRect(of: bgFiltered)
+        sendClick(at: NSPoint(x: bgFilteredRect.midX, y: bgFilteredRect.minY + 40), in: window)
+        XCTAssertEqual(singleSession.extractionScope, .all)
+
+        model.close(singleSession)
+
+        // Multi-row (12 icons) verifies vertical and horizontal gaps between rows/cells clear selection.
+        let multiZip = try makePythonZip(
+            name: "gallery-multi-row.zip",
+            entries: (1...12).map { (String(format: "item-%02d.txt", $0), Data("m-\($0)".utf8)) }
+        )
+        model.open(multiZip)
+        try await settle { model.current?.isReady == true && model.current?.rows.count == 12 }
+        let multiSession = try XCTUnwrap(model.current)
+        multiSession.viewMode = .grid
+        multiSession.showsPreview = true
+        pumpLayout(window, duration: 0.35)
+
+        let multiCells = findAllSubviews(of: GalleryDragSourceView.self, in: window.contentView)
+            .compactMap { view -> (Int, GalleryDragSourceView, NSRect)? in
+                guard let id = view.row?.id else { return nil }
+                return (id, view, windowRect(of: view))
+            }
+            .sorted { lhs, rhs in
+                if abs(lhs.2.midY - rhs.2.midY) > 10 { return lhs.2.midY > rhs.2.midY }
+                return lhs.2.minX < rhs.2.minX
+            }
+        XCTAssertGreaterThanOrEqual(multiCells.count, 8)
+        let firstRowY = multiCells[0].2.midY
+        let row1 = multiCells.filter { abs($0.2.midY - firstRowY) <= 10 }
+        let row2Cells = multiCells.filter { firstRowY - $0.2.midY > 10 }
+        XCTAssertGreaterThanOrEqual(row1.count, 2)
+        XCTAssertGreaterThanOrEqual(row2Cells.count, 2)
+        let secondRowY = row2Cells[0].2.midY
+        let row2 = row2Cells.filter { abs($0.2.midY - secondRowY) <= 10 }
+        XCTAssertGreaterThanOrEqual(row2.count, 2)
+
+        // Vertical gap between row 1 and row 2.
+        sendClick(at: center(of: row1[0].1), in: window)
+        XCTAssertEqual(multiSession.selection, [row1[0].0])
+        let verticalGap = NSPoint(
+            x: row1[0].2.midX,
+            y: (row1[0].2.minY + row2[0].2.maxY) / 2
+        )
+        sendClick(at: verticalGap, in: window)
+        XCTAssertTrue(multiSession.selection.isEmpty)
+
+        // Horizontal gap between adjacent cells in row 2.
+        sendClick(at: center(of: row2[0].1), in: window)
+        XCTAssertEqual(multiSession.selection, [row2[0].0])
+        let row2Gap = NSPoint(
+            x: (row2[0].2.maxX + row2[1].2.minX) / 2,
+            y: row2[0].2.midY
+        )
+        sendClick(at: row2Gap, in: window)
+        XCTAssertTrue(multiSession.selection.isEmpty)
+    }
+
+    func testGalleryRightClickReselectUpdatesArrowAndShiftArrowNavigation() async throws {
+        let zip = try makePythonZip(
+            name: "gallery-right-click.zip",
+            entries: (1...4).map { ("doc\($0).txt", Data("d-\($0)".utf8)) }
+        )
+        let model = AppModel.shared
+        model.open(zip)
+        try await settle { model.current?.isReady == true && model.current?.rows.count == 4 }
+        let session = try XCTUnwrap(model.current)
+        session.viewMode = .grid
+        session.showsPreview = true
+
+        let window = try mainWindow()
+        window.setContentSize(NSSize(width: 1000, height: 560))
+        pumpLayout(window, duration: 0.35)
+
+        let rows = session.rows
+        XCTAssertEqual(rows.count, 4)
+        let cellsByID = Dictionary(uniqueKeysWithValues: findAllSubviews(of: GalleryDragSourceView.self, in: window.contentView).compactMap { view in
+            view.row.map { ($0.id, view) }
+        })
+        let cell0 = try XCTUnwrap(cellsByID[rows[0].id])
+        let cell2 = try XCTUnwrap(cellsByID[rows[2].id])
+        let cell3 = try XCTUnwrap(cellsByID[rows[3].id])
+
+        // Select 4th item by clicking it.
+        sendClick(at: center(of: cell3), in: window)
+        XCTAssertEqual(session.selection, [rows[3].id])
+        XCTAssertEqual(session.lastVisibleID, rows[3].id)
+
+        // Right-click unselected 1st item -> reselects item 0 and syncs lastVisibleID + anchor.
+        let rightDown = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown,
+            location: center(of: cell0),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 2,
+            clickCount: 1,
+            pressure: 1
+        ))
+        XCTAssertNotNil(cell0.menu(for: rightDown))
+        XCTAssertEqual(session.selection, [rows[0].id])
+        XCTAssertEqual(session.lastVisibleID, rows[0].id)
+        XCTAssertEqual(session.selectionAnchorID, rows[0].id)
+
+        // Real window key events: Right -> item 1, Shift+Right -> [1, 2], Shift+Right -> [1, 2, 3].
+        sendKey(keyCode: 124, characters: "\u{F703}", modifiers: [], in: window)
+        XCTAssertEqual(session.selection, [rows[1].id])
+        sendKey(keyCode: 124, characters: "\u{F703}", modifiers: [.shift], in: window)
+        XCTAssertEqual(session.selection, [rows[1].id, rows[2].id])
+        sendKey(keyCode: 124, characters: "\u{F703}", modifiers: [.shift], in: window)
+        XCTAssertEqual(session.selection, [rows[1].id, rows[2].id, rows[3].id])
+
+        // Right-clicking an already-selected item preserves multi-selection.
+        let rightDownSelected = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown,
+            location: center(of: cell2),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 3,
+            clickCount: 1,
+            pressure: 1
+        ))
+        XCTAssertNotNil(cell2.menu(for: rightDownSelected))
+        XCTAssertEqual(session.selection, [rows[1].id, rows[2].id, rows[3].id])
+
+        // Fallback safety: stale lastVisibleID outside selection falls back to visible selection.
+        session.select(rows[3].id)
+        session.selection = [rows[0].id]
+        XCTAssertEqual(session.lastVisibleID, rows[3].id)
+        XCTAssertTrue(cell3.handleKey(keyCode: 124, modifiers: []))
+        XCTAssertEqual(session.selection, [rows[1].id])
+        XCTAssertTrue(cell3.handleKey(keyCode: 124, modifiers: [.shift]))
+        XCTAssertEqual(session.selection, [rows[1].id, rows[2].id])
+    }
+
+    func testBrowseEscapeClosesInspectorPreservingSelectionAcrossListAndGrid() async throws {
+        let zip = try makePythonZip(
+            name: "browse-escape.zip",
+            entries: [
+                ("alpha.txt", Data("alpha".utf8)),
+                ("beta.txt", Data("beta".utf8)),
+                ("../escape.txt", Data("unsafe".utf8)),
+            ]
+        )
+        let model = AppModel.shared
+        model.open(zip)
+        try await settle { model.current?.isReady == true && model.current?.safetySummary != nil && model.current?.rows.count == 3 }
+        let session = try XCTUnwrap(model.current)
+        let alphaRow = try XCTUnwrap(session.rows.first { $0.name == "alpha.txt" })
+
+        let window = try mainWindow()
+        window.setContentSize(NSSize(width: 1120, height: 720))
+
+        for mode in [ViewMode.list, ViewMode.grid] {
+            session.viewMode = mode
+            session.searchText = ""
+            try await settle { !session.isSearching && session.rows.count == 3 }
+            session.showsPreview = true
+            session.isRiskPopoverPresented = false
+            session.select(alphaRow.id)
+            pumpLayout(window, duration: 0.3)
+
+            func focusBrowseControl() throws -> NSView {
+                let control: NSView
+                if mode == .list {
+                    control = try XCTUnwrap(findSubview(of: EntryTableRepresentable.EntryTable.self, in: window.contentView))
+                } else {
+                    let cells = findAllSubviews(of: GalleryDragSourceView.self, in: window.contentView)
+                    control = try XCTUnwrap(cells.first { $0.row?.id == alphaRow.id })
+                }
+                XCTAssertTrue(window.makeFirstResponder(control), "Failed to focus browse control in \(mode)")
+                return control
+            }
+
+            let control = try focusBrowseControl()
+            XCTAssertTrue(window.firstResponder === control)
+
+            // Modified Cmd+Esc does not close inspector or clear selection.
+            sendKey(keyCode: 53, modifiers: [.command], in: window)
+            XCTAssertTrue(session.showsPreview, "\(mode): Cmd+Esc closed inspector")
+            XCTAssertEqual(session.selection, [alphaRow.id], "\(mode): Cmd+Esc cleared selection")
+
+            // Risk popover has highest priority over search/inspector/selection.
+            session.isRiskPopoverPresented = true
+            pumpLayout(window, duration: 0.15)
+            _ = try focusBrowseControl()
+            sendKey(keyCode: 53, in: window)
+            XCTAssertFalse(session.isRiskPopoverPresented, "\(mode): Esc did not dismiss risk popover")
+            XCTAssertTrue(session.showsPreview, "\(mode): Esc dismissing popover must keep inspector open")
+            XCTAssertEqual(session.selection, [alphaRow.id], "\(mode): Esc dismissing popover must keep selection")
+
+            // Search query clears before inspector closes.
+            session.searchText = "alpha"
+            try await settle { session.isSearching && session.rows.count == 1 }
+            pumpLayout(window, duration: 0.2)
+            _ = try focusBrowseControl()
+            sendKey(keyCode: 53, in: window)
+            XCTAssertEqual(session.searchText, "", "\(mode): Esc did not clear search query")
+            XCTAssertTrue(session.showsPreview, "\(mode): Esc clearing search must keep inspector open")
+            try await settle { !session.isSearching && session.rows.count == 3 }
+            pumpLayout(window, duration: 0.2)
+
+            // Inspector open + no search + selection -> first Esc closes inspector and preserves selection.
+            session.select(alphaRow.id)
+            pumpLayout(window, duration: 0.15)
+            _ = try focusBrowseControl()
+            sendKey(keyCode: 53, in: window)
+            XCTAssertFalse(session.showsPreview, "\(mode): first Esc did not close inspector")
+            XCTAssertEqual(session.selection, [alphaRow.id], "\(mode): first Esc must preserve selection")
+
+            // Inspector closed -> second Esc clears selection.
+            _ = try focusBrowseControl()
+            sendKey(keyCode: 53, in: window)
+            XCTAssertTrue(session.selection.isEmpty, "\(mode): second Esc did not clear selection")
+            if mode == .list, let table = findSubview(of: EntryTableRepresentable.EntryTable.self, in: window.contentView) {
+                XCTAssertTrue(table.selectedRowIndexes.isEmpty)
+            }
+        }
+
+        // Modal prompt guard prevents handleBrowseEscape from modifying state.
+        session.showsPreview = true
+        session.select(alphaRow.id)
+        session.searchText = "alpha"
+        model.prompt = .create(CreateModel(inputs: [], in: model))
+        XCTAssertFalse(session.handleBrowseEscape())
+        XCTAssertTrue(session.showsPreview)
+        XCTAssertEqual(session.selection, [alphaRow.id])
+        XCTAssertEqual(session.searchText, "alpha")
+        model.prompt = nil
+        session.searchText = ""
+        try await settle { !session.isSearching }
+
+        // Password lock guard prevents handleBrowseEscape from modifying state.
+        let secret = root.appendingPathComponent("esc-lock.txt")
+        try Data("secret".utf8).write(to: secret)
+        var req = CreationRequest(folder: root, name: "EscapeLocked", format: .sevenZip, inputs: [secret])
+        req.password = SecurePassword("pw-esc")
+        req.encryptFileNames = true
+        let lockedURL = try await model.engine.create(req).archives[0]
+        model.open(lockedURL)
+        try await settle { model.current?.lock != nil }
+        let lockedSession = try XCTUnwrap(model.current)
+        lockedSession.showsPreview = true
+        XCTAssertFalse(lockedSession.handleBrowseEscape())
+        XCTAssertTrue(lockedSession.showsPreview)
+    }
+
+    private actor ConflictGate {
+        private var entered = false
+        private var enteredWaiter: CheckedContinuation<Void, Never>?
+        private var decisionWaiter: CheckedContinuation<ConflictDecision, Never>?
+
+        func waitForConflict() async -> ConflictDecision {
+            entered = true
+            enteredWaiter?.resume()
+            enteredWaiter = nil
+            return await withCheckedContinuation { continuation in
+                decisionWaiter = continuation
+            }
+        }
+
+        func waitUntilEntered() async {
+            if entered { return }
+            await withCheckedContinuation { continuation in
+                enteredWaiter = continuation
+            }
+        }
+
+        func resolve(_ decision: ConflictDecision) {
+            decisionWaiter?.resume(returning: decision)
+            decisionWaiter = nil
+        }
+    }
+
+    func testDirectoryInspectorExtractButtonDisabledWhileBusy() async throws {
+        let archive = try await makeFixtureArchive()
+        let model = AppModel.shared
+        model.open(archive)
+        try await settle { model.current?.isReady == true && !(model.current?.rows.isEmpty ?? true) }
+        let session = try XCTUnwrap(model.current)
+        let folderRow = try XCTUnwrap(session.rows.first { $0.isDirectory })
+        session.viewMode = .list
+        session.inspectorTab = .preview
+        session.showsPreview = true
+        session.select(folderRow.id)
+
+        let window = try mainWindow()
+        window.setContentSize(NSSize(width: 1120, height: 720))
+        pumpLayout(window, duration: 0.35)
+
+        let enabledAnchor = try XCTUnwrap(findView(identifier: "preview.directoryExtract", in: window.contentView))
+        XCTAssertEqual(enabledAnchor.accessibilityValue() as? String, "enabled")
+
+        let destination = root.appendingPathComponent("busy-dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try Data("existing".utf8).write(to: destination.appendingPathComponent("Overview.pdf"))
+
+        let gate = ConflictGate()
+        let overrides = ExtractionOverrides(
+            folderPolicy: .extractLoose,
+            conflictPolicy: .ask { _ in await gate.waitForConflict() },
+            revealAfterExtraction: false
+        )
+        session.extract(scope: .all, to: .folder(destination), overrides: overrides)
+        defer {
+            Task { await gate.resolve(.cancel) }
+            session.cancel()
+        }
+
+        await gate.waitUntilEntered()
+        try await settle { session.busy && !session.canOperate }
+        pumpLayout(window, duration: 0.25)
+
+        let disabledAnchor = try XCTUnwrap(findView(identifier: "preview.directoryExtract", in: window.contentView))
+        XCTAssertEqual(disabledAnchor.accessibilityValue() as? String, "disabled")
+
+        await gate.resolve(.cancel)
+        try await settle { !session.busy && session.canOperate }
+        pumpLayout(window, duration: 0.25)
+
+        let reenabledAnchor = try XCTUnwrap(findView(identifier: "preview.directoryExtract", in: window.contentView))
+        XCTAssertEqual(reenabledAnchor.accessibilityValue() as? String, "enabled")
     }
 }

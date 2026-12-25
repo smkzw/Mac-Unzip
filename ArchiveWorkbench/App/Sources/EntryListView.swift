@@ -414,7 +414,9 @@ struct EntryTableRepresentable: NSViewRepresentable {
             case 51 where modifiers.isEmpty, 117 where modifiers.isEmpty:
                 coordinator?.delete()
             case 53 where modifiers.isEmpty:
-                if coordinator?.session.isSearching == true { coordinator?.session.searchText = "" }
+                if window?.attachedSheet != nil || coordinator?.session.handleBrowseEscape() != true {
+                    super.keyDown(with: event)
+                }
             default:
                 super.keyDown(with: event)
             }
