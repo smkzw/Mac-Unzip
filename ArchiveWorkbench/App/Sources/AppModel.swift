@@ -691,10 +691,13 @@ final class AppModel {
 
     // MARK: Tabs
 
-    func open(_ url: URL, password: SecurePassword? = nil) {
+    func open(_ url: URL, password: SecurePassword? = nil, retryFailed: Bool = false) {
         RecentArchives.note(url)
         if let existing = sessions.first(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }) {
             current = existing
+            if retryFailed, case .failed = existing.phase, !existing.busy, existing.lock == nil {
+                existing.reopen(encoding: existing.currentEncoding)
+            }
             return
         }
         let session = DocumentSession(url: url, in: self, password: password)
@@ -1083,10 +1086,10 @@ final class AppModel {
         case .compressZip:
             await quickZip(urls, folder: first.deletingLastPathComponent())
         case .open:
-            urls.forEach { open($0) }
+            urls.forEach { open($0, retryFailed: true) }
         case .extractHere, .extractTo:
             if urls.count == 1 {
-                open(first)
+                open(first, retryFailed: true)
                 guard let session = current else { return }
                 await waitForSession(session)
                 guard sessions.contains(where: { $0 === session }), session.canOperate else { return }

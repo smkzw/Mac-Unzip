@@ -571,8 +571,8 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
 
 @MainActor
 final class MainWindowCloseGuard: NSObject, NSWindowDelegate {
-    private let lock = NSLock()
-    private nonisolated(unsafe) var originalDelegate: (any NSWindowDelegate)?
+    // Keep forwarding any callbacks AppKit already registered until the proxy is released.
+    private nonisolated(unsafe) let originalDelegate: (any NSWindowDelegate)?
     weak var guardedWindow: NSWindow?
 
     init(wrapping original: (any NSWindowDelegate)?, for window: NSWindow) {
@@ -581,21 +581,15 @@ final class MainWindowCloseGuard: NSObject, NSWindowDelegate {
         super.init()
     }
 
-    private nonisolated func delegate() -> (any NSWindowDelegate)? {
-        lock.lock()
-        defer { lock.unlock() }
-        return originalDelegate
-    }
-
     override func responds(to aSelector: Selector!) -> Bool {
         if super.responds(to: aSelector) { return true }
-        return delegate()?.responds(to: aSelector) == true
+        return originalDelegate?.responds(to: aSelector) == true
     }
 
     override func forwardingTarget(for aSelector: Selector!) -> Any? {
         if aSelector != #selector(NSWindowDelegate.windowShouldClose(_:)),
            aSelector != #selector(NSWindowDelegate.windowWillClose(_:)),
-           let target = delegate(), target.responds(to: aSelector) {
+           let target = originalDelegate, target.responds(to: aSelector) {
             return target
         }
         return super.forwardingTarget(for: aSelector)
@@ -609,16 +603,13 @@ final class MainWindowCloseGuard: NSObject, NSWindowDelegate {
             AppModel.shared.cancelAllActiveTasks()
             MacUnzipAppDelegate.shared?.allowImmediateTermination = true
         }
-        return delegate()?.windowShouldClose?(sender) ?? true
+        return originalDelegate?.windowShouldClose?(sender) ?? true
     }
 
     func windowWillClose(_ notification: Notification) {
         if MainAppWindow.document === guardedWindow { MainAppWindow.document = nil }
-        let current = delegate()
-        current?.windowWillClose?(notification)
-        lock.lock()
-        originalDelegate = nil
-        lock.unlock()
+        if guardedWindow?.delegate === self { guardedWindow?.delegate = originalDelegate }
+        originalDelegate?.windowWillClose?(notification)
         if MacUnzipAppDelegate.shared?.closeGuard === self {
             MacUnzipAppDelegate.shared?.closeGuard = nil
         }

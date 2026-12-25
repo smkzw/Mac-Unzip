@@ -683,6 +683,114 @@ final class DocumentSessionTests: XCTestCase {
         shared.toast = nil
     }
 
+    func testFinderAndServiceReopenMainWindowWhileSettingsStaysOpen() async throws {
+        let delegate = try XCTUnwrap(MacUnzipAppDelegate.shared)
+        let model = AppModel.shared
+        let openSettings = try XCTUnwrap(MainAppWindow.openSettings)
+        openSettings()
+        func settingsWindow() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }
+        }
+        try await settle("settings window") { settingsWindow() != nil }
+        let settings = try XCTUnwrap(settingsWindow())
+        defer { settings.close() }
+
+        for name in ["finder", "service"] {
+            let input = root.appendingPathComponent("\(name).txt")
+            try Data(name.utf8).write(to: input)
+            let output = root.appendingPathComponent("\(name).zip")
+            let main = try XCTUnwrap(MainAppWindow.document)
+            XCTAssertTrue(main.isVisible && settings.isVisible)
+            XCTAssertTrue(main.delegate is MainWindowCloseGuard)
+            XCTAssertFalse(model.hasActiveTasks)
+            main.performClose(nil)
+            try await settle("main window closed") { !main.isVisible && MainAppWindow.document == nil }
+            XCTAssertFalse(main.delegate is MainWindowCloseGuard)
+            XCTAssertTrue(settings.isVisible)
+
+            if name == "finder" {
+                let request = FinderActionPayload(action: .compressZip, paths: [input.path])
+                delegate.application(NSApp, open: [try XCTUnwrap(request.encodedURL())])
+            } else {
+                let board = NSPasteboard.withUniqueName()
+                defer { board.releaseGlobally() }
+                XCTAssertTrue(board.writeObjects([input as NSURL]))
+                let service = try XCTUnwrap(NSApp.servicesProvider as? ArchiveServiceProvider)
+                service.compressZipFromService(board, userData: nil, error: nil)
+            }
+            try await settle("\(name) reopened main window and finished") {
+                MainAppWindow.document?.isVisible == true && model.zipTask == nil &&
+                    FileManager.default.fileExists(atPath: output.path)
+            }
+            XCTAssertTrue(settings.isVisible)
+            let archive = try await app.engine.open(output)
+            XCTAssertEqual(archive.info.entries.map(\.name), [input.lastPathComponent])
+            model.toast = nil
+        }
+    }
+
+    func testFinderRetriesFailedTabAfterAtomicReplacement() async throws {
+        let path = root.appendingPathComponent("replaced.zip")
+        try Data("invalid".utf8).write(to: path)
+        try await submitFinder(.extractHere, [path])
+        let session = try XCTUnwrap(app.current)
+        guard case .failed = session.phase else { return XCTFail("Expected a failed tab") }
+        XCTAssertFalse(session.busy)
+        XCTAssertNil(session.lastExtractionReport)
+
+        let valid = try await fixture("fixed")
+        try Data(contentsOf: valid).write(to: path, options: .atomic)
+        try await submitFinder(.extractHere, [path])
+        XCTAssertTrue(app.current === session && session.canOperate)
+        XCTAssertEqual(app.sessions.count, 1)
+        XCTAssertNotNil(session.lastExtractionReport)
+        for file in ["README.md", "docs/guide.pdf", "docs/notes.txt"] {
+            XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("fixed 2/\(file)")),
+                           try Data(contentsOf: root.appendingPathComponent("fixed/\(file)")))
+        }
+    }
+
+    func testFinderExtractsUppercaseSplitZipAndRarOnceEach() async throws {
+        AppPreferences.defaultConflictPolicy = .overwrite
+        let manager = FileManager.default
+        let zipBytes = Self.noise(count: 80_000)
+        let rarBytes = Data("MacUnzip split RAR\n".utf8)
+        for (name, part, bytes) in [("MULTI.ZIP", "MULTI.Z01", zipBytes), ("C.RAR", "C.R00", rarBytes)] {
+            let folder = root.appendingPathComponent(part + "-test", isDirectory: true)
+            try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+            let first = folder.appendingPathComponent(name)
+            let second = folder.appendingPathComponent(part)
+            let input = folder.appendingPathComponent("sample.bin")
+            try bytes.write(to: input)
+            if name == "MULTI.ZIP" {
+                let zip = Process()
+                zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+                zip.arguments = ["-q", "-0", "-s", "64k", "multi.zip", "sample.bin"]
+                zip.currentDirectoryURL = folder
+                try zip.run()
+                zip.waitUntilExit()
+                XCTAssertEqual(zip.terminationStatus, 0)
+                try manager.moveItem(at: folder.appendingPathComponent("multi.zip"), to: first)
+                try manager.moveItem(at: folder.appendingPathComponent("multi.z01"), to: second)
+            } else {
+                // Stored RAR4 fixture, split after byte 10. No external RAR writer required.
+                let start = "UmFyIRoHALLvcwEBDQAAAAAAAADPanQCgCoACgAAABMAAAADcFKUIwAA4VwUMAoApIEAAHNhbXBsZS5iaW5NYWNVbnppcCBzYdd7AQAHAA=="
+                let end = "UmFyIRoHAPH7cwEADQAAAAAAAABYOXQBgCoACQAAABMAAAADpe+p2wAA4VwUMAoApIEAAHNhbXBsZS5iaW5wbGl0IFJBUgoEsHsAAAcA"
+                try XCTUnwrap(Data(base64Encoded: start)).write(to: first)
+                try XCTUnwrap(Data(base64Encoded: end)).write(to: second)
+            }
+            XCTAssertEqual(ArchiveFileTypes.archives(in: [first, second]), [first])
+            XCTAssertEqual(ArchiveFileTypes.archives(in: [second, first]), [first])
+            try await submitFinder(.extractHere, [first, second])
+            XCTAssertNil(app.prompt)
+            XCTAssertNotNil(app.current?.lastExtractionReport)
+            XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).sorted(),
+                           [name, part, "sample.bin", "sample 2.bin"].sorted())
+            XCTAssertEqual(try Data(contentsOf: input), bytes)
+            XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("sample 2.bin")), bytes)
+        }
+    }
+
     private func submitFinder(_ action: FinderAction, _ urls: [URL]) async throws {
         let payload = FinderActionPayload(action: action, paths: urls.map(\.path))
         let url = try XCTUnwrap(payload.encodedURL())

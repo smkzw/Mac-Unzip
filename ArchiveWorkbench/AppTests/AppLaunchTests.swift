@@ -54,6 +54,16 @@ final class AppLaunchTests: XCTestCase {
         let files = ["a.7z.001", "a.7z.002", "b.part01.rar", "b.part02.rar", "doc.txt"].map { root.appendingPathComponent($0) }
         for file in files { try Data().write(to: file) }
         XCTAssertEqual(ArchiveFileTypes.archives(in: files), [files[0], files[2]])
+        let hardLink = root.appendingPathComponent("same.001")
+        try FileManager.default.linkItem(at: files[0], to: hardLink)
+        XCTAssertEqual(ArchiveFileTypes.archives(in: [hardLink, files[2], files[1]]), [hardLink, files[2]])
+        let alternate = root.appendingPathComponent("A.7z.001")
+        if FileManager.default.fileExists(atPath: alternate.path) {
+            XCTAssertEqual(ArchiveFileTypes.archives(in: [files[0], alternate]), [files[0]])
+        } else {
+            try Data().write(to: alternate)
+            XCTAssertEqual(ArchiveFileTypes.archives(in: [files[0], alternate]), [files[0], alternate])
+        }
         for name in ["foo.zip", "bar.pkg"] {
             let dir = root.appendingPathComponent(name)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)

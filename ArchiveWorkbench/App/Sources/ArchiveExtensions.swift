@@ -29,7 +29,11 @@ enum ArchiveFileTypes {
                 String(part.prefix(4)) + String(repeating: "0", count: part.count - 5) + "1"
             ).appendingPathExtension(url.pathExtension)
         } else if ext.count == 3, let kind = ext.first, "rz".contains(kind), Int(ext.dropFirst()) != nil {
-            first = stem.appendingPathExtension(kind == "r" ? "rar" : "zip")
+            let suffix = kind == "r" ? "rar" : "zip"
+            let uppercase = url.pathExtension.first?.isUppercase == true
+            let preferred = stem.appendingPathExtension(uppercase ? suffix.uppercased() : suffix)
+            if isFile(preferred) { return preferred }
+            first = stem.appendingPathExtension(uppercase ? suffix : suffix.uppercased())
         } else {
             return extensions.contains(ext) ? url : nil
         }
@@ -42,7 +46,12 @@ enum ArchiveFileTypes {
     }
 
     static func archives(in urls: [URL]) -> [URL] {
-        var seen = Set<URL>()
-        return urls.compactMap(firstVolume).filter { seen.insert($0).inserted }
+        var seen = Set<NSObject>()
+        return urls.compactMap(firstVolume).filter { url in
+            // Different spellings and hard links can refer to the same first volume.
+            let values = try? url.resourceValues(forKeys: [.fileResourceIdentifierKey])
+            let key = values?.fileResourceIdentifier as? NSObject ?? url.standardizedFileURL as NSURL
+            return seen.insert(key).inserted
+        }
     }
 }

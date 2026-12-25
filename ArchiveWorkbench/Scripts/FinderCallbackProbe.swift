@@ -33,6 +33,14 @@ enum CallbackProbe {
         precondition(FinderSync.host(of: host.appendingPathComponent("Contents/PlugIns/MacUnzipFinderExtension.appex")) == host)
         precondition(FinderSync.host(of: host.appendingPathComponent("MacUnzipFinderExtension.appex")) == nil)
         nonisolated(unsafe) let finder = FinderSync()
+        select([zip])
+        let singleTitles = finder.menu(for: .contextualMenuForItems).items.map(\.title)
+        for names in [["MULTI.ZIP", "MULTI.Z01"], ["C.RAR", "C.R00"]] {
+            let volumes = names.map { root.appendingPathComponent($0) }
+            for url in volumes { try Data().write(to: url) }
+            select(volumes)
+            precondition(finder.menu(for: .contextualMenuForItems).items.map(\.title) == singleTitles)
+        }
         let actions = ["extractWithApp:", "extractHere:", "extractTo:", "compressAsZip:", "compressWithApp:"]
         for (urls, indices) in [([zip], [0, 1, 2]), ([zip, rar], [0, 1, 2]), ([folder], [3, 4]),
                                 ([zip, folder], [1, 3, 4]), ([], [])] {
