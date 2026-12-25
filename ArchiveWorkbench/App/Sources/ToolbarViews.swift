@@ -446,7 +446,7 @@ struct SplitExtractCTA: View {
     private var primaryTooltip: String {
         switch defaultAction {
         case .askDestination: L("选择文件夹并解压（默认预定位到压缩包所在目录）")
-        case .besideArchive: session.url.deletingLastPathComponent().path
+        case .besideArchive: session.originDirectoryURL.path
         case let .fixedFolder(url): url.path
         }
     }

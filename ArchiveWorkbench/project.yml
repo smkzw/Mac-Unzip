@@ -86,6 +86,7 @@ targets:
     platform: macOS
     sources:
       - FinderExtension
+      - App/Sources/ArchiveExtensions.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.smkzw.MacUnzip.finder-extension

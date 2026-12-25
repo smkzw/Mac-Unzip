@@ -4,9 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 class FinderSync: FIFinderSync {
-    nonisolated private static let archiveExtensions: Set<String> = [
-        "zip", "zipx", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "dmg", "iso", "cab", "jar", "001",
-    ]
+    nonisolated private static let archiveExtensions = ArchiveExtensions.supported
 
     /// The extension target ships no .strings resources; select copy at runtime
     /// from the user's preferred language instead of wiring a resource bundle.

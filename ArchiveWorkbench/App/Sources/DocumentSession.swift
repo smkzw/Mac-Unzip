@@ -52,7 +52,9 @@ final class DocumentSession {
     let id = UUID()
     let url: URL
     /// An archive from inside another one, unpacked into a temporary file.
-    let isNested: Bool
+    let originDirectoryURL: URL
+    let nestedSource: NestedSource?
+    var isNested: Bool { nestedSource != nil }
     private unowned let app: AppModel
 
     private(set) var phase: Phase = .loading
@@ -165,17 +167,18 @@ final class DocumentSession {
     @ObservationIgnored private var unpacked: [Int: URL] = [:]
     @ObservationIgnored private var unpacking: [Int: Task<URL, Error>] = [:]
 
-    init(url: URL, nestedIn app: AppModel, password: SecurePassword? = nil) {
-        self.url = url
-        self.isNested = true
+    init(source: NestedSource, origin: URL, in app: AppModel) {
+        self.url = source.url
+        self.nestedSource = source
+        self.originDirectoryURL = origin
         self.app = app
-        self.password = password
         load(encoding: .automatic)
     }
 
     init(url: URL, in app: AppModel, password: SecurePassword? = nil) {
         self.url = url
-        self.isNested = false
+        self.nestedSource = nil
+        self.originDirectoryURL = url.deletingLastPathComponent()
         self.app = app
         self.password = password
         load(encoding: .automatic)
@@ -219,7 +222,7 @@ final class DocumentSession {
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = true
-        panel.directoryURL = url.deletingLastPathComponent()
+        panel.directoryURL = originDirectoryURL
         Task { @MainActor in
             guard panel.runModal() == .OK else { return }
             add(panel.urls, to: folder)
@@ -231,7 +234,8 @@ final class DocumentSession {
     var isEditable: Bool { archive?.info.isEditable == true && !isNested }
     var canGoBack: Bool { !history.back.isEmpty }
     /// Nothing leaves a locked archive until it is opened.
-    var canDragOut: Bool { archive != nil && lock == nil && !(info?.needsPassword == true && password == nil) }
+    private var passwordVerified = false
+    var canDragOut: Bool { archive != nil && lock == nil && (info?.needsPassword != true || passwordVerified) }
     var canGoForward: Bool { !history.forward.isEmpty }
     var currentEncoding: LegacyEncodingPreference { encoding }
 
@@ -253,6 +257,7 @@ final class DocumentSession {
         do {
             let opened = try await app.engine.open(url, password: password, encoding: encoding)
             guard operationID == token, !Task.isCancelled else { return }
+            if password != nil { try await opened.validateZIPPassword() }
             await adopt(opened)
         } catch {
             guard operationID == token, !Task.isCancelled else { return }
@@ -280,6 +285,7 @@ final class DocumentSession {
         for child in unpacking.values { child.cancel() }
         unpacking.removeAll()
         archive = opened
+        passwordVerified = opened.password != nil
         tree = built
         unpacked.removeAll()
         history = ([], [])
@@ -311,7 +317,7 @@ final class DocumentSession {
         listingTask = Task { [weak self] in
             let made = await listing.made()
             guard let self, self.generation == current else { return }
-            self.show(made.rows, made.matches, truncated: made.truncated)
+            self.show(made.rows, made.matches, truncated: made.truncated, visibleIDs: made.visibleIDs)
         }
     }
 
@@ -329,15 +335,15 @@ final class DocumentSession {
         let made = await listing.made()
         // A newer list was asked for while this one was made: that one is shown.
         guard generation == current else { return }
-        show(made.rows, made.matches, truncated: made.truncated)
+        show(made.rows, made.matches, truncated: made.truncated, visibleIDs: made.visibleIDs)
     }
 
-    private func show(_ rows: [Row], _ matches: Int?, truncated: Bool) {
+    func show(_ rows: [Row], _ matches: Int?, truncated: Bool, visibleIDs: Set<Int>) {
         isSearchTruncated = truncated
         self.rows = rows
         rowsVersion += 1
         self.matches = matches
-        if !selection.isEmpty { selection = selection.filter { id in rows.contains { $0.id == id } } }
+        if !selection.isEmpty { selection = selection.intersection(visibleIDs) }
     }
 
     var isSearching: Bool { matches != nil }
@@ -453,13 +459,13 @@ final class DocumentSession {
             return !node.isUnsafe && !node.isSymlink
         })
         if dragExport?.version != archiveVersion || dragExport?.selection != chosen {
-            dragExport = (archiveVersion, chosen, DragExportSession(archive: archive, selection: entryIDs(for: chosen), paths: Set((tree?.normalizedSelection(chosen) ?? []).compactMap { tree?.node($0)?.path })))
+            dragExport = (archiveVersion, chosen, DragExportSession(archive: archive, selection: entryIDs(for: chosen), promises: tree?.normalizedSelection(chosen) ?? [], source: nestedSource))
         }
         if let export = dragExport?.session, !app.dragExports.contains(where: { $0.id == export.id }) {
             app.trackDragExport(export, title: name, isEstimated: info?.format == .sevenZip)
         }
         let promise = EntryPromise(
-            archive: archive, ids: entryIDs(for: [id]), name: node.name, folder: node.isDirectory, path: node.path, exportSession: dragExport?.session
+            archive: archive, ids: entryIDs(for: [id]), name: node.name, folder: node.isDirectory, path: node.path, nodeID: id, exportSession: dragExport?.session
         )
         let type: UTType = node.isDirectory ? .folder : (UTType(filenameExtension: node.name.pathExtensionLowercased) ?? .data)
         let provider = NSFilePromiseProvider(fileType: type.identifier, delegate: promise)
@@ -498,7 +504,10 @@ final class DocumentSession {
                 do {
                     let reopened = try await current.reopened(password: password)
                     guard operationID == token, !Task.isCancelled else { return }
+                    try await reopened.validateZIPPassword()
+                    guard operationID == token, !Task.isCancelled else { return }
                     archive = reopened
+                    passwordVerified = true
                     archivePasswordVersion = passwordVersion
                 } catch {
                     handle(error)
@@ -563,6 +572,8 @@ final class DocumentSession {
             lock = Lock(attempts: wrongPasswords)
             return true
         case .wrongPassword:
+            passwordVerified = false
+            password = nil
             wrongPasswords += 1
             lock = Lock(attempts: wrongPasswords)
             return true
@@ -582,6 +593,7 @@ final class DocumentSession {
     /// The answer to the lock. A wrong one is told apart by the archive.
     func unlock(with text: String) {
         guard !text.isEmpty else { return }
+        passwordVerified = false
         password = SecurePassword(text)
         passwordVersion += 1
         lock = nil
@@ -621,9 +633,9 @@ final class DocumentSession {
         activityStartedAt = .now
         switch target {
         case .besideArchive:
-            activeDestination = url.deletingLastPathComponent()
+            activeDestination = originDirectoryURL
         case let .folder(dest):
-            if case let .alwaysCreate(name)? = overrides?.folderPolicy {
+            if case let .alwaysCreate(raw)? = overrides?.folderPolicy, let name = ContainingFolderPolicy.validName(raw) {
                 activeDestination = dest.appendingPathComponent(name, isDirectory: true)
             } else {
                 activeDestination = dest
@@ -641,6 +653,7 @@ final class DocumentSession {
             }
         }
         var options = AppPreferences.extractionOptions
+        options.originDirectoryURL = originDirectoryURL
         if let folderPolicy = overrides?.folderPolicy { options.folderPolicy = folderPolicy }
         if let conflictPolicy = overrides?.conflictPolicy { options.conflictPolicy = conflictPolicy }
         options.overrideLimits = overrideLimits
@@ -801,9 +814,32 @@ final class DocumentSession {
             }
             app.notify("checkmark.circle.fill", L("压缩包已更新"))
         } catch {
+            guard operationID == token, !Task.isCancelled else { return }
             handle(error)
+            if error as? ArchiveError == .sourceChanged {
+                selection = []
+                folder = nil
+                load(encoding: encoding)
+            }
         }
     }
+}
+
+/// A private link survives deletion of the parent preview. Outstanding file
+/// promises share ownership even after their tab is closed.
+final class NestedSource: Sendable {
+    let url: URL
+
+    init(file: URL, name: String) throws {
+        url = Scratch.file(name, under: "nested-\(UUID().uuidString)")
+        do { try FileManager.default.linkItem(at: file, to: url) }
+        catch {
+            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+            throw error
+        }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 }
 
 /// What the list is asked for, once: the folder in the rule's order, or the
@@ -815,11 +851,12 @@ private struct Listing {
     let query: String
     let gallery: Bool
 
-    func made() async -> (rows: [Row], matches: Int?, truncated: Bool) {
+    func made() async -> (rows: [Row], matches: Int?, truncated: Bool, visibleIDs: Set<Int>) {
         let worker = Task.detached(priority: .userInitiated) {
             let result = tree.searchResult(query)
             let ids = query.isEmpty ? tree.children(of: folder) : result.ids
-            return (rows: tree.rows(tree.sorted(gallery ? ids.filter(tree.isGalleryItem) : ids, by: rule)), matches: query.isEmpty ? nil : result.totalMatches, truncated: !query.isEmpty && result.isTruncated)
+            let rows = tree.rows(tree.sorted(gallery ? ids.filter(tree.isGalleryItem) : ids, by: rule))
+            return (rows: rows, matches: query.isEmpty ? nil : result.totalMatches, truncated: !query.isEmpty && result.isTruncated, visibleIDs: Set(rows.map(\.id)))
         }
         return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
     }

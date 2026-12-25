@@ -10,6 +10,7 @@
 		0D0E06093EFC27A9A43E7DB9 /* ArchiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = AF1B72A94065DADB8566D31C /* ArchiveKit */; };
 		218F90348B2C7EE07E7F6031 /* MacUnzipQLExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 92A4FF7E38716A1639B48C5E /* MacUnzipQLExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		29D6B8F543EC30A250E51777 /* DragExportSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1D90BE7C01714BDCD08E911 /* DragExportSession.swift */; };
+		2C3E2EB1714DE2A0328C16DF /* ArchiveExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27D2AE2794A47BEB45AC220C /* ArchiveExtensions.swift */; };
 		3A440AEDC0E662962C2F4111 /* PreviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CA3E6BD3B6154469CB17BAD /* PreviewViewController.swift */; };
 		3C23D1FF6F71CFE838EB8B51 /* MacUnzipFinderExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 875A8020C96E8E9AA46AF51B /* MacUnzipFinderExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3E16EAE5A05816174359E3E1 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = BCDE20CB96EB33F87A74EA70 /* Localizable.xcstrings */; };
@@ -28,6 +29,7 @@
 		7C01F133D17B4F43B789C73E /* DragExportTaskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD916085F20C0F9B37F7011E /* DragExportTaskView.swift */; };
 		86340C2C3A34E46CD49DDD3A /* CreateModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85AF4674A945FF796D732DB0 /* CreateModel.swift */; };
 		8E1AC97933E2AC078ECF4123 /* MacUnzipApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 779D4CA42417BAC6A0F0B392 /* MacUnzipApp.swift */; };
+		95E13F87C052B5C234796A81 /* ArchiveExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27D2AE2794A47BEB45AC220C /* ArchiveExtensions.swift */; };
 		971ADE0F7C45629F430AC161 /* PreviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CA3E6BD3B6154469CB17BAD /* PreviewViewController.swift */; };
 		9CC44542357233B01DBA390F /* PreviewPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 452E94270C23150ABF45200C /* PreviewPageTests.swift */; };
 		A193A142F44F9A7913ECF14C /* PromiseReceiverBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = B271700777016B776F8A1B9D /* PromiseReceiverBridge.m */; };
@@ -104,6 +106,7 @@
 		13F62DA48AED772F2B45AD1E /* DocumentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentView.swift; sourceTree = "<group>"; };
 		1AA5D94FAECADD16ED5225EB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		1F530129E5C3E181012AEE11 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		27D2AE2794A47BEB45AC220C /* ArchiveExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveExtensions.swift; sourceTree = "<group>"; };
 		29045CC87841928A10C7A392 /* AppLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunchTests.swift; sourceTree = "<group>"; };
 		33B6986D38FA7311CBC912E2 /* LICENSE.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = LICENSE.md; sourceTree = "<group>"; };
 		37B866C376FD3CA5F608BDCA /* DropRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropRouter.swift; sourceTree = "<group>"; };
@@ -269,6 +272,7 @@
 			isa = PBXGroup;
 			children = (
 				3F50539FE394AB6F920FFA7C /* AppModel.swift */,
+				27D2AE2794A47BEB45AC220C /* ArchiveExtensions.swift */,
 				12B142E6977D0DA9942C0FD9 /* ConflictPrompt.swift */,
 				4AE4BEA79EA175DC0AEDCA83 /* ConflictSheetView.swift */,
 				85AF4674A945FF796D732DB0 /* CreateModel.swift */,
@@ -454,6 +458,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A74C10B9C2F45AA9AD814725 /* AppModel.swift in Sources */,
+				95E13F87C052B5C234796A81 /* ArchiveExtensions.swift in Sources */,
 				F848F386977754450C658087 /* ConflictPrompt.swift in Sources */,
 				ED6A619AF12C053AB68B020A /* ConflictSheetView.swift in Sources */,
 				86340C2C3A34E46CD49DDD3A /* CreateModel.swift in Sources */,
@@ -510,6 +515,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2C3E2EB1714DE2A0328C16DF /* ArchiveExtensions.swift in Sources */,
 				482F706E4CEB46509372F07C /* FinderSync.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

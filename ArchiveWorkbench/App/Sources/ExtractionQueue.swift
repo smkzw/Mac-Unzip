@@ -11,6 +11,7 @@ final class ExtractionQueue: Identifiable {
         case waiting
         case running(Double)
         case done(URL)
+        case skipped, partial(URL), cancelled
         /// The archive wants a password; wrong ones are counted.
         case locked(attempts: Int)
         case failed(String)
@@ -22,12 +23,26 @@ final class ExtractionQueue: Identifiable {
         var state = State.waiting
         var password: SecurePassword?
         /// What the extraction had to leave out, for the record.
-        var problems = 0
+        var report: ExtractionReport?
+        var attempts = 0
+
+        mutating func finish(_ outcome: ExtractionOutcome) {
+            report = outcome.report
+            if !outcome.report.isComplete || outcome.report.skippedUnsafe + outcome.report.skippedLinks > 0 {
+                state = .partial(outcome.destination)
+            } else if outcome.report.skippedConflicts > 0 {
+                state = outcome.report.publishedFiles == 0 ? .skipped : .partial(outcome.destination)
+            } else {
+                state = .done(outcome.destination)
+            }
+        }
     }
 
     let id = UUID()
     private(set) var jobs: [Job]
     private(set) var isRunning = false
+    private(set) var isStarted = false
+    private(set) var isCancelled = false
     private(set) var destination: ExtractionDestination
     private unowned let app: AppModel
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -36,10 +51,10 @@ final class ExtractionQueue: Identifiable {
         self.destination = destination
         jobs = urls.map { Job(url: $0) }
         self.app = app
-        start()
     }
 
     func setDestination(_ next: ExtractionDestination) {
+        guard !isStarted, !isCancelled else { return }
         destination = next
     }
 
@@ -56,7 +71,7 @@ final class ExtractionQueue: Identifiable {
         var total = 0.0
         for job in jobs {
             switch job.state {
-            case .done: total += 1
+            case .done, .partial, .skipped, .failed: total += 1
             case let .running(progress): total += progress
             default: break
             }
@@ -74,8 +89,9 @@ final class ExtractionQueue: Identifiable {
     var canClose: Bool { !isRunning }
 
     /// One worker at a time, whatever is unlocked while it runs.
-    private func start() {
-        guard worker == nil else { return }
+    func start() {
+        guard !isCancelled, worker == nil, jobs.contains(where: { $0.state == .waiting }) else { return }
+        isStarted = true
         isRunning = true
         worker = Task { [self] in
             // Asked for again after each job: one unlocked meanwhile counts.
@@ -84,7 +100,7 @@ final class ExtractionQueue: Identifiable {
             }
             worker = nil
             isRunning = false
-            if doneCount == jobs.count, jobs.allSatisfy({ $0.problems == 0 }) {
+            if !isCancelled, doneCount == jobs.count {
                 app.notify("checkmark.circle.fill", L("已解压 %lld 个压缩包", jobs.count))
             }
         }
@@ -99,20 +115,18 @@ final class ExtractionQueue: Identifiable {
             let outcome = try await opened.extract(to: destination, options: AppPreferences.extractionOptions) { progress in
                 state(progress.fraction)
             }
-            jobs[index].state = .done(outcome.destination)
-            jobs[index].problems = outcome.report.problems.count
+            jobs[index].finish(outcome)
         } catch {
+            if isCancelled { jobs[index].state = .cancelled; return }
             switch error as? ArchiveError {
             case .passwordRequired:
                 jobs[index].state = .locked(attempts: 0)
             case .wrongPassword:
-                if case let .locked(attempts) = jobs[index].state {
-                    jobs[index].state = .locked(attempts: attempts + 1)
-                } else {
-                    jobs[index].state = .locked(attempts: 1)
-                }
+                jobs[index].attempts += 1
+                jobs[index].state = .locked(attempts: jobs[index].attempts)
             case .cancelled:
-                jobs[index].state = .failed(L("已取消"))
+                jobs[index].state = .cancelled
+                cancel()
             default:
                 jobs[index].state = .failed(Failure.from(error)?.title ?? L("失败"))
             }
@@ -130,17 +144,25 @@ final class ExtractionQueue: Identifiable {
     }
 
     func unlock(_ index: Int, with password: String) {
+        guard !isCancelled, jobs.indices.contains(index), case .locked = jobs[index].state else { return }
         jobs[index].password = SecurePassword(password)
         jobs[index].state = .waiting
         start()
     }
 
     func skip(_ index: Int) {
+        guard !isCancelled, jobs.indices.contains(index), case .locked = jobs[index].state else { return }
         jobs[index].state = .failed(L("已跳过"))
-        if needsAttention.isEmpty { start() }
     }
 
     func cancel() {
+        isCancelled = true
+        for index in jobs.indices {
+            switch jobs[index].state {
+            case .waiting, .locked: jobs[index].state = .cancelled
+            default: break
+            }
+        }
         worker?.cancel()
     }
 }

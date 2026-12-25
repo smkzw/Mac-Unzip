@@ -176,7 +176,7 @@ enum Prompt: Identifiable {
 
 /// Target helper for the enhanced `NSOpenPanel` accessory view.
 @MainActor
-private final class OpenPanelAccessoryController: NSObject {
+final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NSTextFieldDelegate {
     let createFolderCheckbox: NSButton
     let folderNameField: NSTextField
     let revealCheckbox: NSButton
@@ -248,21 +248,40 @@ private final class OpenPanelAccessoryController: NSObject {
         view = container
 
         super.init()
+        folderNameField.delegate = self
         createFolderCheckbox.target = self
         createFolderCheckbox.action = #selector(toggleFolderField)
     }
 
     @objc private func toggleFolderField() {
         folderNameField.isEnabled = createFolderCheckbox.state == .on
+        validateName()
         if folderNameField.isEnabled {
             folderNameField.window?.makeFirstResponder(folderNameField)
         }
     }
 
-    func makeOverrides(selectionEmpty: Bool) -> ExtractionOverrides {
-        let name = folderNameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var invalidName: Bool {
+        createFolderCheckbox.state == .on && ContainingFolderPolicy.validName(folderNameField.stringValue) == nil
+    }
+
+    func controlTextDidChange(_ notification: Notification) { validateName() }
+
+    private func validateName() {
+        (view.window as? NSOpenPanel)?.message = invalidName ? L("请输入有效的文件夹名称，不能使用 /、. 或 ..。") : ""
+    }
+
+    func panel(_ sender: Any, validate url: URL) throws {
+        if invalidName {
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteInvalidFileNameError,
+                          userInfo: [NSLocalizedDescriptionKey: L("请输入有效的文件夹名称，不能使用 /、. 或 ..。")])
+        }
+    }
+
+    func makeOverrides() -> ExtractionOverrides? {
         let folderPolicy: ContainingFolderPolicy
-        if createFolderCheckbox.state == .on, !name.isEmpty, !name.contains("/") {
+        if createFolderCheckbox.state == .on {
+            guard let name = ContainingFolderPolicy.validName(folderNameField.stringValue) else { return nil }
             folderPolicy = .alwaysCreate(named: name)
         } else {
             folderPolicy = .extractLoose
@@ -461,10 +480,11 @@ final class AppModel {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.directoryURL = session.url.deletingLastPathComponent()
+        panel.directoryURL = session.originDirectoryURL
 
         let accessory = OpenPanelAccessoryController(archiveName: session.url.lastPathComponent, selectionEmpty: selection.isEmpty)
         panel.accessoryView = accessory.view
+        panel.delegate = accessory
 
         Task { @MainActor in
             let response: NSApplication.ModalResponse
@@ -473,18 +493,21 @@ final class AppModel {
             } else {
                 response = panel.runModal()
             }
-            guard response == .OK, let folder = panel.url else { return }
+            guard response == .OK, let folder = panel.url, let overrides = accessory.makeOverrides() else { return }
             AppPreferences.recordExtractionDestination(folder)
             notifyPreferencesChanged()
-            let overrides = accessory.makeOverrides(selectionEmpty: selection.isEmpty)
             session.extract(selection: selection, to: .folder(folder), overrides: overrides)
         }
     }
 
     /// What became of an extraction: a word of success, and the problems if any.
     func extracted(_ outcome: ExtractionOutcome, revealOverride: Bool? = nil) {
-        if revealOverride ?? AppPreferences.revealAfterExtraction { reveal(outcome.destination) }
         let report = outcome.report
+        if report.publishedFiles == 0, report.skippedConflicts > 0, report.isComplete {
+            notify("info.circle", L("已跳过全部同名文件"))
+            return
+        }
+        if revealOverride ?? AppPreferences.revealAfterExtraction { reveal(outcome.destination) }
         let name = outcome.destination.lastPathComponent
         if report.isComplete {
             let skipped = report.skippedUnsafe + report.skippedLinks
@@ -559,11 +582,17 @@ final class AppModel {
 
     /// An archive stored inside another one: unpacked for a moment, opened in its own tab.
     func openNested(_ entry: Entry, from session: DocumentSession) {
+        let origin = session.originDirectoryURL
         session.unpack([entry.id], for: .nested) { [weak self] files in
             guard let self, let file = files.first else { return }
-            let nested = DocumentSession(url: file, nestedIn: self, password: nil)
-            sessions.append(nested)
-            current = nested
+            do {
+                let source = try NestedSource(file: file, name: entry.name)
+                let nested = DocumentSession(source: source, origin: origin, in: self)
+                sessions.append(nested)
+                current = nested
+            } catch {
+                if let failure = Failure.from(error) { show(failure) }
+            }
         }
     }
 }

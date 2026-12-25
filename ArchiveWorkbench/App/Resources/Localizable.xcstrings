@@ -3476,6 +3476,61 @@
           }
         }
       }
+    },
+    "已解压 %lld，跳过 %lld，失败 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld extracted, %2$lld skipped, %3$lld failed"
+          }
+        }
+      }
+    },
+    "已跳过全部同名文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All conflicting files skipped"
+          }
+        }
+      }
+    },
+    "开始解压": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Extraction"
+          }
+        }
+      }
+    },
+    "批量解压": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batch Extraction"
+          }
+        }
+      }
+    },
+    "请输入有效的文件夹名称，不能使用 /、. 或 ..。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a folder name without /. The names . and .. are not allowed."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

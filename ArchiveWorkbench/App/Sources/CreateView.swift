@@ -342,12 +342,12 @@ struct QueueView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
-                Text(L("正在解压 %lld 个压缩包", queue.jobs.count))
+                Text(queue.isRunning ? L("正在解压 %lld 个压缩包", queue.jobs.count) : L("批量解压"))
                     .font(Theme.title)
                 if let fraction = queue.fraction {
                     Meter(value: fraction)
                 }
-                destinationBar
+                destinationBar.disabled(queue.isStarted || queue.isCancelled)
             }
             .padding(.horizontal, 18)
             .padding(.top, 18)
@@ -378,9 +378,15 @@ struct QueueView: View {
                         queue.cancel()
                     }
                 }
-                Button(L("完成")) { close() }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(!queue.canClose)
+                if !queue.isStarted && !queue.isCancelled {
+                    Button(L("取消")) { queue.cancel(); close() }
+                    Button(L("开始解压")) { queue.start() }
+                        .buttonStyle(PrimaryButtonStyle())
+                } else {
+                    Button(L("完成")) { close() }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(!queue.canClose)
+                }
             }
             .padding(.top, 14)
             .dialogFoot()
@@ -469,6 +475,18 @@ struct QueueView: View {
                 case let .running(progress):
                     Meter(value: progress)
                         .frame(width: 110)
+                case .cancelled: Text(L("已取消"))
+                case .skipped: Text(L("已跳过全部同名文件"))
+                case let .partial(destination):
+                    if let report = job.report {
+                        Text(L("已解压 %lld，跳过 %lld，失败 %lld", report.publishedFiles,
+                               report.skippedConflicts + report.skippedLinks + report.skippedUnsafe, report.problems.count))
+                            .help(report.problems.map { "\($0.path) · \($0.reason)" }.joined(separator: "\n"))
+                        if report.publishedFiles > 0 {
+                            Button(L("显示")) { app.reveal(destination) }
+                                .buttonStyle(SecondaryButtonStyle(small: true))
+                        }
+                    }
                 case let .done(destination):
                     Button(L("显示")) { app.reveal(destination) }
                         .buttonStyle(SecondaryButtonStyle(small: true))
@@ -517,6 +535,8 @@ struct QueueView: View {
         case .waiting: "clock"
         case .running: "arrow.triangle.2.circlepath"
         case .done: "checkmark.circle.fill"
+        case .partial: "exclamationmark.triangle"
+        case .skipped, .cancelled: "minus.circle"
         case .locked: "lock.fill"
         case .failed: "xmark.circle"
         }

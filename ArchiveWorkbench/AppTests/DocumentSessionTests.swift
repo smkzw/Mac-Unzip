@@ -1,6 +1,7 @@
 import AppKit
 import ArchiveKit
 import UniformTypeIdentifiers
+import SwiftUI
 import XCTest
 @testable import MacUnzip
 
@@ -451,6 +452,12 @@ final class DocumentSessionTests: XCTestCase {
         let node = try XCTUnwrap(session.rows.first)
         XCTAssertNil(session.promise(for: node.id))
         let version = session.archiveVersion
+        session.unlock(with: "incorrect")
+        XCTAssertFalse(session.canDragOut)
+        try await settle("incorrect drag password") { session.lock?.attempts == 1 }
+        XCTAssertNil(session.promise(for: node.id))
+        XCTAssertFalse(session.canDragOut)
+        XCTAssertEqual(session.archiveVersion, version)
         session.unlock(with: "test123")
         try await settle(until: { session.archiveVersion > version && session.canDragOut })
         let provider = try XCTUnwrap(session.promise(for: node.id))
@@ -667,15 +674,234 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(onDisk.info.entries.map(\.path), ["改名.txt"])
     }
 
+    func testNestedQuickExtractionAndSourceSurviveParentClose() async throws {
+        let input = root.appendingPathComponent("single.txt")
+        try Data("payload".utf8).write(to: input)
+        let inner = try await app.engine.create(.init(folder: root, name: "inner", format: .zip, inputs: [input])).archives[0]
+        let outer = try await app.engine.create(.init(folder: root, name: "outer", format: .zip, inputs: [inner])).archives[0]
+        let parent = try await opened(outer)
+        let entry = try XCTUnwrap(parent.info?.entries.first)
+        let preview = try await parent.scratchFile(for: entry.id)
+        app.openNested(entry, from: parent)
+        try await settle("nested ready") { self.app.current?.isNested == true && self.app.current?.isReady == true }
+        let child = try XCTUnwrap(app.current)
+        XCTAssertEqual(child.originDirectoryURL.standardizedFileURL.path, root.standardizedFileURL.path)
+        XCTAssertNotEqual(child.url, preview)
+        child.extractBesideArchive()
+        let output = root.appendingPathComponent("single 2.txt")
+        try await settle("published beside outer") { FileManager.default.fileExists(atPath: output.path) }
+        try Data("edited".utf8).write(to: output)
+        parent.close()
+        try await settle("parent cleanup") { !FileManager.default.fileExists(atPath: preview.path) }
+        XCTAssertEqual(try Data(contentsOf: output), Data("edited".utf8))
+        let childVersion = child.archiveVersion
+        child.reopen(encoding: .automatic)
+        try await settle("child reopens") { child.archiveVersion > childVersion }
+        XCTAssertEqual(child.info?.fileCount, 1)
+        app.close(child)
+    }
+
+    func testExternalReplacementRaisesPromptAndRefreshesListing() async throws {
+        let original = try await fixture("old")
+        let updated = try await fixture("new")
+        let session = try await opened(original)
+        let version = session.archiveVersion
+        let data = try Data(contentsOf: updated)
+        try data.write(to: original, options: .atomic)
+        session.rename(try XCTUnwrap(session.rows.first?.id), to: "renamed")
+        try await settle("refresh changed source") { session.archiveVersion > version && session.rows.first?.name == "new" }
+        guard case .failure = app.prompt else { return XCTFail("source change not shown") }
+        XCTAssertEqual(try Data(contentsOf: original), data)
+    }
+
+    func testSelectionIntersectionOnMainActorAfterSorting100000Rows() async throws {
+        let session = try await opened(try await fixture("sort"))
+        let (rows, visible) = await Task.detached {
+            let rows = (0..<100_000).reversed().map { id in
+                Row(id: id, name: String(id), path: String(id), isDirectory: false, isSymlink: false,
+                    isUnsafe: false, isEncrypted: false, rawSize: 0, rawPackedSize: 0, rawModified: nil, icon: "", count: nil)
+            }
+            return (rows, Set(rows.map(\.id)))
+        }.value
+        session.selection = Set(0...100_000)
+        let elapsed = ContinuousClock().measure {
+            session.show(rows, nil, truncated: false, visibleIDs: visible)
+        }
+        print("MainActor 100k selection intersection: \(elapsed)")
+        XCTAssertEqual(session.selection, visible)
+        XCTAssertLessThan(elapsed, .milliseconds(200))
+    }
+
+    func testDuplicateStoredPathPromisesTrackIDs() async throws {
+        let inputs = ["a.txt", "b.txt"].map { root.appendingPathComponent($0) }
+        for input in inputs { try Data(input.lastPathComponent.prefix(1).utf8).write(to: input) }
+        let zip = try await app.engine.create(.init(folder: root, name: "same", format: .zip, inputs: inputs)).archives[0]
+        var bytes = try Data(contentsOf: zip)
+        for _ in 0..<2 {
+            let range = try XCTUnwrap(bytes.range(of: Data("b.txt".utf8)))
+            bytes.replaceSubrange(range, with: Data("a.txt".utf8))
+        }
+        try bytes.write(to: zip)
+        let session = try await opened(zip)
+        let archive = try XCTUnwrap(session.archive)
+        XCTAssertEqual(archive.info.entries.map(\.path), ["a.txt", "a.txt"])
+        session.selection = [0, 1]
+        let providers = try [0, 1].map { try XCTUnwrap(session.promise(for: $0)) }
+        for id in [1, 0] {
+            let provider = providers[id]
+            let delegate = try XCTUnwrap(provider.delegate as? EntryPromise)
+            let target = root.appendingPathComponent("output-\(id)")
+            try await delegate.filePromiseProvider(NSFilePromiseProvider(fileType: provider.fileType, delegate: delegate), writePromiseTo: target)
+            let expected = try await archive.read(archive.info.entries[id])
+            XCTAssertEqual(try Data(contentsOf: target), expected)
+        }
+        XCTAssertFalse(try names(in: root).contains { $0.hasPrefix(".macunzip-drag-") })
+    }
+
+    func testFolderAccessoryRejectsInvalidNamesBeforeConfirming() throws {
+        let accessory = OpenPanelAccessoryController(archiveName: "archive.zip", selectionEmpty: true)
+        accessory.createFolderCheckbox.state = .on
+        for value in ["", "  ", ".", "..", "a/b", "a\tb"] {
+            accessory.folderNameField.stringValue = value
+            XCTAssertThrowsError(try accessory.panel(accessory, validate: root))
+            XCTAssertNil(accessory.makeOverrides())
+        }
+        accessory.folderNameField.stringValue = "  Reports "
+        XCTAssertNoThrow(try accessory.panel(accessory, validate: root))
+        guard case .alwaysCreate("Reports") = accessory.makeOverrides()?.folderPolicy else { return XCTFail("trim") }
+        accessory.createFolderCheckbox.state = .off
+        accessory.folderNameField.stringValue = ""
+        guard case .extractLoose = accessory.makeOverrides()?.folderPolicy else { return XCTFail("explicit loose") }
+    }
+
+    func testGalleryKeepsFirstVersionAndSessionUntilExit() async throws {
+        let zip = try await fixture("gallery")
+        let session = try await opened(zip)
+        let view = GalleryDragSourceView(frame: .zero)
+        view.session = session
+        view.beginDrop(sequence: 7)
+        let first = try XCTUnwrap(view.expectedVersion(sequence: 7))
+        session.reopen(encoding: .automatic)
+        try await settle { session.archiveVersion != first }
+        view.beginDrop(sequence: 7)
+        XCTAssertEqual(view.expectedVersion(sequence: 7), first)
+        XCTAssertFalse(session.drop([zip], batchID: "7", expectedVersion: view.expectedVersion(sequence: 7)))
+        let other = try await opened(zip)
+        view.session = other
+        XCTAssertNil(view.expectedVersion(sequence: 7))
+        view.draggingExited(nil)
+        view.beginDrop(sequence: 8)
+        XCTAssertEqual(view.expectedVersion(sequence: 8), other.archiveVersion)
+        view.concludeDragOperation(nil)
+        XCTAssertNil(view.expectedVersion(sequence: 8))
+    }
+
+    func testFinderAndApplicationUseSameExtensions() {
+        XCTAssertEqual(ArchiveFileTypes.extensions, ArchiveExtensions.supported)
+        for ext in ArchiveExtensions.supported.union(["zstd", "cpio"]) {
+            XCTAssertTrue(ArchiveFileTypes.isArchive(path: "test." + ext.uppercased()))
+        }
+    }
+
+    func testConflictSheetReleasesAfterDecisionDismissalAndCancellation() async throws {
+        let zip = try await fixture("sheet")
+        let archive = try await app.engine.open(zip)
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.orderFront(nil)
+        let controllers = NSHashTable<NSViewController>.weakObjects()
+        for scenario in 0...2 {
+            var options = ExtractOptions()
+            options.conflictPolicy = .ask { item in await ConflictPrompt.decide(item, parent: parent) }
+            let task = Task { try await archive.extract(options: options) }
+            try await settle("attach sheet", timeout: 5) { autoreleasepool { parent.attachedSheet != nil } }
+            try autoreleasepool {
+                let sheet = try XCTUnwrap(parent.attachedSheet)
+                controllers.add(sheet.contentViewController)
+                if scenario == 0 {
+                    try XCTUnwrap(sheet.contentViewController as? NSHostingController<ConflictSheetView>).rootView.decide(.skip)
+                } else if scenario == 1 {
+                    parent.endSheet(sheet)
+                } else { task.cancel() }
+            }
+            do {
+                let result = try await task.value
+                XCTAssertEqual(scenario, 0)
+                XCTAssertEqual(result.report.publishedFiles, 0)
+            } catch { XCTAssertEqual(error as? ArchiveError, .cancelled); XCTAssertNotEqual(scenario, 0) }
+            try await settle("sheet detached", timeout: 5) { autoreleasepool { parent.attachedSheet == nil } }
+            // XCTest may retain ordered-out NSWindows through the end of a
+            // test. The hosting controller owns the decision closure.
+            try await settle("hosting released") { autoreleasepool { controllers.allObjects.isEmpty } }
+        }
+        parent.close()
+    }
+
+    func testQueueRequiresConfirmationFreezesTargetAndStopsWaitingJobs() async throws {
+        let first = try await fixture("first")
+        let second = try await fixture("second")
+        let folder = root.appendingPathComponent("unified")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let queue = ExtractionQueue(urls: [first, second], in: app)
+        await Task.yield()
+        XCTAssertFalse(queue.isStarted)
+        XCTAssertTrue(queue.jobs.allSatisfy { $0.state == .waiting })
+        queue.setDestination(.into(folder))
+        queue.start()
+        queue.setDestination(.besideArchive)
+        try await settle("unified") { queue.doneCount == 2 }
+        XCTAssertEqual(try names(in: folder), ["first", "second"])
+        let locked = try await fixture("locked", password: "test123", format: .sevenZip)
+        let cancelled = ExtractionQueue(urls: [locked, first, second, first, second], in: app)
+        cancelled.start()
+        try await settle("locked before remaining") { cancelled.needsAttention == [0] }
+        cancelled.cancel()
+        cancelled.skip(0)
+        cancelled.unlock(0, with: "test123")
+        cancelled.start()
+        try await settle { !cancelled.isRunning }
+        XCTAssertTrue(cancelled.isCancelled)
+        XCTAssertEqual(cancelled.jobs.last?.state, .cancelled)
+        XCTAssertFalse(cancelled.jobs.contains { $0.state == .waiting })
+        XCTAssertFalse(try names(in: root).contains("second 2"))
+    }
+
+    func testQueueReportsAllSkippedAndPartialCorruption() async throws {
+        let first = try await fixture("skip")
+        let queue = ExtractionQueue(urls: [first], in: app)
+        AppPreferences.defaultConflictPolicy = .skip
+        queue.start()
+        try await settle { !queue.isRunning }
+        XCTAssertEqual(queue.jobs[0].state, .skipped)
+        XCTAssertEqual(queue.jobs[0].report?.skippedConflicts, 3)
+        XCTAssertEqual(queue.jobs[0].report?.publishedFiles, 0)
+        XCTAssertNil(app.toast)
+        var bytes = try Data(contentsOf: first)
+        for index in 0..<(bytes.count - 46) where Array(bytes[index..<index+4]) == [0x50, 0x4b, 0x01, 0x02] {
+            if bytes[index+24] > 0 { bytes[index+16] ^= 0xff; break }
+        }
+        try bytes.write(to: first)
+        AppPreferences.defaultConflictPolicy = .keepBoth
+        let damaged = ExtractionQueue(urls: [first], in: app)
+        damaged.start()
+        try await settle { !damaged.isRunning }
+        guard case .partial = damaged.jobs[0].state else { return XCTFail("partial job marked complete") }
+        XCTAssertEqual(damaged.jobs[0].report?.problems.count, 1)
+        XCTAssertEqual(damaged.jobs[0].report?.publishedFiles, 2)
+        XCTAssertNil(app.toast)
+    }
+
     // MARK: The queue
 
     func testTheQueueExtractsEachArchiveInTurn() async throws {
         let first = try await fixture("一")
         let second = try await fixture("二")
         let queue = ExtractionQueue(urls: [first, second], in: app)
+        queue.start()
         XCTAssertTrue(queue.isRunning)
         try await settle("the queue", until: { queue.canClose && queue.doneCount == 2 })
-        XCTAssertTrue(queue.jobs.allSatisfy { $0.problems == 0 })
+        XCTAssertTrue(queue.jobs.allSatisfy { $0.report?.problems.isEmpty == true })
         // Each came out into the folder of the same name, beside its archive.
         for name in ["一", "二"] {
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(name).path).sorted(), ["README.md", "docs"], name)
@@ -686,6 +912,7 @@ final class DocumentSessionTests: XCTestCase {
         let plain = try await fixture("明文")
         let locked = try await fixture("加密", password: "test123", format: .sevenZip)
         let queue = ExtractionQueue(urls: [plain, locked], in: app)
+        queue.start()
         try await settle("reaching the locked one", until: { queue.needsAttention == [1] && !queue.isRunning })
         XCTAssertEqual(queue.doneCount, 1)
 
@@ -700,6 +927,7 @@ final class DocumentSessionTests: XCTestCase {
     func testSkippingALockedArchiveEndsTheQueue() async throws {
         let locked = try await fixture("跳过", password: "test123", format: .sevenZip)
         let queue = ExtractionQueue(urls: [locked], in: app)
+        queue.start()
         try await settle("reaching the locked one", until: { queue.needsAttention == [0] && !queue.isRunning })
         queue.skip(0)
         try await settle("closing", until: { queue.canClose })

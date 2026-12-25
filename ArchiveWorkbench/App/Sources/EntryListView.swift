@@ -895,6 +895,7 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
 
     func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { Self.queue }
 
+    let nodeID: Int?
     let exportSession: DragExportSession?
     let archive: OpenArchive
     let ids: Set<Int>
@@ -902,7 +903,8 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
     let folder: Bool
     let path: String
 
-    init(archive: OpenArchive, ids: Set<Int>, name: String, folder: Bool, path: String, exportSession: DragExportSession? = nil) {
+    init(archive: OpenArchive, ids: Set<Int>, name: String, folder: Bool, path: String, nodeID: Int? = nil, exportSession: DragExportSession? = nil) {
+        self.nodeID = nodeID
         self.exportSession = exportSession
         self.archive = archive
         self.ids = ids
@@ -916,8 +918,8 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
     }
 
     func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL) async throws {
-        if let exportSession {
-            try await exportSession.write(path: path, folder: folder, to: url)
+        if let exportSession, let nodeID {
+            try await exportSession.write(id: nodeID, path: path, folder: folder, to: url)
             return
         }
         let destination = url

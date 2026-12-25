@@ -630,29 +630,49 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
         draggingSession.draggingFormation = .pile
     }
 
+    private var validatedBatch: (sequence: Int, session: UUID, version: Int)?
+
+    func beginDrop(sequence: Int) {
+        guard let session, validatedBatch?.sequence != sequence else { return }
+        validatedBatch = (sequence, session.id, session.archiveVersion)
+    }
+
+    func expectedVersion(sequence: Int) -> Int? {
+        guard let batch = validatedBatch, batch.sequence == sequence, batch.session == session?.id else { return nil }
+        return batch.version
+    }
+
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        forwardDragValidation(sender)
+        beginDrop(sequence: sender.draggingSequenceNumber)
+        return forwardDragValidation(sender)
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
         forwardDragValidation(sender)
     }
 
+    override func concludeDragOperation(_ sender: (any NSDraggingInfo)?) {
+        validatedBatch = nil
+        AppModel.shared.dropOverlay.reset()
+    }
+
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        validatedBatch = nil
         AppModel.shared.dropOverlay.reset()
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard let session else { return false }
+        defer { validatedBatch = nil }
+        guard let session, let version = expectedVersion(sequence: sender.draggingSequenceNumber) else { return false }
         let urls = (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         let batchID = String(sender.draggingSequenceNumber)
         let targetNode = (row?.isDirectory == true) ? row?.id : session.folder
         AppModel.shared.dropOverlay.reset()
-        return session.drop(urls, into: targetNode, batchID: batchID, expectedVersion: session.archiveVersion)
+        return session.drop(urls, into: targetNode, batchID: batchID, expectedVersion: version)
     }
 
     private func forwardDragValidation(_ info: any NSDraggingInfo) -> NSDragOperation {
-        guard let session else { return [] }
+        guard let session, let version = expectedVersion(sequence: info.draggingSequenceNumber) else { return [] }
         let urls = (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         let batchID = String(info.draggingSequenceNumber)
         let targetNode = (row?.isDirectory == true) ? row?.id : session.folder
@@ -661,7 +681,7 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
             urls: urls,
             target: .archiveDirectory(sessionID: session.id, nodeID: targetNode),
             modifiers: NSEvent.modifierFlags.contains(.option) ? .option : [],
-            archiveVersion: session.archiveVersion
+            archiveVersion: version
         )
         let plan = session.planDrop(input)
         guard plan.action != .reject else {

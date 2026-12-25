@@ -199,10 +199,7 @@ enum Icons {
 
 /// Every format the engine opens, by file extension.
 enum ArchiveFileTypes {
-    static let extensions: Set<String> = [
-        "zip", "zipx", "7z", "rar", "tar", "gz", "gzip", "tgz", "bz2", "bzip2", "tbz", "tbz2", "xz", "txz",
-        "zst", "zstd", "tzst", "dmg", "iso", "cab", "ar", "cpio", "lha", "lzh", "wim", "xar", "pkg", "jar", "001",
-    ]
+    static let extensions = ArchiveExtensions.supported
 
     static let contentTypes: [UTType] = {
         var types: [UTType] = [.zip, .gzip]

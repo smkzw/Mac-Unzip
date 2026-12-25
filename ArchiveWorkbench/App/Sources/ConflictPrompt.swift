@@ -27,43 +27,42 @@ extension AppPreferences {
 
 @MainActor
 enum ConflictPrompt {
-    static func decide(_ item: ConflictItem) async -> ConflictDecision {
-        guard !Task.isCancelled else { return .cancel }
-        guard let parent = NSApp.keyWindow ?? NSApp.mainWindow else { return .cancel }
+    @MainActor
+    private final class Box {
+        weak var sheet: NSWindow?
+        var continuation: CheckedContinuation<ConflictDecision, Never>?
 
-        @MainActor final class Box {
-            var sheet: NSWindow?
-            var resolved = false
+        func finish(_ decision: ConflictDecision, dismissed: Bool = false) {
+            guard let continuation else { return }
+            self.continuation = nil
+            let window = sheet
+            sheet = nil
+            if let window, !dismissed { window.sheetParent?.endSheet(window) }
+            continuation.resume(returning: decision)
         }
-        let box = Box()
+    }
 
+    static func decide(_ item: ConflictItem, parent: NSWindow? = nil) async -> ConflictDecision {
+        guard !Task.isCancelled, let parent = parent ?? NSApp.keyWindow ?? NSApp.mainWindow else { return .cancel }
+        let box = Box()
         let decision = await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<ConflictDecision, Never>) in
-                let hosting = NSHostingController(rootView: ConflictSheetView(item: item) { answer in
-                    guard !box.resolved else { return }
-                    box.resolved = true
-                    if let sheet = box.sheet {
-                        parent.endSheet(sheet)
-                    }
-                    continuation.resume(returning: answer)
+            await withCheckedContinuation { continuation in
+                box.continuation = continuation
+                let hosting = NSHostingController(rootView: ConflictSheetView(item: item) { [weak box] in
+                    box?.finish($0)
                 })
                 let sheet = NSWindow(contentViewController: hosting)
                 sheet.styleMask = [.titled]
                 sheet.titleVisibility = .hidden
                 sheet.isReleasedWhenClosed = false
                 box.sheet = sheet
-                parent.beginSheet(sheet) { _ in
-                    guard !box.resolved else { return }
-                    box.resolved = true
-                    continuation.resume(returning: .cancel)
+                parent.beginSheet(sheet) { [weak sheet] _ in
+                    sheet?.contentViewController = nil
+                    box.finish(.cancel, dismissed: true)
                 }
             }
         } onCancel: {
-            Task { @MainActor in
-                if let sheet = box.sheet, sheet.sheetParent != nil {
-                    parent.endSheet(sheet)
-                }
-            }
+            Task { @MainActor in box.finish(.cancel) }
         }
         return Task.isCancelled ? .cancel : decision
     }
