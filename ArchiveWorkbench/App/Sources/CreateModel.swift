@@ -12,7 +12,8 @@ final class CreateModel: Identifiable {
     var inputs: [URL]
     private(set) var nameEdited = false
     var name: String { didSet { nameEdited = true } }
-    var folder: URL
+    private(set) var folderEdited = false
+    var folder: URL { didSet { folderEdited = true } }
     var format: CreationRequest.Format {
         didSet {
             if !format.supportsPassword { encrypt = false; password = ""; confirmation = "" }
@@ -59,14 +60,15 @@ final class CreateModel: Identifiable {
     }
 
     var fileName: String {
-        split ? "\(name).\(format.fileExtension).001" : "\(name).\(format.fileExtension)"
+        let name = CreationRequest.validName(self.name) ?? self.name
+        return split ? "\(name).\(format.fileExtension).001" : "\(name).\(format.fileExtension)"
     }
 
     /// Why the archive cannot be written yet, if it cannot.
     var problem: String? {
         if inputs.isEmpty { return L("把要压缩的文件或文件夹拖到这里。") }
         if name.trimmingCharacters(in: .whitespaces).isEmpty { return L("请给压缩包起个名字。") }
-        if name.contains("/") { return L("名称里不能有“/”。") }
+        if CreationRequest.validName(name) == nil { return L("名称里有不能用的字符。") }
         if encrypt && format.supportsPassword {
             if password.isEmpty { return L("请输入密码。") }
             if password != confirmation { return L("两次输入的密码不一致。") }
@@ -122,6 +124,10 @@ final class CreateModel: Identifiable {
     }
 
     func add(_ urls: [URL]) {
+        if inputs.isEmpty, !folderEdited, let first = urls.first {
+            folder = first.deletingLastPathComponent()
+            folderEdited = false
+        }
         for url in urls where !inputs.contains(where: { $0.standardizedFileURL.path == url.standardizedFileURL.path }) {
             inputs.append(url)
         }

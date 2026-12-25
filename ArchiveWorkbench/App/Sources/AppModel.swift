@@ -511,8 +511,7 @@ final class AppModel {
     }
 
     func show(_ failure: Failure, recovery: ((Failure.Recovery) -> Void)? = nil) {
-        guard prompt == nil else { return }
-        prompt = .failure(failure, recovery: recovery)
+        enqueuePrompt(.failure(failure, recovery: recovery))
     }
 
     func reveal(_ url: URL) {
@@ -647,7 +646,7 @@ final class AppModel {
             var failure = Failure(
                 title: L("已解压 %lld 个项目，%lld 个未能解压", report.publishedFiles, report.problems.count),
                 message: L("压缩包可能有损坏，或磁盘空间不足。"), severity: .warning,
-                details: report.problems.prefix(12).map { $0.path.isEmpty ? $0.reason : "\($0.path)：\($0.reason)" }
+                details: report.problems.prefix(12).map { Failure.problem(path: $0.path, reason: $0.reason) }
             )
             if report.problems.count > 12 { failure.details.append(L("以及另外 %lld 个", report.problems.count - 12)) }
             show(failure)

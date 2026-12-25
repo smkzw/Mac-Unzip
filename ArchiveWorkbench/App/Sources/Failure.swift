@@ -50,7 +50,7 @@ struct Failure: Identifiable, Sendable, Equatable {
                 return Failure(
                     title: L("压缩包已损坏或没有下载完整"),
                     message: L("内容与归档时的记录对不上。请重新下载，或向提供者索取完好的文件。"),
-                    details: detail == "nothing was extracted" ? [] : [detail]
+                    details: detail == "nothing was extracted" ? [] : [worded(detail)]
                 )
             case let .resourceLimit(reason):
                 return Failure(
@@ -59,7 +59,7 @@ struct Failure: Identifiable, Sendable, Equatable {
                     recovery: .overrideLimits
                 )
             case let .missingVolume(detail):
-                return Failure(title: L("缺少分卷"), message: L("这个压缩包由多个文件组成，其中一部分不在这里。"), details: [detail])
+                return Failure(title: L("缺少分卷"), message: L("这个压缩包由多个文件组成，其中一部分不在这里。"), details: [worded(detail)])
             case .unsupportedFormat:
                 return Failure(title: L("这不是压缩包"), message: L("或者它使用的格式无法识别。"))
             case .unsupportedMethod:
@@ -68,6 +68,8 @@ struct Failure: Identifiable, Sendable, Equatable {
                 return Failure(title: L("无法读取这个压缩包"), message: L("它使用的加密方式尚不支持。"))
             case let .engineUnavailable(detail):
                 return Failure(title: L("7-Zip 引擎不可用"), message: L("请重新安装 Mac 解霸。"), details: [detail])
+            case .io("file not found"):
+                return Failure(title: L("找不到该文件或它已被移动"), message: L("请重新选择文件。"))
             case let .io(detail):
                 return Failure(title: L("磁盘操作失败"), message: L("磁盘可能已满、只读，或目标位置没有写入权限。"), details: [detail])
             case .sourceChanged:
@@ -94,8 +96,23 @@ struct Failure: Identifiable, Sendable, Equatable {
     }
 
     /// The engine's short reasons, said in full.
-    private static func worded(_ detail: String) -> String {
+    static func problem(path: String, reason: String) -> String {
+        path.isEmpty ? worded(reason) : "\(path)：\(worded(reason))"
+    }
+
+    static func worded(_ detail: String) -> String {
         switch detail {
+        case "Unexpected end of archive": L("压缩包不完整。")
+        case "corrupted data": L("文件数据已损坏。")
+        case "next volume": L("请将所有分卷放在同一文件夹中。")
+        case "this archive cannot be edited": L("此压缩包不支持编辑。")
+        case "entry is gone": L("要修改的项目已不存在。")
+        case "verification failed": L("修改后的压缩包未通过校验。")
+        case "the archive did not change as planned": L("修改后的压缩包与预期不符。")
+        case "added files were not encrypted": L("新添加的文件未能加密。")
+        case "file names are no longer hidden": L("修改后无法继续隐藏文件名。")
+        case let reason where reason.hasPrefix("missing "): L("找不到“%@”。", String(reason.dropFirst("missing ".count)))
+        case let reason where reason.hasPrefix("unsupported item "): L("不支持添加“%@”。", String(reason.dropFirst("unsupported item ".count)))
         case "asciiPassword": L("ZIP 的密码只能使用英文字母、数字和符号。")
         case "name already in use": L("压缩包里已经有同名的项目。")
         case "invalid name": L("名称里有不能用的字符。")

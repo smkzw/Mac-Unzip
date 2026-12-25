@@ -88,7 +88,7 @@ struct EntryTree: Sendable, Equatable {
         for entry in entries {
             let parts = entry.path.split(separator: "/", omittingEmptySubsequences: true)
             nodes.append(Node(
-                name: parts.last.map(String.init) ?? entry.path, path: entry.path, isDirectory: entry.isDirectory,
+                name: entry.isUnsafe ? entry.path : parts.last.map(String.init) ?? entry.path, path: entry.path, isDirectory: entry.isDirectory,
                 isSymlink: entry.isSymlink, isUnsafe: entry.isUnsafe, isEncrypted: entry.isEncrypted,
                 size: entry.isDirectory || entry.isSymlink ? 0 : entry.size,
                 packedSize: entry.isDirectory || entry.isSymlink ? 0 : entry.packedSize,
@@ -202,7 +202,7 @@ struct EntryTree: Sendable, Equatable {
     /// Stored descendants, excluding this folder and implied folders.
     func descendantCount(of id: Int) -> Int { descendants(of: id).filter { $0 != id }.count }
 
-    /// Folders first, then files, each in the order asked for.
+    /// Unsafe paths first, then folders and files, each in the order asked for.
     func sorted(_ ids: [Int], by rule: SortRule) -> [Int] {
         let byName: (Int, Int) -> Bool = { sortKeys[$0].lexicographicallyPrecedes(sortKeys[$1]) }
         let order: (Int, Int) -> Bool
@@ -219,15 +219,21 @@ struct EntryTree: Sendable, Equatable {
                 return left != right ? left < right : byName($0, $1)
             }
         }
-        var folders = ids.filter { contains($0) && nodes[$0].isDirectory }
-        var files = ids.filter { contains($0) && !nodes[$0].isDirectory }
+        var unsafe: [Int] = [], folders: [Int] = [], files: [Int] = []
+        for id in ids where contains(id) {
+            if nodes[id].isUnsafe { unsafe.append(id) }
+            else if nodes[id].isDirectory { folders.append(id) }
+            else { files.append(id) }
+        }
+        unsafe.sort(by: order)
         folders.sort(by: order)
         files.sort(by: order)
         if !rule.ascending {
+            unsafe.reverse()
             folders.reverse()
             files.reverse()
         }
-        return folders + files
+        return unsafe + folders + files
     }
 
     /// Entries whose path holds `text`, best matches first. Folders the

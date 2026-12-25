@@ -272,14 +272,34 @@ final class DocumentSession {
     @ObservationIgnored var adoptionDidFinish: (@MainActor (UUID) -> Void)?
     #endif
 
-    private func adopt(_ opened: OpenArchive) async {
+    private func adopt(_ opened: OpenArchive, after plan: EditPlan? = nil) async {
         let token = operationID
         #if DEBUG
         defer { adoptionDidFinish?(token) }
         await beforeAdoption?(token)
         #endif
         let entries = opened.info.entries
-        let built = await Task.detached(priority: .userInitiated) { EntryTree(entries: entries) }.value
+        // Entry IDs (including implied directory IDs) belong to one listing.
+        // Remember selected nodes themselves, never their expanded descendants.
+        func updatedPath(_ id: Int) -> String? {
+            guard let path = tree?.node(id)?.path else { return nil }
+            for case let .rename(item, name) in plan?.operations ?? [] {
+                guard let old = tree?.node(item),
+                      path == old.path || path.hasPrefix(old.path + "/") else { continue }
+                return String(old.path.dropLast(old.name.count)) + name + path.dropFirst(old.path.count)
+            }
+            return path
+        }
+        let folderPath = folder.flatMap(updatedPath)
+        let paths = Set(selection.compactMap(updatedPath))
+        let (built, restoredFolder, restoredSelection) = await Task.detached(priority: .userInitiated) {
+            let built = EntryTree(entries: entries)
+            let folder = folderPath.flatMap { path in
+                built.nodes.firstIndex { $0.isDirectory && $0.path == path }
+            }
+            let selected = paths.isEmpty ? Set<Int>() : Set(built.nodes.indices.filter { paths.contains(built.nodes[$0].path) })
+            return (built, folder, selected)
+        }.value
         guard operationID == token, !Task.isCancelled else { return }
         archiveVersion += 1
         for child in unpacking.values { child.cancel() }
@@ -290,7 +310,8 @@ final class DocumentSession {
         unpacked.removeAll()
         history = ([], [])
         navigating = true
-        if let folder, !built.contains(folder) || built.node(folder)?.isDirectory != true { self.folder = nil }
+        folder = restoredFolder
+        selection = restoredSelection
         navigating = false
         lock = nil
         wrongPasswords = 0
@@ -350,6 +371,7 @@ final class DocumentSession {
 
     /// Shows what is in `folder`; nil is the archive's top level.
     func enter(_ folder: Int?) {
+        searchText = ""
         selection = []
         self.folder = folder
     }
@@ -385,8 +407,7 @@ final class DocumentSession {
 
     private func move(to folder: Int?) {
         navigating = true
-        selection = []
-        self.folder = folder
+        enter(folder)
         navigating = false
     }
 
@@ -605,8 +626,10 @@ final class DocumentSession {
             break
         }
         guard let failure = Failure.from(error) else { return false }
+        let token = operationID
         app.show(failure) { [weak self] recovery in
-            guard let self, recovery == .overrideLimits else { return }
+            // A queued prompt must never grant an override to a newer extraction.
+            guard let self, self.operationID == token, recovery == .overrideLimits else { return }
             if case let .extract(selection, target, _, overrides) = self.operation {
                 self.start(.extract(selection: selection, target: target, overrideLimits: true, overrides: overrides))
             }
@@ -696,6 +719,9 @@ final class DocumentSession {
             )
             guard operationID == token, !Task.isCancelled else { return }
             app.extracted(outcome, revealOverride: overrides?.revealAfterExtraction)
+        } catch ArchiveError.cancelled {
+            guard operationID == token, !Task.isCancelled else { return }
+            app.notify("xmark.circle", L("已取消解压"))
         } catch {
             handle(error)
         }
@@ -808,7 +834,7 @@ final class DocumentSession {
                 app.show(Failure(
                     title: L("%lld 个项目已损坏", problems.count),
                     message: L("其余项目完好。压缩包可能在下载或拷贝时出了问题。"),
-                    severity: .warning, details: problems.prefix(20).map { $0.path.isEmpty ? $0.reason : "\($0.path)：\($0.reason)" }
+                    severity: .warning, details: problems.prefix(20).map { Failure.problem(path: $0.path, reason: $0.reason) }
                 ))
             }
         } catch {
@@ -849,17 +875,11 @@ final class DocumentSession {
         defer {
             if operationID == token { activity = nil; activityStartedAt = nil; isEditing = false }
         }
-        let keep = entryIDs(for: selection)
         do {
             let edited = try await archive.apply(plan)
             guard operationID == token, !Task.isCancelled else { return }
-            await adopt(edited)
+            await adopt(edited, after: plan)
             guard operationID == token, !Task.isCancelled else { return }
-            if !keep.isEmpty {
-                // Ids moved with the change; the same paths are selected again.
-                let paths = Set(keep.compactMap { archive.info.entries.indices.contains($0) ? archive.info.entries[$0].path : nil })
-                selection = Set(edited.info.entries.filter { paths.contains($0.path) }.map(\.id))
-            }
             app.notify("checkmark.circle.fill", L("压缩包已更新"))
         } catch {
             guard operationID == token, !Task.isCancelled else { return }

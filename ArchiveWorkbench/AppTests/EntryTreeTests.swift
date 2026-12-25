@@ -98,13 +98,21 @@ final class EntryTreeTests: XCTestCase {
 
     func testUnsafePathsStayAtTheTopAsStored() throws {
         let json: [[String: Any]] = [
-            ["id": 0, "rawName": [1], "path": "../escape.txt", "isDirectory": false, "isSymlink": false, "isEncrypted": false,
+            ["id": 0, "rawName": [1], "path": "folder", "isDirectory": true, "isSymlink": false, "isEncrypted": false,
+             "encodingRepaired": false, "isUnsafe": false, "depth": 1, "size": 0, "packedSize": 0, "modified": NSNull(), "linkTarget": NSNull()],
+            ["id": 1, "rawName": [1], "path": "../escape.txt", "isDirectory": false, "isSymlink": false, "isEncrypted": false,
              "encodingRepaired": false, "isUnsafe": true, "depth": 1, "size": 1, "packedSize": 1, "modified": NSNull(), "linkTarget": NSNull()],
         ]
         let tree = EntryTree(entries: try JSONDecoder().decode([Entry].self, from: JSONSerialization.data(withJSONObject: json)))
-        XCTAssertEqual(tree.topLevel, [0])
-        XCTAssertTrue(tree.rows(tree.topLevel)[0].isUnsafe)
-        XCTAssertEqual(tree.rows(tree.topLevel)[0].icon, "unsafe")
+        XCTAssertEqual(tree.topLevel, [0, 1])
+        for key in SortRule.Key.allCases {
+            for ascending in [true, false] {
+                let rows = tree.rows(tree.sorted(tree.topLevel, by: SortRule(key: key, ascending: ascending)))
+                XCTAssertTrue(rows[0].isUnsafe)
+                XCTAssertEqual(rows[0].icon, "unsafe")
+                XCTAssertEqual(rows[0].name, "../escape.txt")
+            }
+        }
     }
 
     func testMediaIsFoundForTheGallery() throws {

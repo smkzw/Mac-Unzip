@@ -342,6 +342,17 @@
         }
       }
     },
+    "不支持添加“%@”。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” cannot be added."
+          }
+        }
+      }
+    },
     "不能把文件夹移动到它自己里面。": {
       "extractionState": "manual",
       "localizations": {
@@ -525,6 +536,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Info"
+          }
+        }
+      }
+    },
+    "修改后无法继续隐藏文件名。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The edit would expose hidden file names."
+          }
+        }
+      }
+    },
+    "修改后的压缩包与预期不符。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The edited archive did not match the requested changes."
+          }
+        }
+      }
+    },
+    "修改后的压缩包未通过校验。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The edited archive failed verification."
           }
         }
       }
@@ -811,6 +855,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Archive"
+          }
+        }
+      }
+    },
+    "压缩包不完整。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The archive is incomplete."
           }
         }
       }
@@ -1134,17 +1189,6 @@
         }
       }
     },
-    "名称里不能有“/”。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The name can’t contain “/”."
-          }
-        }
-      }
-    },
     "名称里有不能用的字符。": {
       "extractionState": "manual",
       "localizations": {
@@ -1405,6 +1449,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Canceled"
+          }
+        }
+      }
+    },
+    "已取消解压": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extraction cancelled"
           }
         }
       }
@@ -1805,6 +1860,28 @@
         }
       }
     },
+    "找不到“%@”。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” could not be found."
+          }
+        }
+      }
+    },
+    "找不到该文件或它已被移动": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file is missing or has been moved"
+          }
+        }
+      }
+    },
     "找到 %lld 个项目": {
       "extractionState": "manual",
       "localizations": {
@@ -2080,6 +2157,17 @@
         }
       }
     },
+    "文件数据已损坏。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file data is corrupt."
+          }
+        }
+      }
+    },
     "文件过大，点击打开查看": {
       "extractionState": "manual",
       "localizations": {
@@ -2109,6 +2197,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "New Archive…"
+          }
+        }
+      }
+    },
+    "新添加的文件未能加密。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New files could not be encrypted."
           }
         }
       }
@@ -2505,6 +2604,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reading…"
+          }
+        }
+      }
+    },
+    "此压缩包不支持编辑。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This archive cannot be edited."
           }
         }
       }
@@ -3070,6 +3180,17 @@
         }
       }
     },
+    "要修改的项目已不存在。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The item you wanted to edit no longer exists."
+          }
+        }
+      }
+    },
     "要压缩的项目": {
       "extractionState": "manual",
       "localizations": {
@@ -3356,6 +3477,17 @@
         }
       }
     },
+    "请将所有分卷放在同一文件夹中。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put all volumes in the same folder."
+          }
+        }
+      }
+    },
     "请等它写完后重试。": {
       "extractionState": "manual",
       "localizations": {
@@ -3407,6 +3539,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Install MacUnzip again."
+          }
+        }
+      }
+    },
+    "请重新选择文件。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select the file again."
           }
         }
       }

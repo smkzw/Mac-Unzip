@@ -106,9 +106,14 @@ struct PreviewPage: Sendable {
             let archive = try await engine.open(url)
             let info = archive.info
             // Finder's `__MACOSX` tree is tags and icons, not something to list.
+            // RAR can list children before their parent. Sort path components
+            // before taking the preview prefix so each subtree stays together.
             let content = info.entries.filter { !$0.isFinderMetadata }
-            let lines: [Line] = content.prefix(shown).map { entry in
-                let depth = entry.path.split(separator: "/", omittingEmptySubsequences: false).count - 1
+            let paths = content.map { $0.path.split(separator: "/", omittingEmptySubsequences: false) }
+            let order = paths.indices.sorted { paths[$0].lexicographicallyPrecedes(paths[$1]) }
+            let lines: [Line] = order.prefix(shown).map { index in
+                let entry = content[index]
+                let depth = paths[index].count - 1
                 let detail = entry.isDirectory ? "" : (entry.isSymlink ? L("链接", "link") : size(entry.size))
                 return Line(name: entry.name, detail: detail, isDirectory: entry.isDirectory, depth: depth)
             }
@@ -156,8 +161,8 @@ struct PreviewPage: Sendable {
         paragraph.tabStops = [NSTextTab(textAlignment: .right, location: width)]
         paragraph.lineBreakMode = .byTruncatingMiddle
         paragraph.paragraphSpacing = 4
-        let regular = [NSAttributedString.Key: Any](dictionaryLiteral: (NSAttributedString.Key.font, NSFont.systemFont(ofSize: 13)))
-        let strong = [NSAttributedString.Key: Any](dictionaryLiteral: (NSAttributedString.Key.font, NSFont.systemFont(ofSize: 13, weight: .semibold)))
+        let regular: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]
+        let strong: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor]
         let faded = [NSAttributedString.Key: Any](dictionaryLiteral: (NSAttributedString.Key.foregroundColor, NSColor.secondaryLabelColor))
 
         if !lines.isEmpty {

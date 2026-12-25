@@ -1461,4 +1461,120 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(queue.lockedCount, 0)
         XCTAssertFalse(queue.hasLockedItems)
     }
+
+    func testSearchEnterClearsQueryAndShowsOnlyFolderChildren() async throws {
+        let session = try await opened(try await fixture("Root"))
+        session.searchText = "docs"
+        try await settle { session.matches == 3 }
+        let docs = try XCTUnwrap(session.rows.first { $0.name == "docs" })
+        session.enter(docs.id)
+        XCTAssertEqual(session.searchText, "")
+        try await settle { !session.isSearching && self.names(session) == ["guide.pdf", "notes.txt"] }
+        XCTAssertEqual(session.folder, docs.id)
+        XCTAssertTrue(session.goBack())
+        try await settle { self.names(session) == ["Root"] }
+    }
+
+    func testDeleteAndRenameRemapFolderAndSelectedNodesByPath() async throws {
+        let first = root.appendingPathComponent("a")
+        let second = root.appendingPathComponent("b")
+        for dir in [first, second] {
+            try FileManager.default.createDirectory(at: dir.appendingPathComponent("inside"), withIntermediateDirectories: true)
+            try Data("payload".utf8).write(to: dir.appendingPathComponent("inside/text"))
+            try Data("payload".utf8).write(to: dir.appendingPathComponent("single"))
+        }
+        let result = try await app.engine.create(.init(folder: root, name: "tree", format: .zip, inputs: [first, second]))
+        let session = try await opened(result.archives[0])
+        let a = try XCTUnwrap(session.rows.first { $0.name == "a" })
+        let b = try XCTUnwrap(session.rows.first { $0.name == "b" })
+        session.enter(b.id)
+        try await settle { session.rows.first?.path == "b/inside" }
+        session.selection = Set(session.rows.map(\.id))
+        session.delete([a.id])
+        guard case let .delete(_, _, confirm) = app.prompt else { return XCTFail("Missing delete prompt") }
+        app.prompt = nil
+        confirm()
+        try await finished(session, "delete earlier folder")
+        XCTAssertNotEqual(session.folder, b.id)
+        XCTAssertEqual(session.folder.flatMap(session.path), "b")
+        XCTAssertEqual(Set(session.selection.compactMap(session.path)), ["b/inside", "b/single"])
+        app.toast = nil
+        session.rename(try XCTUnwrap(session.folder), to: "moved")
+        try await finished(session, "rename current folder")
+        XCTAssertEqual(session.folder.flatMap(session.path), "moved")
+        XCTAssertEqual(Set(session.selection.compactMap(session.path)), ["moved/inside", "moved/single"])
+        app.toast = nil
+        session.rename(try XCTUnwrap(session.rows.first { $0.name == "inside" }).id, to: "renamed")
+        try await finished(session, "rename selected folder")
+        XCTAssertEqual(Set(session.selection.compactMap(session.path)), ["moved/renamed", "moved/single"])
+    }
+
+    func testBackgroundBudgetFailureWaitsForSheetAndResumesOriginalExtraction() async throws {
+        var config = EngineConfiguration.ephemeral
+        config.budget = ResourceBudget(maxExpandedBytes: 1, maxEntries: 100, maxDepth: 100, maxRatio: 100, overrideAllowed: true)
+        app = AppModel(engine: ArchiveEngine(configuration: config))
+        let session = try await opened(try await fixture("budget"))
+        let destination = root.appendingPathComponent("out")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        app.prompt = .create(CreateModel(inputs: [], in: app))
+        // Budget rejection may finish between two polls. Subscribe before starting.
+        let started = XCTestExpectation(description: "Extraction started")
+        withObservationTracking { _ = session.activity } onChange: { started.fulfill() }
+        session.extract(to: .folder(destination), overrides: .init(revealAfterExtraction: false))
+        let result = await XCTWaiter.fulfillment(of: [started], timeout: 2)
+        XCTAssertEqual(result, .completed)
+        try await settle { !session.busy }
+        guard case .create = app.prompt else { return XCTFail("Active sheet replaced") }
+        app.prompt = nil
+        try await settle(timeout: 2) { self.app.prompt != nil }
+        guard case let .failure(failure, recover?) = app.prompt else { return XCTFail("Missing recovery") }
+        XCTAssertEqual(failure.recovery, .overrideLimits)
+        app.prompt = nil
+        recover(.overrideLimits)
+        try await finished(session, "override budget")
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("budget/README.md")), Data("readme".utf8))
+    }
+
+    func testConflictCancelNotifiesWithoutReplacingFile() async throws {
+        let session = try await opened(try await fixture("cancel"))
+        let existing = root.appendingPathComponent("cancel/README.md")
+        try Data("external".utf8).write(to: existing)
+        session.extract(to: .folder(root), overrides: .init(conflictPolicy: .ask { _ in .cancel }, revealAfterExtraction: false))
+        try await finished(session, "cancel conflict")
+        XCTAssertEqual(app.toast?.text, L("已取消解压"))
+        XCTAssertEqual(try Data(contentsOf: existing), Data("external".utf8))
+    }
+
+    func testCreationNameAndFirstDropRespectManualFolder() {
+        let input = root.appendingPathComponent("example.zip")
+        let model = CreateModel(inputs: [], in: app)
+        model.add([input])
+        XCTAssertEqual(model.folder.path, root.path)
+        XCTAssertFalse(model.folderEdited)
+        for name in [" ", ".", " .. ", "a:b", "a/b", "a\n", "a\u{0}b"] {
+            model.name = name
+            XCTAssertFalse(model.canCreate)
+        }
+        let manual = CreateModel(inputs: [], in: app)
+        manual.folder = root.appendingPathComponent("manual")
+        manual.add([input])
+        XCTAssertTrue(manual.folderEdited)
+        XCTAssertEqual(manual.folder.lastPathComponent, "manual")
+        for suffix in ["tar.gz", "tar.bz2", "tar.xz", "tar.zst", "TAR.GZ"] {
+            XCTAssertEqual(RenameValidator.validate("new", originalName: "old.\(suffix)", isDirectory: false),
+                           .valid(.init(resolvedName: "new.\(suffix)", preservedExtension: true)))
+            XCTAssertEqual(RenameValidator.stemUTF16Length(of: "old.\(suffix)", isDirectory: false), 3)
+        }
+    }
+
+    func testMissingFilesAndEditAndDamageDetailsAreWorded() {
+        XCTAssertEqual(Failure.from(ArchiveError.io("file not found"))?.title, L("找不到该文件或它已被移动"))
+        XCTAssertEqual(Failure.from(ArchiveError.corrupted("Unexpected end of archive"))?.details, [L("压缩包不完整。")])
+        XCTAssertEqual(Failure.from(ArchiveError.missingVolume("next volume"))?.details, [L("请将所有分卷放在同一文件夹中。")])
+        XCTAssertEqual(Failure.worded("corrupted data"), L("文件数据已损坏。"))
+        for reason in ["this archive cannot be edited", "entry is gone", "verification failed", "the archive did not change as planned",
+                       "added files were not encrypted", "file names are no longer hidden", "missing a", "unsupported item b"] {
+            XCTAssertNotEqual(Failure.from(ArchiveError.editRejected(reason))?.details, [reason])
+        }
+    }
 }

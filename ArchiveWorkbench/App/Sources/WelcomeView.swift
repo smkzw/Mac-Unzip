@@ -324,7 +324,9 @@ enum RenameValidator {
         guard let dot = name.lastIndex(of: "."), dot != name.startIndex, dot != name.index(before: name.endIndex) else {
             return nil
         }
-        return String(name[name.index(after: dot)...])
+        let stem = Naming.stem(of: name)
+        guard !stem.isEmpty, name.hasPrefix(stem + ".") else { return nil }
+        return String(name.dropFirst(stem.count + 1))
     }
 
     static func stemUTF16Length(of name: String, isDirectory: Bool) -> Int {

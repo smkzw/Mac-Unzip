@@ -632,7 +632,7 @@ struct QueueView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(Array(report.problems.enumerated()), id: \.offset) { _, problem in
-                            Text(problem.path.isEmpty ? problem.reason : "\(problem.path) · \(problem.reason)")
+                            Text(Failure.problem(path: problem.path, reason: problem.reason))
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(Theme.ink2)
                                 .textSelection(.enabled)

@@ -300,21 +300,21 @@ struct InfoPane: View {
                 Rule(vertical: true)
                 Stat(value: Format.size(info.totalSize), label: L("解压后大小"))
                 Rule(vertical: true)
-                Stat(value: Format.size(info.version.size), label: L("压缩后大小"))
+                Stat(value: Format.size(info.compressedSize), label: L("压缩后大小"))
             }
             .background(Theme.dataSubtle)
             .overlay(alignment: .top) { Rule() }
             .overlay(alignment: .bottom) { Rule() }
 
             VStack(alignment: .leading, spacing: 0) {
-                if let ratio = Format.ratio(info.version.size, info.totalSize) {
+                if let ratio = Format.ratio(info.compressedSize, info.totalSize) {
                     Detail(L("压缩比"), value: ratio)
                 }
                 Detail(L("项目"), value: L("%lld 个文件，%lld 个文件夹", info.fileCount, info.directoryCount))
                 if info.unsafeCount > 0 { Detail(L("不安全的路径"), value: String(info.unsafeCount)) }
                 if info.symlinkCount > 0 { Detail(L("符号链接"), value: String(info.symlinkCount)) }
                 if let warning = info.warning {
-                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    Label(Failure.worded(warning), systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(Theme.warn)
                         .padding(.vertical, 6)
                         .overlay(alignment: .bottom) { Rule() }
