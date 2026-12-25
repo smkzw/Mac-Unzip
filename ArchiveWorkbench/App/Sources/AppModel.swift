@@ -195,12 +195,17 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
 
     private static let policyChoices: [AppPreferences.DefaultConflictPolicy] = [.ask, .keepBoth, .overwrite, .skip]
 
-    init(archiveName: String, selectionEmpty: Bool) {
+    init(
+        archiveName: String,
+        selectionEmpty: Bool,
+        defaultCreateFolder: Bool? = nil,
+        defaultFolderName: String? = nil
+    ) {
         createFolderCheckbox = NSButton(checkboxWithTitle: L("自动创建文件夹"), target: nil, action: nil)
-        let shouldCreate = selectionEmpty && AppPreferences.createContainingFolder
+        let shouldCreate = defaultCreateFolder ?? (selectionEmpty && AppPreferences.createContainingFolder)
         createFolderCheckbox.state = shouldCreate ? .on : .off
 
-        folderNameField = NSTextField(string: Naming.stem(of: archiveName))
+        folderNameField = NSTextField(string: defaultFolderName ?? Naming.stem(of: archiveName))
         folderNameField.font = .systemFont(ofSize: 12.5)
         folderNameField.isEnabled = shouldCreate
         folderNameField.placeholderString = L("文件夹名称")
@@ -261,6 +266,33 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
         folderNameField.delegate = self
         createFolderCheckbox.target = self
         createFolderCheckbox.action = #selector(toggleFolderField)
+    }
+
+    convenience init(session: DocumentSession, selection: Set<Int>) {
+        let stem = Naming.stem(of: session.url.lastPathComponent)
+        switch AppModel.smartFolderPolicy(for: session, selection: selection) {
+        case let .alwaysCreate(named):
+            self.init(
+                archiveName: session.url.lastPathComponent,
+                selectionEmpty: selection.isEmpty,
+                defaultCreateFolder: true,
+                defaultFolderName: named
+            )
+        case .extractLoose:
+            self.init(
+                archiveName: session.url.lastPathComponent,
+                selectionEmpty: selection.isEmpty,
+                defaultCreateFolder: false,
+                defaultFolderName: stem
+            )
+        case .automaticSmart:
+            self.init(
+                archiveName: session.url.lastPathComponent,
+                selectionEmpty: selection.isEmpty,
+                defaultCreateFolder: selection.isEmpty && AppPreferences.createContainingFolder,
+                defaultFolderName: stem
+            )
+        }
     }
 
     @objc private func toggleFolderField() {
@@ -332,8 +364,20 @@ final class AppModel {
         dragExports.removeAll { $0.id == id && !$0.isCancellable }
     }
     private(set) var sessions: [DocumentSession] = []
+    @ObservationIgnored private var lastActiveSessionID: UUID?
     /// The tab in front; nil shows the welcome screen.
-    var current: DocumentSession?
+    var current: DocumentSession? {
+        didSet {
+            if let current { lastActiveSessionID = current.id }
+        }
+    }
+    /// The most recently active open session, falling back to the last tab.
+    var mostRecentSession: DocumentSession? {
+        if let lastActiveSessionID, let match = sessions.first(where: { $0.id == lastActiveSessionID }) {
+            return match
+        }
+        return sessions.last
+    }
     /// Incremented whenever preferences read by toolbar menus/buttons mutate.
     private(set) var preferencesVersion = 0
     func notifyPreferencesChanged() { preferencesVersion += 1 }
@@ -406,11 +450,13 @@ final class AppModel {
             }
         }
         if sessions.isEmpty { current = nil }
+        if lastActiveSessionID == session.id { lastActiveSessionID = current?.id }
     }
 
     enum CloseCommandOutcome: Equatable {
         case closedOtherWindow
         case closedTab
+        case returnedToTab
         case closedMainWindow
     }
 
@@ -427,6 +473,10 @@ final class AppModel {
         if let current {
             close(current)
             return .closedTab
+        }
+        if let resume = mostRecentSession {
+            current = resume
+            return .returnedToTab
         }
         if let target = keyWindow ?? MainAppWindow.document {
             performClose(target)
@@ -531,14 +581,8 @@ final class AppModel {
         guard selection.isEmpty, AppPreferences.createContainingFolder, let info = session.info else {
             return .extractLoose
         }
-        let sidecars = info.entries.filter { $0.isMacMetadataSidecar }.count
-        if info.topLevelItems.count == 1, sidecars == 0 {
-            if let single = info.singleTopLevelItem, single.isDirectory {
-                return .extractLoose
-            }
-            if info.singleTopLevelItem?.isDirectory == false {
-                return .extractLoose
-            }
+        if info.topLevelItems.count == 1 {
+            return .extractLoose
         }
         return .alwaysCreate(named: Naming.stem(of: session.url.lastPathComponent))
     }
@@ -601,7 +645,7 @@ final class AppModel {
         panel.allowsMultipleSelection = config.allowsMultipleSelection
         panel.directoryURL = config.directoryURL
 
-        let accessory = OpenPanelAccessoryController(archiveName: session.url.lastPathComponent, selectionEmpty: selection.isEmpty)
+        let accessory = OpenPanelAccessoryController(session: session, selection: selection)
         panel.accessoryView = accessory.view
         panel.isAccessoryViewDisclosed = config.isAccessoryViewDisclosed
         panel.delegate = accessory

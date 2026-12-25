@@ -43,7 +43,7 @@ private struct MacUnzipCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .saveItem) {
-            Button(model.current != nil ? L("关闭标签页") : L("关闭窗口")) {
+            Button(model.current != nil ? L("关闭标签页") : (!model.sessions.isEmpty ? L("关闭欢迎页") : L("关闭窗口"))) {
                 model.handleCloseCommand()
             }
             .keyboardShortcut("w", modifiers: .command)
@@ -257,7 +257,7 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             if let session = model.current {
-                for _ in 0..<60 where !session.isReady {
+                for _ in 0..<60 where !session.isReady && session.lock == nil {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
             }
@@ -265,6 +265,26 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
                 if flag == "no-preview" { model.current?.showsPreview = false }
                 else if flag == "open-preview" { model.current?.showsPreview = true }
                 else if flag == "gallery" { model.current?.viewMode = .gallery }
+                else if flag == "show-welcome" { model.showWelcome() }
+                else if flag == "select-last-tab" { model.current = model.sessions.last }
+                else if flag == "conflict-real" {
+                    let item = ConflictDisplay(
+                        sourceName: "01_Clinical_Protocol_V5.2.pdf",
+                        sourceSize: 5_033_164,
+                        sourceModified: Date(timeIntervalSince1970: 1_796_636_100),
+                        destination: FileManager.default.homeDirectoryForCurrentUser
+                            .appendingPathComponent("Downloads/MG-K10/01_Clinical_Protocol_V5.2.pdf"),
+                        destinationSize: 4_823_449,
+                        destinationModified: Date(timeIntervalSince1970: 1_796_134_800),
+                        isDirectory: false,
+                        sourceIsDirectory: false,
+                        sourceItemCount: nil,
+                        destinationItemCount: nil
+                    )
+                    Task { @MainActor in
+                        _ = await ConflictPrompt.decide(item)
+                    }
+                }
                 else if flag.hasPrefix("select="), let session = model.current {
                     let needle = String(flag.dropFirst(7))
                     if let row = session.rows.first(where: { $0.name.contains(needle) }) {
@@ -472,6 +492,7 @@ struct RootView: View {
             }
             if model.sessions.count >= 2 {
                 MinimalTabStrip()
+                    .layoutPriority(1)
                     .transition(.move(edge: .top).combined(with: .opacity))
                 Rule()
             }

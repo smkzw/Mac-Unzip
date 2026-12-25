@@ -1097,8 +1097,9 @@ final class DocumentSessionTests: XCTestCase {
         queue.skip(0)
         try await settle("closing", until: { queue.canClose })
         XCTAssertEqual(queue.doneCount, 0)
-        guard case let .failed(reason) = queue.jobs[0].state else { return XCTFail("\(queue.jobs[0].state)") }
-        XCTAssertEqual(reason, L("已跳过"))
+        XCTAssertEqual(queue.skippedCount, 1)
+        XCTAssertEqual(queue.failedCount, 0)
+        XCTAssertEqual(queue.jobs[0].state, .manuallySkipped)
     }
 
     // MARK: What is said
@@ -1576,5 +1577,245 @@ final class DocumentSessionTests: XCTestCase {
                        "added files were not encrypted", "file names are no longer hidden", "missing a", "unsupported item b"] {
             XCTAssertNotEqual(Failure.from(ArchiveError.editRejected(reason))?.details, [reason])
         }
+    }
+
+    private func runPython(_ script: String, arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = ["-c", script] + arguments
+        let err = Pipe()
+        process.standardError = err
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let text = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            XCTFail("python3 failed: \(text)")
+            throw TimedOut(step: "python3 fixture")
+        }
+    }
+
+    func testPreviewPaneTargetAndSessionPreviewIgnoreFolderSymlinkAndUnsafeWithoutError() async throws {
+        let zipURL = root.appendingPathComponent("preview-special.zip")
+        try runPython("""
+        import stat, sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], "w") as zf:
+            d = zipfile.ZipInfo("docs/")
+            d.create_system = 3
+            d.external_attr = (stat.S_IFDIR | 0o755) << 16
+            zf.writestr(d, b"")
+            zf.writestr("docs/hello.txt", b"hello")
+            s = zipfile.ZipInfo("docs/link")
+            s.create_system = 3
+            s.external_attr = (stat.S_IFLNK | 0o777) << 16
+            zf.writestr(s, b"../outside")
+            zf.writestr("../escape.txt", b"bad")
+        """, arguments: [zipURL.path])
+
+        let session = try await opened(zipURL)
+        let tree = try XCTUnwrap(session.tree)
+        let dirID = try XCTUnwrap(tree.nodes.firstIndex { $0.isDirectory && $0.name == "docs" })
+        let fileID = try XCTUnwrap(tree.nodes.firstIndex { !$0.isDirectory && !$0.isSymlink && !$0.isUnsafe && $0.name == "hello.txt" })
+        let symlinkID = try XCTUnwrap(tree.nodes.firstIndex { $0.isSymlink })
+        let unsafeID = try XCTUnwrap(tree.nodes.firstIndex { $0.isUnsafe })
+
+        XCTAssertEqual(PreviewPane.resolveTarget(id: nil, node: nil), .none)
+        XCTAssertEqual(PreviewPane.resolveTarget(id: dirID, node: tree.node(dirID)), .directory(dirID, tree.nodes[dirID]))
+        XCTAssertEqual(PreviewPane.resolveTarget(id: symlinkID, node: tree.node(symlinkID)), .symlink(symlinkID, tree.nodes[symlinkID]))
+        XCTAssertEqual(PreviewPane.resolveTarget(id: unsafeID, node: tree.node(unsafeID)), .unsafe(unsafeID, tree.nodes[unsafeID]))
+        XCTAssertEqual(PreviewPane.resolveTarget(id: fileID, node: tree.node(fileID)), .file(fileID, tree.nodes[fileID]))
+
+        var called = false
+        for specialID in [dirID, symlinkID, unsafeID] {
+            await session.previewFile(for: specialID) { _ in called = true }
+        }
+        XCTAssertFalse(called)
+        XCTAssertNil(app.prompt)
+    }
+
+    func testOpenPanelSmartFolderDefaultsAvoidDoubleNestingAndAllowOverride() async throws {
+        AppPreferences.createContainingFolder = true
+
+        // Single top-level folder archive (`Trip/readme.txt`)
+        let tripZip = try await fixture("Trip")
+        let tripSession = try await opened(tripZip)
+        let (_, tripAccessory) = app.makeDestinationPanel(for: tripSession, selection: [])
+        XCTAssertEqual(tripAccessory.createFolderCheckbox.state, .off)
+        XCTAssertFalse(tripAccessory.folderNameField.isEnabled)
+        guard case .extractLoose = tripAccessory.makeOverrides()?.folderPolicy else {
+            return XCTFail("Single-folder archive must default to extractLoose")
+        }
+        let dest1 = root.appendingPathComponent("dest-trip", isDirectory: true)
+        try FileManager.default.createDirectory(at: dest1, withIntermediateDirectories: true)
+        tripSession.extract(selection: [], to: .folder(dest1), overrides: tripAccessory.makeOverrides())
+        try await finished(tripSession, "extract single top-level folder")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dest1.appendingPathComponent("Trip/README.md").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dest1.appendingPathComponent("Trip/Trip").path))
+        app.toast = nil
+
+        // Single-file archive (`single.txt`)
+        let singleInput = root.appendingPathComponent("single.txt")
+        try Data("one".utf8).write(to: singleInput)
+        let singleZip = try await app.engine.create(CreationRequest(folder: root, name: "single", format: .zip, inputs: [singleInput])).archives[0]
+        let singleSession = try await opened(singleZip)
+        let (_, singleAccessory) = app.makeDestinationPanel(for: singleSession, selection: [])
+        XCTAssertEqual(singleAccessory.createFolderCheckbox.state, .off)
+        guard case .extractLoose = singleAccessory.makeOverrides()?.folderPolicy else {
+            return XCTFail("Single-file archive must default to extractLoose")
+        }
+        let dest2 = root.appendingPathComponent("dest-single", isDirectory: true)
+        try FileManager.default.createDirectory(at: dest2, withIntermediateDirectories: true)
+        singleSession.extract(selection: [], to: .folder(dest2), overrides: singleAccessory.makeOverrides())
+        try await finished(singleSession, "extract single file")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dest2.appendingPathComponent("single.txt").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dest2.appendingPathComponent("single/single.txt").path))
+
+        // Multi top-level items archive
+        let a = root.appendingPathComponent("a.txt")
+        let b = root.appendingPathComponent("b.txt")
+        try Data("a".utf8).write(to: a)
+        try Data("b".utf8).write(to: b)
+        let multiZip = try await app.engine.create(CreationRequest(folder: root, name: "multi", format: .zip, inputs: [a, b])).archives[0]
+        let multiSession = try await opened(multiZip)
+        let (_, multiAccessory) = app.makeDestinationPanel(for: multiSession, selection: [])
+        XCTAssertEqual(multiAccessory.createFolderCheckbox.state, .on)
+        XCTAssertEqual(multiAccessory.folderNameField.stringValue, "multi")
+        multiAccessory.folderNameField.stringValue = "CustomFolder"
+        guard case .alwaysCreate("CustomFolder") = multiAccessory.makeOverrides()?.folderPolicy else {
+            return XCTFail("Manual folder override must apply")
+        }
+        multiAccessory.createFolderCheckbox.state = .off
+        guard case .extractLoose = multiAccessory.makeOverrides()?.folderPolicy else {
+            return XCTFail("Unchecking checkbox must switch to extractLoose")
+        }
+    }
+
+    func testCloseCommandOnWelcomeReturnsToLastActiveTabWhenBackgroundTabsExist() async throws {
+        let firstURL = try await fixture("bg-one")
+        let secondURL = try await fixture("bg-two")
+        let docWin = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: .titled, backing: .buffered, defer: false)
+        docWin.isReleasedWhenClosed = false
+        let previousDoc = MainAppWindow.document
+        MainAppWindow.document = docWin
+        defer {
+            MainAppWindow.document = previousDoc
+            docWin.close()
+        }
+
+        app.open(firstURL)
+        app.open(secondURL)
+        let first = app.sessions[0]
+        app.current = first
+        app.showWelcome()
+        XCTAssertNil(app.current)
+
+        var closed: [NSWindow] = []
+        let outcome = app.handleCloseCommand(keyWindow: docWin) { closed.append($0) }
+        XCTAssertEqual(outcome, .returnedToTab)
+        XCTAssertTrue(app.current === first)
+        XCTAssertEqual(app.sessions.count, 2)
+        XCTAssertTrue(closed.isEmpty)
+    }
+
+    func testQueueCountsCancelledDistinguishesManualSkipAndShowsExceptionHeader() async throws {
+        let plain = try await fixture("qx-plain")
+        let locked = try await fixture("qx-locked", password: "secret", format: .sevenZip)
+        let skipQueue = ExtractionQueue(urls: [plain, locked], in: app)
+        skipQueue.start()
+        try await settle("reached locked item") { skipQueue.needsAttention == [1] && !skipQueue.isRunning }
+        skipQueue.skip(1)
+        XCTAssertEqual(skipQueue.doneCount, 1)
+        XCTAssertEqual(skipQueue.skippedCount, 1)
+        XCTAssertEqual(skipQueue.failedCount, 0)
+        XCTAssertEqual(skipQueue.cancelledCount, 0)
+        XCTAssertTrue(skipQueue.hasExceptions)
+        XCTAssertEqual(QueueView.headerTitle(for: skipQueue), L("解压完成（含例外）"))
+
+        let locked2 = try await fixture("qx-locked-2", password: "secret", format: .sevenZip)
+        let cancelQueue = ExtractionQueue(urls: [locked, locked2], in: app)
+        cancelQueue.start()
+        try await settle("reached locked head") { cancelQueue.needsAttention == [0, 1] && !cancelQueue.isRunning }
+        cancelQueue.cancel()
+        XCTAssertEqual(cancelQueue.cancelledCount, 2)
+        XCTAssertEqual(cancelQueue.failedCount, 0)
+        XCTAssertTrue(QueueView.countsSummary(for: cancelQueue).contains(L("已取消 %lld", 2)))
+    }
+
+    func testConflictSheetHasFullSizeTransparentTitlebar() {
+        let item = ConflictDisplay(
+            sourceName: "report.pdf",
+            sourceSize: 1024,
+            sourceModified: Date(),
+            destination: root.appendingPathComponent("report.pdf"),
+            destinationSize: 2048,
+            destinationModified: Date(),
+            isDirectory: false,
+            sourceIsDirectory: false,
+            sourceItemCount: nil,
+            destinationItemCount: nil
+        )
+        let sheet = ConflictPrompt.makeSheet(for: item) { _ in }
+        XCTAssertTrue(sheet.styleMask.contains(.fullSizeContentView))
+        XCTAssertTrue(sheet.titlebarAppearsTransparent)
+        XCTAssertEqual(sheet.titleVisibility, .hidden)
+    }
+
+    func testDefaultAppAssociationMatchesBundleIdentifierAcrossRenamedApps() throws {
+        let fakeApp = root.appendingPathComponent("RenamedUnzip.app", isDirectory: true)
+        let contents = fakeApp.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let plist: [String: Any] = ["CFBundleIdentifier": "com.smkzw.MacUnzip", "CFBundleName": "RenamedUnzip"]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try data.write(to: contents.appendingPathComponent("Info.plist"))
+
+        XCTAssertTrue(DefaultAppAssociation.isCurrentApp(fakeApp, currentBundleID: "com.smkzw.MacUnzip"))
+        XCTAssertFalse(DefaultAppAssociation.isCurrentApp(fakeApp, currentBundleID: "com.example.other"))
+
+        let otherApp = root.appendingPathComponent("MacUnzip.app", isDirectory: true)
+        let otherContents = otherApp.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: otherContents, withIntermediateDirectories: true)
+        let otherData = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.example.imposter"], format: .xml, options: 0)
+        try otherData.write(to: otherContents.appendingPathComponent("Info.plist"))
+        XCTAssertFalse(DefaultAppAssociation.isCurrentApp(otherApp, currentBundleID: "com.smkzw.MacUnzip"))
+    }
+
+    func testDamagedItemsEnglishLocalizationHasNoPluralGrammarBug() throws {
+        let enURL = try XCTUnwrap(Bundle.main.url(forResource: "en", withExtension: "lproj"))
+        let enBundle = try XCTUnwrap(Bundle(url: enURL))
+        let template = enBundle.localizedString(forKey: "%lld 个项目已损坏", value: nil, table: nil)
+        let singular = String(format: template, 1)
+        let plural = String(format: template, 3)
+        XCTAssertFalse(singular.contains("Are Damaged"), "Bad singular grammar: \(singular)")
+        XCTAssertEqual(singular, "Damaged Items: 1")
+        XCTAssertEqual(plural, "Damaged Items: 3")
+    }
+
+    func testGenericDocumentIconDetectionForExtensionlessFiles() {
+        XCTAssertTrue(Icons.usesGenericDocumentIcon(""))
+        XCTAssertFalse(Icons.usesGenericDocumentIcon("folder"))
+        XCTAssertFalse(Icons.usesGenericDocumentIcon("alias"))
+        XCTAssertFalse(Icons.usesGenericDocumentIcon("unsafe"))
+        XCTAssertFalse(Icons.usesGenericDocumentIcon("pdf"))
+        XCTAssertFalse(Icons.usesGenericDocumentIcon("txt"))
+    }
+
+    func testArchiveWarningBannerWordedTextForTruncatedArchive() async throws {
+        let truncatedURL = root.appendingPathComponent("cut.zip")
+        try runPython("""
+        import io, sys, zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("a.txt", b"abcdef")
+            zf.writestr("b.txt", b"ghijkl")
+        open(sys.argv[1], "wb").write(buf.getvalue()[:70])
+        """, arguments: [truncatedURL.path])
+
+        let session = try await opened(truncatedURL)
+        let warning = try XCTUnwrap(session.info?.warning)
+        XCTAssertEqual(warning, "Unexpected end of archive")
+        XCTAssertEqual(ArchiveWarningBanner.message(for: warning), L("此压缩包不完整或已被截断，部分内容可能无法解压。"))
+        XCTAssertEqual(
+            ArchiveWarningBanner.message(for: "corrupted data"),
+            MacUnzip.L("此压缩包可能不完整或存在异常：%@", MacUnzip.L("文件数据已损坏。"))
+        )
     }
 }

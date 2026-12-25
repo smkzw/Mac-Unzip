@@ -31,13 +31,13 @@ enum ConflictPrompt {
 
     @MainActor
     private final class Box {
-        let item: ConflictItem
+        let item: ConflictDisplay
         weak var parent: NSWindow?
         weak var sheet: NSWindow?
         var continuation: CheckedContinuation<ConflictDecision, Never>?
         var answer: ConflictDecision?
 
-        init(_ item: ConflictItem, parent: NSWindow) {
+        init(_ item: ConflictDisplay, parent: NSWindow) {
             self.item = item
             self.parent = parent
         }
@@ -65,18 +65,33 @@ enum ConflictPrompt {
         }
     }
 
+    static func makeSheet(for item: ConflictItem, onDecide: @escaping (ConflictDecision) -> Void) -> NSWindow {
+        makeSheet(for: ConflictDisplay(item), onDecide: onDecide)
+    }
+
+    static func makeSheet(for item: ConflictDisplay, onDecide: @escaping (ConflictDecision) -> Void) -> NSWindow {
+        let hosting = NSHostingController(rootView: ConflictSheetView(display: item, decide: onDecide))
+        hosting.safeAreaRegions = []
+        let sheet = NSWindow(contentViewController: hosting)
+        sheet.styleMask = [.titled, .fullSizeContentView]
+        sheet.titleVisibility = .hidden
+        sheet.titlebarAppearsTransparent = true
+        sheet.titlebarSeparatorStyle = .none
+        sheet.standardWindowButton(.closeButton)?.isHidden = true
+        sheet.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        sheet.standardWindowButton(.zoomButton)?.isHidden = true
+        sheet.isReleasedWhenClosed = false
+        return sheet
+    }
+
     private static func presentNext() {
         guard let box = queue.first, box.sheet == nil else { return }
         guard let parent = box.parent else { box.dismissed(); return }
         if parent.isMiniaturized { parent.deminiaturize(nil) }
         parent.makeKeyAndOrderFront(nil)
-        let hosting = NSHostingController(rootView: ConflictSheetView(item: box.item) { [weak box] in
+        let sheet = makeSheet(for: box.item) { [weak box] in
             box?.close($0)
-        })
-        let sheet = NSWindow(contentViewController: hosting)
-        sheet.styleMask = [.titled]
-        sheet.titleVisibility = .hidden
-        sheet.isReleasedWhenClosed = false
+        }
         box.sheet = sheet
         // A batch extraction sheet can itself be waiting for this decision.
         if parent.attachedSheet != nil {
@@ -87,6 +102,10 @@ enum ConflictPrompt {
     }
 
     static func decide(_ item: ConflictItem, parent: NSWindow? = nil) async -> ConflictDecision {
+        await decide(ConflictDisplay(item), parent: parent)
+    }
+
+    static func decide(_ item: ConflictDisplay, parent: NSWindow? = nil) async -> ConflictDecision {
         guard !Task.isCancelled else { return .cancel }
         let window = parent ?? MainAppWindow.document ?? NSApp.windows.first {
             !$0.isSheet && $0.identifier?.rawValue != "macOS-settings" && $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized)

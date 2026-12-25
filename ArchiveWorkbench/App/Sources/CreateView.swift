@@ -387,7 +387,7 @@ struct QueueView: View {
         }
     }
 
-    private var headerTitle: String {
+    static func headerTitle(for queue: ExtractionQueue) -> String {
         if queue.isRunning {
             return L("正在解压 %lld 个压缩包", queue.jobs.count)
         }
@@ -400,17 +400,25 @@ struct QueueView: View {
         if !queue.needsAttention.isEmpty {
             return L("等待密码")
         }
-        return L("解压完成")
+        return queue.hasExceptions ? L("解压完成（含例外）") : L("解压完成")
     }
 
-    private var countsSummary: String {
-        let base = L("已完成 %lld · 跳过 %lld · 失败 %lld · 待解锁 %lld",
-                     queue.doneCount, queue.skippedCount, queue.failedCount, queue.lockedCount)
+    static func countsSummary(for queue: ExtractionQueue) -> String {
+        var parts = [
+            L("已完成 %lld · 跳过 %lld · 失败 %lld · 待解锁 %lld",
+              queue.doneCount, queue.skippedCount, queue.failedCount, queue.lockedCount)
+        ]
         if queue.partialCount > 0 {
-            return base + " · " + L("部分完成 %lld", queue.partialCount)
+            parts.append(L("部分完成 %lld", queue.partialCount))
         }
-        return base
+        if queue.cancelledCount > 0 {
+            parts.append(L("已取消 %lld", queue.cancelledCount))
+        }
+        return parts.joined(separator: " · ")
     }
+
+    private var headerTitle: String { Self.headerTitle(for: queue) }
+    private var countsSummary: String { Self.countsSummary(for: queue) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -451,7 +459,7 @@ struct QueueView: View {
                             .font(Theme.caption)
                             .foregroundStyle(Theme.ink2)
                             .monospacedDigit()
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
                 }
                 Spacer()
@@ -556,7 +564,7 @@ struct QueueView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Image(systemName: symbol(job.state))
-                    .foregroundStyle(isDone(job.state) ? Theme.ok : Theme.ink3)
+                    .foregroundStyle(symbolColor(job.state))
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(job.url.lastPathComponent)
@@ -584,15 +592,21 @@ struct QueueView: View {
                 case let .running(progress):
                     Meter(value: progress)
                         .frame(width: 110)
-                case .cancelled: Text(L("已取消"))
-                case .skipped: Text(L("已跳过全部同名文件"))
+                case .cancelled:
+                    Text(L("已取消"))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink3)
+                case .manuallySkipped:
+                    Text(L("已跳过"))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink3)
+                case .skipped:
+                    Text(L("已跳过全部同名文件"))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink3)
                 case let .partial(destination):
                     if let report = job.report {
                         HStack(spacing: 6) {
-                            Text(L("已解压 %lld，跳过 %lld，失败 %lld", report.publishedFiles,
-                                   report.skippedConflicts + report.skippedLinks + report.skippedUnsafe, report.problems.count))
-                                .font(Theme.caption)
-                                .monospacedDigit()
                             if !report.problems.isEmpty {
                                 Button(expandedRows.contains(index) ? L("收起明细") : L("查看 %lld 条明细", report.problems.count)) {
                                     if expandedRows.contains(index) {
@@ -624,6 +638,15 @@ struct QueueView: View {
                 case .locked:
                     EmptyView()
                 }
+            }
+            if case .partial = job.state, let report = job.report {
+                Text(L("已解压 %lld，跳过 %lld，失败 %lld", report.publishedFiles,
+                       report.skippedConflicts + report.skippedLinks + report.skippedUnsafe, report.problems.count))
+                    .font(Theme.caption)
+                    .foregroundStyle(report.problems.isEmpty ? Theme.ink2 : Theme.warn)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 28)
             }
             if case .partial = job.state,
                let report = job.report,
@@ -669,10 +692,13 @@ struct QueueView: View {
         .padding(.vertical, 6)
     }
 
-    /// A job that is through has its mark in the color of what went right.
-    private func isDone(_ state: ExtractionQueue.State) -> Bool {
-        if case .done = state { return true }
-        return false
+    private func symbolColor(_ state: ExtractionQueue.State) -> Color {
+        switch state {
+        case .done: Theme.ok
+        case .partial: Theme.warn
+        case .failed: Theme.risk
+        default: Theme.ink3
+        }
     }
 
     private func symbol(_ state: ExtractionQueue.State) -> String {
@@ -681,7 +707,7 @@ struct QueueView: View {
         case .running: "arrow.triangle.2.circlepath"
         case .done: "checkmark.circle.fill"
         case .partial: "exclamationmark.triangle"
-        case .skipped, .cancelled: "minus.circle"
+        case .skipped, .manuallySkipped, .cancelled: "minus.circle"
         case .locked: "lock.fill"
         case .failed: "xmark.circle"
         }

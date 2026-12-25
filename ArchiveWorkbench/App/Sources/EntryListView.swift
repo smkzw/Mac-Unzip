@@ -481,33 +481,48 @@ struct EntryTableRepresentable: NSViewRepresentable {
     /// Leading name column with `20×20` icon, `13pt` label, and subtle trailing lock/warning glyphs.
     final class NameCell: NSTableCellView {
         static let identifier = NSUserInterfaceItemIdentifier("mu.name")
+        private let iconPlate = NSView()
         private let icon = NSImageView()
         private let label = NSTextField(labelWithString: "")
         private let statusIcon = NSImageView()
+        private var iconInsetConstraints: [NSLayoutConstraint] = []
+        private var usesGenericBacking = false
 
         override init(frame: NSRect) {
             super.init(frame: frame)
+            iconPlate.wantsLayer = true
+            iconPlate.layer?.cornerRadius = Theme.radiusXS
+            iconPlate.layer?.masksToBounds = true
             icon.imageScaling = .scaleProportionallyDown
             label.lineBreakMode = .byTruncatingMiddle
             label.textColor = Theme.ns("ink")
             statusIcon.imageScaling = .scaleProportionallyDown
             statusIcon.isHidden = true
 
+            iconPlate.translatesAutoresizingMaskIntoConstraints = false
             icon.translatesAutoresizingMaskIntoConstraints = false
             label.translatesAutoresizingMaskIntoConstraints = false
             statusIcon.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(icon)
+            iconPlate.addSubview(icon)
+            addSubview(iconPlate)
             addSubview(label)
             addSubview(statusIcon)
             textField = label
 
-            NSLayoutConstraint.activate([
-                icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-                icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-                icon.widthAnchor.constraint(equalToConstant: 20),
-                icon.heightAnchor.constraint(equalToConstant: 20),
+            iconInsetConstraints = [
+                icon.leadingAnchor.constraint(equalTo: iconPlate.leadingAnchor),
+                icon.trailingAnchor.constraint(equalTo: iconPlate.trailingAnchor),
+                icon.topAnchor.constraint(equalTo: iconPlate.topAnchor),
+                icon.bottomAnchor.constraint(equalTo: iconPlate.bottomAnchor),
+            ]
 
-                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            NSLayoutConstraint.activate([
+                iconPlate.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+                iconPlate.centerYAnchor.constraint(equalTo: centerYAnchor),
+                iconPlate.widthAnchor.constraint(equalToConstant: 20),
+                iconPlate.heightAnchor.constraint(equalToConstant: 20),
+
+                label.leadingAnchor.constraint(equalTo: iconPlate.trailingAnchor, constant: 8),
                 label.trailingAnchor.constraint(lessThanOrEqualTo: statusIcon.leadingAnchor, constant: -6),
                 label.centerYAnchor.constraint(equalTo: centerYAnchor),
 
@@ -515,7 +530,7 @@ struct EntryTableRepresentable: NSViewRepresentable {
                 statusIcon.centerYAnchor.constraint(equalTo: centerYAnchor),
                 statusIcon.widthAnchor.constraint(equalToConstant: 12),
                 statusIcon.heightAnchor.constraint(equalToConstant: 12),
-            ])
+            ] + iconInsetConstraints)
         }
 
         required init?(coder: NSCoder) { nil }
@@ -523,10 +538,32 @@ struct EntryTableRepresentable: NSViewRepresentable {
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
             label.textColor = Theme.ns("ink")
+            updateIconAppearance()
+        }
+
+        private func updateIconAppearance() {
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let showBacking = usesGenericBacking && !isDark
+            let inset: CGFloat = showBacking ? 2 : 0
+            iconInsetConstraints[0].constant = inset
+            iconInsetConstraints[1].constant = -inset
+            iconInsetConstraints[2].constant = inset
+            iconInsetConstraints[3].constant = -inset
+            if showBacking {
+                iconPlate.layer?.backgroundColor = Theme.ns("dataSubtle").cgColor
+                iconPlate.layer?.borderWidth = 0.75
+                iconPlate.layer?.borderColor = Theme.ns("lineStrong").withAlphaComponent(0.55).cgColor
+            } else {
+                iconPlate.layer?.backgroundColor = nil
+                iconPlate.layer?.borderWidth = 0
+                iconPlate.layer?.borderColor = nil
+            }
         }
 
         func show(_ row: Row) {
+            usesGenericBacking = Icons.usesGenericDocumentIcon(row.icon)
             icon.image = Icons.icon(row.icon)
+            updateIconAppearance()
             label.stringValue = row.name
             label.font = .systemFont(ofSize: 13, weight: row.isDirectory ? .medium : .regular)
             label.textColor = Theme.ns("ink")
@@ -826,7 +863,10 @@ struct EntryTableRepresentable: NSViewRepresentable {
         }
 
         func quickLook() {
-            let files = selectedIDs.filter { session.tree?.node($0)?.isDirectory == false }
+            let files = selectedIDs.filter {
+                guard let node = session.tree?.node($0) else { return false }
+                return !node.isDirectory && !node.isSymlink && !node.isUnsafe
+            }
             guard !files.isEmpty else { return }
             session.unpack(files, for: .quickLook) { QuickLookPanel.shared.show($0) }
         }

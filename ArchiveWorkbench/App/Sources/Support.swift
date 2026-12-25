@@ -181,6 +181,14 @@ enum Icons {
         return icon
     }
 
+    /// True when the icon falls back to the generic white document (`.data`) artwork.
+    static func usesGenericDocumentIcon(_ key: String) -> Bool {
+        if key == "folder" || key == "alias" || key == "unsafe" { return false }
+        if key.isEmpty { return true }
+        guard let type = UTType(filenameExtension: key) else { return true }
+        return type.isDynamic || type == .data
+    }
+
     /// `key` is an extension, or "folder" / "alias" / "unsafe".
     static func icon(_ key: String) -> NSImage {
         lock.lock()

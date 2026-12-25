@@ -128,7 +128,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld Items Are Damaged"
+            "value": "Damaged Items: %lld"
           }
         }
       }
@@ -397,6 +397,28 @@
         }
       }
     },
+    "之后在 Finder 中双击 %@ 文件时，将默认使用 Mac 解霸 打开。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Double-clicking %@ files in Finder will open them with MacUnzip."
+          }
+        }
+      }
+    },
+    "之后在 Finder 中双击这 %lld 种压缩包时，都会默认使用 Mac 解霸 打开。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Double-clicking any of these %lld archive formats in Finder will open it with MacUnzip."
+          }
+        }
+      }
+    },
     "仍有任务正在进行": {
       "extractionState": "manual",
       "localizations": {
@@ -657,6 +679,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Close Tab"
+          }
+        }
+      }
+    },
+    "关闭欢迎页": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Welcome Screen"
           }
         }
       }
@@ -1079,6 +1112,17 @@
         }
       }
     },
+    "双击或按回车打开文件夹": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Double-click or press Return to open folder"
+          }
+        }
+      }
+    },
     "反馈问题": {
       "extractionState": "manual",
       "localizations": {
@@ -1244,6 +1288,17 @@
         }
       }
     },
+    "外部链接，解压时将跳过": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External link, skipped when extracting"
+          }
+        }
+      }
+    },
     "大小": {
       "extractionState": "manual",
       "localizations": {
@@ -1365,6 +1420,17 @@
         }
       }
     },
+    "将 %@ 格式默认设为 Mac 解霸？": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set MacUnzip as the Default for %@?"
+          }
+        }
+      }
+    },
     "将保留扩展名：%@": {
       "extractionState": "manual",
       "localizations": {
@@ -1372,6 +1438,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extension preserved: %@"
+          }
+        }
+      }
+    },
+    "将全部压缩包格式默认设为 Mac 解霸？": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set MacUnzip as the Default for All Archive Formats?"
           }
         }
       }
@@ -1449,6 +1526,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Canceled"
+          }
+        }
+      }
+    },
+    "已取消 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld cancelled"
           }
         }
       }
@@ -1724,6 +1812,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quick Extract Selected"
+          }
+        }
+      }
+    },
+    "总大小": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total Size"
           }
         }
       }
@@ -2608,6 +2707,17 @@
         }
       }
     },
+    "此压缩包不完整或已被截断，部分内容可能无法解压。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This archive is incomplete or truncated. Some items may fail to extract."
+          }
+        }
+      }
+    },
     "此压缩包不支持编辑。": {
       "extractionState": "manual",
       "localizations": {
@@ -2615,6 +2725,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "This archive cannot be edited."
+          }
+        }
+      }
+    },
+    "此压缩包可能不完整或存在异常：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This archive may be incomplete or have issues: %@"
+          }
+        }
+      }
+    },
+    "此项目的路径包含上级目录或绝对路径，出于安全考虑不会预览或解压。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This item uses a parent-directory or absolute path and will not be previewed or extracted for safety."
           }
         }
       }
@@ -3378,6 +3510,17 @@
         }
       }
     },
+    "解压完成（含例外）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extraction Finished with Exceptions"
+          }
+        }
+      }
+    },
     "解压此文件到…": {
       "extractionState": "manual",
       "localizations": {
@@ -3730,6 +3873,17 @@
         }
       }
     },
+    "这是一个符号链接，不支持直接预览。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a symbolic link and cannot be previewed directly."
+          }
+        }
+      }
+    },
     "进度": {
       "extractionState": "manual",
       "localizations": {
@@ -3785,13 +3939,13 @@
         }
       }
     },
-    "选择解压位置": {
+    "选择解压目标与选项": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose extraction destination"
+            "value": "Choose extraction destination and options"
           }
         }
       }
@@ -3961,6 +4115,17 @@
         }
       }
     },
+    "链接目标": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link Target"
+          }
+        }
+      }
+    },
     "降序": {
       "extractionState": "manual",
       "localizations": {
@@ -4012,6 +4177,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Project Home & Releases"
+          }
+        }
+      }
+    },
+    "项目数": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Items"
           }
         }
       }

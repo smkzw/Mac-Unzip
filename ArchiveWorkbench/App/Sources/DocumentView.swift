@@ -51,8 +51,12 @@ struct DocumentView: View {
     private var content: some View {
         switch session.phase {
         case .loading:
-            StateView(symbol: "doc.zipper", title: L("正在读取…"), subtitle: session.name)
-                .background(Theme.dataSurface)
+            if session.lock != nil {
+                Theme.dataSurface
+            } else {
+                StateView(symbol: "doc.zipper", title: L("正在读取…"), subtitle: session.name)
+                    .background(Theme.dataSurface)
+            }
         case let .failed(failure):
             StateView(
                 symbol: "exclamationmark.triangle", title: failure.title, subtitle: failure.message,
@@ -60,21 +64,75 @@ struct DocumentView: View {
             )
             .background(Theme.dataSurface)
         case .ready:
-            if session.rows.isEmpty {
-                StateView(
-                    symbol: session.isSearching ? "magnifyingglass" : (session.viewMode == .gallery ? "photo.on.rectangle" : "folder"),
-                    title: session.isSearching ? L("没有匹配的项目") : (session.viewMode == .gallery ? L("这个文件夹里没有图片或视频") : L("这个文件夹是空的")),
-                    actionTitle: session.isSearching ? L("清除搜索") : nil,
-                    action: session.isSearching ? { session.searchText = "" } : nil
-                )
-                .background(Theme.dataSurface)
-            } else if session.viewMode == .list {
-                EntryListView(session: session)
-            } else {
-                GalleryView(session: session)
+            VStack(spacing: 0) {
+                if let warning = session.info?.warning, !warning.isEmpty {
+                    ArchiveWarningBanner(warning: warning, canVerify: !session.busy) {
+                        session.verify()
+                    }
+                }
+                if session.rows.isEmpty {
+                    StateView(
+                        symbol: session.isSearching ? "magnifyingglass" : (session.viewMode == .gallery ? "photo.on.rectangle" : "folder"),
+                        title: session.isSearching ? L("没有匹配的项目") : (session.viewMode == .gallery ? L("这个文件夹里没有图片或视频") : L("这个文件夹是空的")),
+                        actionTitle: session.isSearching ? L("清除搜索") : nil,
+                        action: session.isSearching ? { session.searchText = "" } : nil
+                    )
                     .background(Theme.dataSurface)
+                } else if session.viewMode == .list {
+                    EntryListView(session: session)
+                } else {
+                    GalleryView(session: session)
+                        .background(Theme.dataSurface)
+                }
             }
         }
+    }
+}
+
+/// Non-blocking soft amber warning strip for truncated or damaged listings (LG-02: no thick edge bars).
+struct ArchiveWarningBanner: View {
+    let warning: String
+    let canVerify: Bool
+    let onVerify: () -> Void
+
+    static func message(for warning: String) -> String {
+        let worded = Failure.worded(warning).trimmingCharacters(in: .whitespacesAndNewlines)
+        if worded == L("压缩包不完整。") {
+            return L("此压缩包不完整或已被截断，部分内容可能无法解压。")
+        }
+        return L("此压缩包可能不完整或存在异常：%@", worded)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.warn)
+                Text(Self.message(for: warning))
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button(L("校验完整性"), action: onVerify)
+                    .buttonStyle(.plain)
+                    .font(Theme.caption.weight(.medium))
+                    .foregroundStyle(Theme.warn)
+                    .disabled(!canVerify)
+                    .opacity(canVerify ? 1 : 0.45)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Theme.warnSoft, in: shape)
+            .overlay(shape.strokeBorder(Theme.warnLine, lineWidth: 0.75))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Theme.dataSurface)
+            Rule()
+        }
+        .accessibilityIdentifier("document.warningBanner")
     }
 }
 

@@ -282,4 +282,115 @@ final class UIAlignAndDragTests: XCTestCase {
         AppPreferences.resetAll()
         XCTAssertEqual(AppPreferences.kindColumnVisibility, .auto)
     }
+
+    func testWelcome840x480WithTabsAndSixRecentsDoesNotClip() async throws {
+        RecentArchives.clear()
+        let engine = AppModel.shared.engine
+        var urls: [URL] = []
+        for idx in 1...6 {
+            let file = root.appendingPathComponent("note-\(idx).txt")
+            try Data("hello-\(idx)".utf8).write(to: file)
+            let zip = try await engine.create(CreationRequest(folder: root, name: "RecentArchive\(idx)", format: .zip, inputs: [file])).archives[0]
+            urls.append(zip)
+            RecentArchives.note(zip)
+        }
+        let model = AppModel.shared
+        model.open(urls[0])
+        model.open(urls[1])
+        try await settle { model.sessions.count == 2 && model.sessions.allSatisfy(\.isReady) }
+        model.showWelcome()
+
+        let window = try mainWindow()
+        let contentView = try XCTUnwrap(window.contentView)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(NSSize(width: 840, height: 480))
+            pumpLayout(window, duration: 0.45)
+
+            let winScreen = screenFrame(of: contentView, in: window)
+            let tabView = try XCTUnwrap(findView(identifier: "tabStrip", in: contentView), "tabStrip must stay visible on welcome with 2+ tabs")
+            let tabScreen = screenFrame(of: tabView, in: window)
+            XCTAssertGreaterThanOrEqual(tabScreen.height, 28)
+
+            let iconView = try XCTUnwrap(findView(identifier: "welcome.icon", in: contentView), "welcome.icon missing")
+            let iconScreen = screenFrame(of: iconView, in: window)
+            XCTAssertEqual(iconScreen.height, 64, accuracy: 2.0)
+            XCTAssertLessThanOrEqual(iconScreen.maxY, tabScreen.minY + 1.0, "Icon overlaps or clips behind tabStrip")
+            XCTAssertGreaterThanOrEqual(iconScreen.minY, winScreen.minY - 0.5)
+
+            for index in 0..<6 {
+                let cardView = try XCTUnwrap(findView(identifier: "welcome.recent.\(index)", in: contentView), "Missing recent card \(index)")
+                let cardScreen = screenFrame(of: cardView, in: window)
+                print("WELCOME-840 [\(appearance.rawValue)] recent.\(index)=\(cardScreen) tabMinY=\(tabScreen.minY) winMinY=\(winScreen.minY)")
+                XCTAssertGreaterThanOrEqual(cardScreen.minY, winScreen.minY - 1.0, "Recent \(index) clipped below bottom edge: \(cardScreen) vs \(winScreen)")
+                XCTAssertLessThanOrEqual(cardScreen.maxY, tabScreen.minY + 1.0, "Recent \(index) clipped behind tabStrip")
+            }
+        }
+    }
+
+    func testMenuTriggerViewAccessibilityAndKeyboardReachability() {
+        let trigger = SplitExtractMenuButton.MenuTriggerView(frame: NSRect(x: 0, y: 0, width: 28, height: 32))
+        var popCount = 0
+        trigger.onPopMenuForTesting = { popCount += 1 }
+
+        XCTAssertTrue(trigger.isAccessibilityElement())
+        XCTAssertEqual(trigger.accessibilityRole(), .popUpButton)
+        XCTAssertEqual(trigger.accessibilityLabel(), L("选择解压目标与选项"))
+        XCTAssertEqual(trigger.accessibilityIdentifier(), "toolbar.extractMenu")
+        XCTAssertTrue(trigger.acceptsFirstResponder)
+        XCTAssertTrue(trigger.isAccessibilityEnabled())
+
+        XCTAssertTrue(trigger.accessibilityPerformPress())
+        XCTAssertTrue(trigger.accessibilityPerformShowMenu())
+        XCTAssertTrue(trigger.handleKey(keyCode: 49, modifiers: []))  // Space
+        XCTAssertTrue(trigger.handleKey(keyCode: 125, modifiers: [])) // Down
+        XCTAssertTrue(trigger.handleKey(keyCode: 36, modifiers: []))  // Return
+        XCTAssertEqual(popCount, 5)
+
+        trigger.isDisabled = true
+        XCTAssertFalse(trigger.acceptsFirstResponder)
+        XCTAssertFalse(trigger.isAccessibilityEnabled())
+        XCTAssertFalse(trigger.accessibilityPerformPress())
+        XCTAssertFalse(trigger.accessibilityPerformShowMenu())
+        XCTAssertFalse(trigger.handleKey(keyCode: 49, modifiers: []))
+        XCTAssertFalse(trigger.handleKey(keyCode: 125, modifiers: []))
+        XCTAssertEqual(popCount, 5)
+    }
+
+    func testSettingsDefaultFormatRefreshesImmediatelyInLiveWindow() throws {
+        let previousFormat = UserDefaults.standard.object(forKey: AppPreferences.Key.createFormat)
+        defer {
+            if let previousFormat {
+                UserDefaults.standard.set(previousFormat, forKey: AppPreferences.Key.createFormat)
+            } else {
+                UserDefaults.standard.removeObject(forKey: AppPreferences.Key.createFormat)
+            }
+            AppModel.shared.notifyPreferencesChanged()
+        }
+
+        UserDefaults.standard.set(CreationRequest.Format.zip.rawValue, forKey: AppPreferences.Key.createFormat)
+        let hosting = NSHostingController(rootView: SettingsView().environment(AppModel.shared))
+        let window = NSWindow(contentViewController: hosting)
+        window.setContentSize(NSSize(width: 820, height: 540))
+        window.orderFront(nil)
+        defer { window.close() }
+        pumpLayout(window, duration: 0.35)
+
+        func currentValue() throws -> String? {
+            let live = try XCTUnwrap(findView(identifier: "settings.createFormat", in: window.contentView), "settings.createFormat anchor missing")
+            return live.accessibilityValue() as? String
+        }
+
+        XCTAssertEqual(try currentValue(), "ZIP")
+
+        UserDefaults.standard.set(CreationRequest.Format.sevenZip.rawValue, forKey: AppPreferences.Key.createFormat)
+        AppModel.shared.notifyPreferencesChanged()
+        pumpLayout(window, duration: 0.25)
+        XCTAssertEqual(try currentValue(), "7Z")
+
+        UserDefaults.standard.set(CreationRequest.Format.tarGzip.rawValue, forKey: AppPreferences.Key.createFormat)
+        AppModel.shared.notifyPreferencesChanged()
+        pumpLayout(window, duration: 0.25)
+        XCTAssertEqual(try currentValue(), "TAR.GZ")
+    }
 }

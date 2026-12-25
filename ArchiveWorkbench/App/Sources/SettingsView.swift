@@ -242,6 +242,7 @@ private struct ExtractionSettings: View {
 }
 
 private struct CreationSettings: View {
+    @Environment(AppModel.self) private var model
     @AppStorage(AppPreferences.Key.createFormat) private var rawFormat = CreationRequest.Format.zip.rawValue
 
     private var format: CreationRequest.Format {
@@ -249,40 +250,88 @@ private struct CreationSettings: View {
     }
 
     var body: some View {
+        let _ = model.preferencesVersion
         Card(L("创建选项")) {
             Setting(L("默认格式")) {
                 DropDown(
                     selection: Binding(
                         get: { format },
-                        set: { rawFormat = $0.rawValue }
+                        set: {
+                            rawFormat = $0.rawValue
+                            model.notifyPreferencesChanged()
+                        }
                     ),
                     options: CreationRequest.Format.allCases,
-                    title: \.displayName
+                    title: \.displayName,
+                    anchorID: "settings.createFormat"
                 )
+                .accessibilityIdentifier("settings.createFormat")
             }
             .padding(.bottom, 4)
         }
     }
 }
 
+enum DefaultAppAssociation {
+    static func isCurrentApp(_ appURL: URL?, currentBundleID: String? = Bundle.main.bundleIdentifier) -> Bool {
+        guard let appURL else { return false }
+        let expectedID = currentBundleID ?? "com.smkzw.MacUnzip"
+        if let candidateID = Bundle(url: appURL)?.bundleIdentifier, !candidateID.isEmpty {
+            return candidateID == expectedID
+        }
+        return appURL.lastPathComponent == "MacUnzip.app"
+    }
+
+    static func currentAppURL() -> URL? {
+        if Bundle.main.bundleURL.pathExtension.lowercased() == "app" {
+            return Bundle.main.bundleURL
+        }
+        return NSWorkspace.shared.urlForApplication(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "com.smkzw.MacUnzip")
+    }
+}
+
 /// Default application associations using native UTType probing.
 private struct DefaultAppSettings: View {
+    private struct PendingDefaultChange: Identifiable {
+        let id = UUID()
+        let types: [UTType]
+        let isAll: Bool
+
+        var title: String {
+            if isAll { return L("将全部压缩包格式默认设为 Mac 解霸？") }
+            return L("将 %@ 格式默认设为 Mac 解霸？", ArchiveFileTypes.formatLabel(for: types[0]))
+        }
+
+        var message: String {
+            if isAll {
+                return L("之后在 Finder 中双击这 %lld 种压缩包时，都会默认使用 Mac 解霸 打开。", types.count)
+            }
+            return L("之后在 Finder 中双击 %@ 文件时，将默认使用 Mac 解霸 打开。", ArchiveFileTypes.formatLabel(for: types[0]))
+        }
+    }
+
     @State private var handled: [UTType: Bool] = [:]
+    @State private var pendingChange: PendingDefaultChange?
 
     var body: some View {
         Card(
             L("双击压缩包时用 Mac 解霸 打开"),
             note: L("“全部”让 Mac 解霸 接管上面列出的所有格式。"),
             trailing: AnyView(
-                Button(L("全部")) { setDefault() }
-                    .buttonStyle(SecondaryButtonStyle(small: true))
-                    .disabled(handled.count == ArchiveFileTypes.contentTypes.count && handled.values.allSatisfy { $0 })
+                Button(L("全部")) {
+                    pendingChange = PendingDefaultChange(types: ArchiveFileTypes.contentTypes, isAll: true)
+                }
+                .buttonStyle(SecondaryButtonStyle(small: true))
+                .disabled(handled.count == ArchiveFileTypes.contentTypes.count && handled.values.allSatisfy { $0 })
             )
         ) {
             Flow(spacing: 6) {
                 ForEach(ArchiveFileTypes.contentTypes, id: \.identifier) { type in
                     let isDefault = handled[type] == true
-                    Button { setDefault([type]) } label: {
+                    Button {
+                        guard !isDefault else { return }
+                        pendingChange = PendingDefaultChange(types: [type], isAll: false)
+                    } label: {
                         HStack(spacing: 4) {
                             Text(ArchiveFileTypes.formatLabel(for: type))
                                 .monospacedDigit()
@@ -301,20 +350,36 @@ private struct DefaultAppSettings: View {
             .padding(.vertical, 10)
         }
         .task { await refresh() }
+        .alert(
+            pendingChange?.title ?? "",
+            isPresented: Binding(
+                get: { pendingChange != nil },
+                set: { if !$0 { pendingChange = nil } }
+            ),
+            presenting: pendingChange
+        ) { change in
+            Button(L("取消"), role: .cancel) {}
+            Button(L("设为默认")) {
+                setDefault(change.types)
+            }
+        } message: { change in
+            Text(change.message)
+        }
     }
 
     private func refresh() async {
         for type in ArchiveFileTypes.contentTypes {
-            handled[type] = NSWorkspace.shared.urlForApplication(toOpen: type)?.lastPathComponent == "MacUnzip.app"
+            handled[type] = DefaultAppAssociation.isCurrentApp(NSWorkspace.shared.urlForApplication(toOpen: type))
         }
     }
 
     private func setDefault(_ types: [UTType] = ArchiveFileTypes.contentTypes) {
-        guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "com.smkzw.MacUnzip") else { return }
+        guard let application = DefaultAppAssociation.currentAppURL() else { return }
         Task { @MainActor in
             for type in types {
                 handled[type] = (try? await NSWorkspace.shared.setDefaultApplication(at: application, toOpen: type)) != nil
             }
+            await refresh()
         }
     }
 }

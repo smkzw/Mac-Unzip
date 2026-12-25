@@ -58,7 +58,7 @@ struct RootToolbar: ToolbarContent {
 
             ToolbarItem(placement: .primaryAction) {
                 HStack(spacing: 8) {
-                    if let last = model.sessions.last {
+                    if let last = model.mostRecentSession {
                         Button {
                             model.current = last
                         } label: {
@@ -514,7 +514,7 @@ struct SplitExtractCTA: View {
                 }
             )
             .frame(width: 28, height: Theme.toolbarControlHeight)
-            .accessibilityLabel(L("选择解压位置"))
+            .accessibilityLabel(L("选择解压目标与选项"))
             .accessibilityIdentifier("toolbar.extractMenu")
         }
         .frame(height: Theme.toolbarControlHeight)
@@ -558,7 +558,7 @@ extension Notification.Name {
 
 /// Native AppKit `NSMenu` trigger for the right half of the split cobalt primary button.
 /// Single source of truth for all quick-destination actions, recent 3 folders, toggles, and policies.
-private struct SplitExtractMenuButton: NSViewRepresentable {
+struct SplitExtractMenuButton: NSViewRepresentable {
     let session: DocumentSession
     let model: AppModel
     let isDisabled: Bool
@@ -588,15 +588,23 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
     final class MenuTriggerView: NSView {
         weak var session: DocumentSession?
         weak var model: AppModel?
-        var isDisabled = false
+        var isDisabled = false {
+            didSet {
+                if oldValue != isDisabled { needsDisplay = true }
+            }
+        }
         var onHoverChanged: ((Bool) -> Void)?
         var onWillPopMenu: (() -> Void)?
+        #if DEBUG
+        var onPopMenuForTesting: (() -> Void)?
+        #endif
         private var observer: NSObjectProtocol?
         private var tracking: NSTrackingArea?
         private var isHovered = false
 
         override init(frame: NSRect) {
             super.init(frame: frame)
+            setAccessibilityIdentifier("toolbar.extractMenu")
             #if DEBUG
             observer = NotificationCenter.default.addObserver(forName: .macUnzipOpenExtractMenu, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.popMenu() }
@@ -605,6 +613,61 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
         }
 
         required init?(coder: NSCoder) { nil }
+
+        override var acceptsFirstResponder: Bool { !isDisabled }
+
+        override func becomeFirstResponder() -> Bool {
+            needsDisplay = true
+            return super.becomeFirstResponder()
+        }
+
+        override func resignFirstResponder() -> Bool {
+            needsDisplay = true
+            return super.resignFirstResponder()
+        }
+
+        override func isAccessibilityElement() -> Bool { true }
+
+        override func accessibilityRole() -> NSAccessibility.Role? { .popUpButton }
+
+        override func accessibilityRoleDescription() -> String? {
+            NSAccessibility.Role.popUpButton.description(with: nil)
+        }
+
+        override func accessibilityLabel() -> String? { L("选择解压目标与选项") }
+
+        override func isAccessibilityEnabled() -> Bool { !isDisabled }
+
+        override func accessibilityPerformPress() -> Bool {
+            guard !isDisabled else { return false }
+            popMenu()
+            return true
+        }
+
+        override func accessibilityPerformShowMenu() -> Bool {
+            guard !isDisabled else { return false }
+            popMenu()
+            return true
+        }
+
+        override func keyDown(with event: NSEvent) {
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if !handleKey(keyCode: event.keyCode, modifiers: modifiers) {
+                super.keyDown(with: event)
+            }
+        }
+
+        @discardableResult
+        func handleKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+            guard !isDisabled, modifiers.isEmpty else { return false }
+            switch keyCode {
+            case 49, 125, 36, 76: // Space, Down, Return, Enter
+                popMenu()
+                return true
+            default:
+                return false
+            }
+        }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             if newWindow == nil, let observer {
@@ -640,6 +703,12 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
                 Theme.ns("inkOnAccent").withAlphaComponent(isDark ? 0.14 : 0.10).setFill()
                 bounds.fill()
             }
+            if window?.firstResponder === self, !isDisabled {
+                let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 6, yRadius: 6)
+                Theme.ns("inkOnAccent").withAlphaComponent(0.65).setStroke()
+                ring.lineWidth = 1.25
+                ring.stroke()
+            }
             guard let symbol = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: 9, weight: .bold)) else { return }
             let tint = Theme.ns("inkOnAccent")
@@ -660,7 +729,14 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
         }
 
         func popMenu() {
-            guard let session, let model, !isDisabled else { return }
+            guard !isDisabled else { return }
+            #if DEBUG
+            if let onPopMenuForTesting {
+                onPopMenuForTesting()
+                return
+            }
+            #endif
+            guard let session, let model else { return }
             isHovered = false
             onWillPopMenu?()
             display()
@@ -822,15 +898,18 @@ private struct SplitExtractMenuButton: NSViewRepresentable {
 /// Transparent non-interactive anchor view used by UI alignment tests to read exact AppKit frames.
 struct ToolbarFrameAnchor: NSViewRepresentable {
     let id: String
+    var value: String? = nil
 
     func makeNSView(context: Context) -> AnchorView {
         let view = AnchorView()
         view.setAccessibilityIdentifier(id)
+        view.setAccessibilityValue(value)
         return view
     }
 
     func updateNSView(_ view: AnchorView, context: Context) {
         view.setAccessibilityIdentifier(id)
+        view.setAccessibilityValue(value)
     }
 
     final class AnchorView: NSView {
@@ -857,13 +936,20 @@ struct MinimalTabStrip: View {
             .help(L("欢迎屏幕"))
             .accessibilityLabel(L("欢迎屏幕"))
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(model.sessions) { session in
-                        TabStripItem(session: session, selected: session === model.current)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(model.sessions) { session in
+                            TabStripItem(session: session, selected: session === model.current)
+                                .id(session.id)
+                                .accessibilityIdentifier("tabStrip.item.\(session.id.uuidString)")
+                        }
                     }
+                    .padding(.vertical, 3)
                 }
-                .padding(.vertical, 3)
+                .onAppear { scrollToCurrent(using: proxy) }
+                .onChange(of: model.current?.id) { _, _ in scrollToCurrent(using: proxy) }
+                .onChange(of: model.sessions.map(\.id)) { _, _ in scrollToCurrent(using: proxy) }
             }
 
             Button { model.chooseArchives() } label: {
@@ -880,7 +966,18 @@ struct MinimalTabStrip: View {
         .padding(.horizontal, 10)
         .frame(height: Theme.tabStripHeight)
         .background(Theme.dataSubtle)
+        .background(ToolbarFrameAnchor(id: "tabStrip"))
         .accessibilityIdentifier("tabStrip")
+    }
+
+    private func scrollToCurrent(using proxy: ScrollViewProxy) {
+        guard let target = model.current?.id else { return }
+        Task { @MainActor in
+            await Task.yield()
+            withAnimation(.easeOut(duration: 0.18)) {
+                proxy.scrollTo(target, anchor: .center)
+            }
+        }
     }
 }
 

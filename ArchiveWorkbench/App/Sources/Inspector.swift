@@ -45,6 +45,27 @@ struct InspectorPane: View {
 
 /// The selected file as Quick Look shows it.
 struct PreviewPane: View {
+    enum Target: Equatable {
+        case none
+        case unsafe(Int, EntryTree.Node)
+        case directory(Int, EntryTree.Node)
+        case symlink(Int, EntryTree.Node)
+        case file(Int, EntryTree.Node)
+    }
+
+    private struct PreviewTaskKey: Equatable {
+        let id: Int?
+        let archiveVersion: Int
+    }
+
+    static func resolveTarget(id: Int?, node: EntryTree.Node?) -> Target {
+        guard let id, let node else { return .none }
+        if node.isUnsafe { return .unsafe(id, node) }
+        if node.isDirectory { return .directory(id, node) }
+        if node.isSymlink { return .symlink(id, node) }
+        return .file(id, node)
+    }
+
     let session: DocumentSession
     @State private var file: URL?
     @State private var pixels: CGSize?
@@ -55,66 +76,21 @@ struct PreviewPane: View {
 
     var body: some View {
         Group {
-            if let id, let node, !node.isDirectory, !node.isSymlink {
-                VStack(spacing: 0) {
-                    ScrollView {
-                        VStack(spacing: 10) {
-                            if let file {
-                                preview(file)
-                                VStack(spacing: 3) {
-                                    Text(node.name)
-                                        .font(Theme.section)
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.center)
-                                        .truncationMode(.middle)
-                                        .textSelection(.enabled)
-                                    if let pixels {
-                                        Text(L("%lld × %lld 像素", Int(pixels.width), Int(pixels.height)))
-                                            .font(Theme.caption)
-                                            .foregroundStyle(Theme.ink3)
-                                            .monospacedDigit()
-                                    }
-                                }
-                                .padding(.horizontal, 12)
-                            } else {
-                                StateView(symbol: "eye", title: L("正在准备预览…"))
-                                    .frame(minHeight: 220)
-                            }
-                        }
-                        .padding(.bottom, 12)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.dataSurface)
-
-                    Rule()
-                    metadataGrid(node: node, entry: session.entry(id))
-                    Rule()
-
-                    HStack(spacing: 8) {
-                        Button(L("快速查看")) {
-                            if let file { QuickLookPanel.shared.show([file]) }
-                        }
-                        .disabled(file == nil)
-                        Button(L("打开")) {
-                            session.unpack([id], for: .open) { files in session.openExternally(files) }
-                        }
-                        .help(L("打开临时副本（修改不会写回压缩包）"))
-                        Spacer(minLength: 4)
-                        Button(L("解压此文件到…")) {
-                            session.extractSingleElsewhere(id)
-                        }
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(Theme.dataSurface)
-                }
-            } else {
+            switch Self.resolveTarget(id: id, node: node) {
+            case let .file(id, node):
+                filePreview(id: id, node: node)
+            case let .directory(id, node):
+                directoryCard(id: id, node: node)
+            case let .symlink(id, node):
+                symlinkCard(id: id, node: node)
+            case let .unsafe(_, node):
+                unsafeCard(node: node)
+            case .none:
                 StateView(symbol: "eye", title: L("选择一个项目来预览"), subtitle: L("按空格键也可以用 Quick Look 预览"))
             }
         }
-        .task(id: id) {
-            guard let id else {
+        .task(id: PreviewTaskKey(id: id, archiveVersion: session.archiveVersion)) {
+            guard let id, let node = session.tree?.node(id), !node.isDirectory, !node.isSymlink, !node.isUnsafe else {
                 file = nil
                 pixels = nil
                 return
@@ -127,6 +103,217 @@ struct PreviewPane: View {
                 file = ready
             }
         }
+    }
+
+    private func filePreview(id: Int, node: EntryTree.Node) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 10) {
+                    if let file {
+                        preview(file)
+                        VStack(spacing: 3) {
+                            Text(node.name)
+                                .font(Theme.section)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                            if let pixels {
+                                Text(L("%lld × %lld 像素", Int(pixels.width), Int(pixels.height)))
+                                    .font(Theme.caption)
+                                    .foregroundStyle(Theme.ink3)
+                                    .monospacedDigit()
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                    } else {
+                        StateView(symbol: "eye", title: L("正在准备预览…"))
+                            .frame(minHeight: 220)
+                    }
+                }
+                .padding(.bottom, 12)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.dataSurface)
+
+            Rule()
+            metadataGrid(node: node, entry: session.entry(id))
+            Rule()
+
+            HStack(spacing: 8) {
+                Button(L("快速查看")) {
+                    if let file { QuickLookPanel.shared.show([file]) }
+                }
+                .disabled(file == nil)
+                Button(L("打开")) {
+                    session.unpack([id], for: .open) { files in session.openExternally(files) }
+                }
+                .help(L("打开临时副本（修改不会写回压缩包）"))
+                Spacer(minLength: 4)
+                Button(L("解压此文件到…")) {
+                    session.extractSingleElsewhere(id)
+                }
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Theme.dataSurface)
+        }
+    }
+
+    private func directoryCard(id: Int, node: EntryTree.Node) -> some View {
+        let count = session.tree?.fileCount(of: id) ?? 0
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 10) {
+                    Image(nsImage: Icons.icon("folder"))
+                        .resizable()
+                        .frame(width: 64, height: 64)
+                    Text(node.name)
+                        .font(Theme.section)
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    Text(L("%lld 个文件 · %@", count, Format.size(node.size)))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink2)
+                        .monospacedDigit()
+                    Text(L("双击或按回车打开文件夹"))
+                        .font(Theme.micro)
+                        .foregroundStyle(Theme.ink3)
+                        .padding(.top, 2)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 28)
+                .frame(maxWidth: .infinity, minHeight: 220)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.dataSurface)
+
+            Rule()
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], alignment: .leading, spacing: 8) {
+                MetaCell(label: L("项目数"), value: L("%lld", count))
+                MetaCell(label: L("总大小"), value: Format.size(node.size))
+                MetaCell(label: L("种类"), value: L("文件夹"))
+                MetaCell(label: L("修改日期"), value: Format.date(node.modified))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.dataSubtle)
+            Rule()
+
+            HStack(spacing: 8) {
+                Button(L("打开")) { session.enter(id) }
+                Spacer(minLength: 4)
+                Button(L("解压到…")) { session.extractSingleElsewhere(id) }
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Theme.dataSurface)
+        }
+        .accessibilityIdentifier("preview.directoryCard")
+    }
+
+    private func symlinkCard(id: Int, node: EntryTree.Node) -> some View {
+        let entry = session.entry(id)
+        let target = entry?.linkTarget?.isEmpty == false ? entry?.linkTarget : nil
+        let isExternal = target.map { !(entry?.hasInternalLinkTarget($0) ?? false) } ?? false
+
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 10) {
+                    Image(systemName: "link")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(Theme.ink2)
+                        .frame(width: 56, height: 56)
+                        .background(Theme.dataSubtle, in: .circle)
+                    Text(node.name)
+                        .font(Theme.section)
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    if let target {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L("链接目标"))
+                                .font(Theme.micro)
+                                .foregroundStyle(Theme.ink3)
+                            Text(target)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(Theme.ink2)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusSM, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous).strokeBorder(Theme.line, lineWidth: 0.75))
+                        }
+                        .padding(.top, 2)
+                        if isExternal {
+                            Badge(L("外部链接，解压时将跳过"), tone: .warn)
+                        }
+                    } else {
+                        Text(L("这是一个符号链接，不支持直接预览。"))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink3)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 28)
+                .frame(maxWidth: .infinity, minHeight: 220)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.dataSurface)
+
+            Rule()
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], alignment: .leading, spacing: 8) {
+                MetaCell(label: L("种类"), value: L("链接"))
+                MetaCell(label: L("修改日期"), value: Format.date(node.modified))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.dataSubtle)
+        }
+        .accessibilityIdentifier("preview.symlinkCard")
+    }
+
+    private func unsafeCard(node: EntryTree.Node) -> some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(Theme.warn)
+                    .frame(width: 56, height: 56)
+                    .background(Theme.warnSoft, in: .circle)
+                Text(node.name)
+                    .font(Theme.section)
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.center)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Badge(L("路径不安全"), tone: .risk)
+                Text(L("此项目的路径包含上级目录或绝对路径，出于安全考虑不会预览或解压。"))
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.ink3)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity, minHeight: 220)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.dataSurface)
+        .accessibilityIdentifier("preview.unsafeCard")
     }
 
     private func metadataGrid(node: EntryTree.Node, entry: Entry?) -> some View {
@@ -731,7 +918,10 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
             moveSelection(to: currentIndex.map { min(rows.count - 1, $0 + step) } ?? 0)
             return true
         case 49 where modifiers.isEmpty: // Space
-            let files = selectedIDs.filter { session.tree?.node($0)?.isDirectory == false }
+            let files = selectedIDs.filter {
+                guard let node = session.tree?.node($0) else { return false }
+                return !node.isDirectory && !node.isSymlink && !node.isUnsafe
+            }
             guard !files.isEmpty else { return true }
             session.unpack(files, for: .quickLook) { QuickLookPanel.shared.show($0) }
             return true
@@ -924,8 +1114,14 @@ final class GalleryDragSourceView: NSView, NSDraggingSource {
 
     @objc private func quickLookAction() {
         guard let session, let row else { return }
-        let files = session.rows.map(\.id).filter { session.selection.contains($0) && session.tree?.node($0)?.isDirectory == false }
-        let targets = files.isEmpty ? (row.isDirectory ? [] : [row.id]) : files
+        let files = session.rows.map(\.id).filter {
+            guard session.selection.contains($0), let node = session.tree?.node($0) else { return false }
+            return !node.isDirectory && !node.isSymlink && !node.isUnsafe
+        }
+        let fallback = session.tree?.node(row.id).flatMap {
+            (!$0.isDirectory && !$0.isSymlink && !$0.isUnsafe) ? [row.id] : nil
+        } ?? []
+        let targets = files.isEmpty ? fallback : files
         guard !targets.isEmpty else { return }
         session.unpack(targets, for: .quickLook) { QuickLookPanel.shared.show($0) }
     }

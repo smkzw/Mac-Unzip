@@ -147,6 +147,7 @@ final class CreateModel: Identifiable {
         UserDefaults.standard.set(format.rawValue, forKey: AppPreferences.Key.createFormat)
         UserDefaults.standard.set(level, forKey: AppPreferences.Key.createLevel)
         UserDefaults.standard.set(hideNames, forKey: AppPreferences.Key.createEncryptNames)
+        app.notifyPreferencesChanged()
 
         isRunning = true
         failure = nil

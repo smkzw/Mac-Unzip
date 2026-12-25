@@ -804,6 +804,7 @@ final class DocumentSession {
 
     /// For a preview: the file if it is there, otherwise a request for it.
     func previewFile(for id: Int, onReady: @escaping @MainActor (URL) -> Void) async {
+        guard let node = tree?.node(id), !node.isDirectory, !node.isSymlink, !node.isUnsafe else { return }
         if let file = unpacked[id], FileManager.default.fileExists(atPath: file.path) {
             onReady(file)
             return

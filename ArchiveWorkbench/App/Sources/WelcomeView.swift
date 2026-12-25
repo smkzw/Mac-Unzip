@@ -11,49 +11,91 @@ struct WelcomeView: View {
     @State private var recents: [URL] = RecentArchives.list()
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 24)
-            masthead
-            dropZone.padding(.top, 28)
-            if !recents.isEmpty {
-                recentsSection.padding(.top, 26)
+        GeometryReader { proxy in
+            let compact = proxy.size.height < 580
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    Spacer(minLength: compact ? 8 : 24)
+                    masthead(compact: compact)
+                    dropZone(compact: compact).padding(.top, compact ? 10 : 28)
+                    if !recents.isEmpty {
+                        recentsSection(compact: compact).padding(.top, compact ? 10 : 26)
+                    }
+                    Spacer(minLength: compact ? 8 : 24)
+                }
+                .padding(.horizontal, compact ? 28 : 40)
+                .padding(.vertical, compact ? 6 : 10)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            Spacer(minLength: 24)
+            .scrollIndicators(.automatic)
         }
-        .padding(.horizontal, 40)
-        .padding(.bottom, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(L("Mac 解霸"))
+        .onAppear { recents = RecentArchives.list() }
         .onChange(of: model.sessions.count) { _, _ in recents = RecentArchives.list() }
     }
 
-    private var masthead: some View {
-        VStack(spacing: 10) {
-            Image(nsImage: Icons.appIcon)
-                .resizable()
-                .frame(width: 64, height: 64)
-                .shadow(color: Theme.ink.opacity(0.10), radius: 10, y: 4)
-            Text(L("Mac 解霸"))
-                .font(Theme.hero)
-                .foregroundStyle(Theme.ink)
-            Text(L("ZIP、7Z、RAR、TAR、GZ、BZ2、XZ、ZST、DMG、ISO 等数十种格式"))
-                .font(Theme.caption)
-                .foregroundStyle(Theme.ink3)
+    @ViewBuilder
+    private func masthead(compact: Bool) -> some View {
+        if compact {
+            HStack(spacing: 14) {
+                Image(nsImage: Icons.appIcon)
+                    .resizable()
+                    .frame(width: 64, height: 64)
+                    .shadow(color: Theme.ink.opacity(0.10), radius: 10, y: 4)
+                    .background(ToolbarFrameAnchor(id: "welcome.icon"))
+                    .accessibilityIdentifier("welcome.icon")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("Mac 解霸"))
+                        .font(Theme.hero)
+                        .foregroundStyle(Theme.ink)
+                    Text(L("ZIP、7Z、RAR、TAR、GZ、BZ2、XZ、ZST、DMG、ISO 等数十种格式"))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink3)
+                        .lineLimit(1)
+                }
+            }
+        } else {
+            VStack(spacing: 10) {
+                Image(nsImage: Icons.appIcon)
+                    .resizable()
+                    .frame(width: 64, height: 64)
+                    .shadow(color: Theme.ink.opacity(0.10), radius: 10, y: 4)
+                    .background(ToolbarFrameAnchor(id: "welcome.icon"))
+                    .accessibilityIdentifier("welcome.icon")
+                Text(L("Mac 解霸"))
+                    .font(Theme.hero)
+                    .foregroundStyle(Theme.ink)
+                Text(L("ZIP、7Z、RAR、TAR、GZ、BZ2、XZ、ZST、DMG、ISO 等数十种格式"))
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.ink3)
+            }
         }
     }
 
-    private var dropZone: some View {
+    private func dropZone(compact: Bool) -> some View {
         let targeted = model.dropOverlay.activePlan != nil && model.current == nil
         let innerShape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
 
-        return VStack(spacing: 10) {
-            Image(systemName: "arrow.down.doc")
-                .font(.system(size: 28, weight: .light))
-                .foregroundStyle(targeted ? Theme.accent : Theme.ink3)
-                .padding(.bottom, 2)
-            Text(L("拖入压缩包以浏览或解压"))
-                .font(Theme.title)
-                .foregroundStyle(Theme.ink)
+        return VStack(spacing: compact ? 6 : 10) {
+            if compact {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.doc")
+                        .font(.system(size: 18, weight: .light))
+                        .foregroundStyle(targeted ? Theme.accent : Theme.ink3)
+                    Text(L("拖入压缩包以浏览或解压"))
+                        .font(Theme.title)
+                        .foregroundStyle(Theme.ink)
+                }
+            } else {
+                Image(systemName: "arrow.down.doc")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(targeted ? Theme.accent : Theme.ink3)
+                    .padding(.bottom, 2)
+                Text(L("拖入压缩包以浏览或解压"))
+                    .font(Theme.title)
+                    .foregroundStyle(Theme.ink)
+            }
             Text(L("拖入普通文件或文件夹可新建压缩包 · 多选压缩包按住 Option 直接批量解压"))
                 .font(Theme.caption)
                 .foregroundStyle(Theme.ink3)
@@ -65,10 +107,10 @@ struct WelcomeView: View {
                 Button(L("新建压缩包…")) { model.createArchive() }
                     .buttonStyle(SecondaryButtonStyle())
             }
-            .padding(.top, 8)
+            .padding(.top, compact ? 2 : 8)
         }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 32)
+        .padding(.horizontal, compact ? 22 : 28)
+        .padding(.vertical, compact ? 12 : 32)
         .frame(maxWidth: 500)
         .glassCard(radius: Theme.radiusLG, tint: targeted ? Theme.accentSoft : nil)
         .overlay(
@@ -83,8 +125,9 @@ struct WelcomeView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var recentsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func recentsSection(compact: Bool) -> some View {
+        let recentItems = Array(recents.prefix(6).enumerated())
+        return VStack(alignment: .leading, spacing: compact ? 6 : 8) {
             HStack {
                 Text(L("最近打开"))
                     .font(Theme.caption.weight(.semibold))
@@ -100,12 +143,14 @@ struct WelcomeView: View {
             }
             .padding(.horizontal, 4)
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 8) {
-                ForEach(recents.prefix(6), id: \.absoluteString) { url in
-                    RecentCardRow(url: url, open: { model.open(url) }, remove: { target in
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: compact ? 6 : 8) {
+                ForEach(recentItems, id: \.element.absoluteString) { index, url in
+                    RecentCardRow(url: url, compact: compact, open: { model.open(url) }, remove: { target in
                         RecentArchives.remove(target)
                         recents = RecentArchives.list()
                     })
+                    .background(ToolbarFrameAnchor(id: "welcome.recent.\(index)"))
+                    .accessibilityIdentifier("welcome.recent.\(index)")
                 }
             }
         }
@@ -115,6 +160,7 @@ struct WelcomeView: View {
 
 private struct RecentCardRow: View {
     let url: URL
+    var compact = false
     let open: () -> Void
     let remove: (URL) -> Void
     @State private var hovering = false
@@ -125,7 +171,7 @@ private struct RecentCardRow: View {
             Image(nsImage: Icons.icon(url.pathExtension.lowercased()))
                 .resizable()
                 .frame(width: 24, height: 24)
-            VStack(alignment: .leading, spacing: 1.5) {
+            VStack(alignment: .leading, spacing: compact ? 1 : 1.5) {
                 Text(url.lastPathComponent)
                     .font(Theme.body.weight(.medium))
                     .foregroundStyle(Theme.ink)
@@ -152,8 +198,8 @@ private struct RecentCardRow: View {
                 .help(L("在 Finder 中显示"))
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.horizontal, compact ? 10 : 12)
+        .padding(.vertical, compact ? 5.5 : 9)
         .background(hovering ? Theme.dataSubtle : Theme.dataSurface, in: shape)
         .overlay(shape.strokeBorder(hovering ? Theme.lineStrong : Theme.line, lineWidth: 1))
         .contentShape(shape)

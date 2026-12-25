@@ -140,33 +140,44 @@ struct PrimaryButtonStyle: ButtonStyle {
             ? Theme.accentActive
             : (scheme == .dark ? Theme.accent.mix(with: Theme.accentActive, by: 0.34) : Theme.accent.mix(with: Theme.accentHover, by: 0.25))
 
+        let fg: Color = isEnabled ? Theme.inkOnAccent : (scheme == .dark ? Theme.ink2 : Theme.ink3)
+        let disabledFill = Theme.well.mix(with: Theme.accentSoft, by: scheme == .dark ? 0.35 : 0.45)
+        let disabledBorder = scheme == .dark ? Theme.accentLine.opacity(0.6) : Theme.lineStrong
+
         configuration.label
             .font(Theme.body.weight(.semibold))
-            .foregroundStyle(Theme.inkOnAccent)
+            .foregroundStyle(fg)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.buttonHeight)
             .background {
-                shape
-                    .fill(LinearGradient(colors: [topColor, bottomColor], startPoint: .top, endPoint: .bottom))
-                    .overlay {
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.42 : 0.34), .clear],
-                                startPoint: .top,
-                                endPoint: .center
-                            ),
-                            lineWidth: 0.5
-                        )
-                    }
+                if isEnabled {
+                    shape
+                        .fill(LinearGradient(colors: [topColor, bottomColor], startPoint: .top, endPoint: .bottom))
+                        .overlay {
+                            shape.strokeBorder(
+                                LinearGradient(
+                                    colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.42 : 0.34), .clear],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                ),
+                                lineWidth: 0.5
+                            )
+                        }
+                } else {
+                    shape
+                        .fill(disabledFill)
+                        .overlay {
+                            shape.strokeBorder(disabledBorder, lineWidth: 1)
+                        }
+                }
             }
             .shadow(
-                color: Theme.accent.opacity(scheme == .dark ? (hovering ? 0.32 : 0.18) : (hovering ? 0.26 : 0.14)),
+                color: isEnabled ? Theme.accent.opacity(scheme == .dark ? (hovering ? 0.32 : 0.18) : (hovering ? 0.26 : 0.14)) : .clear,
                 radius: hovering ? 6 : 2,
                 y: hovering ? 3 : 1
             )
-            .opacity(isEnabled ? 1 : 0.48)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
             .animation(.easeOut(duration: 0.12), value: hovering)
@@ -580,6 +591,7 @@ struct DropDown<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [Value]
     let title: (Value) -> String
+    var anchorID: String? = nil
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
@@ -589,15 +601,22 @@ struct DropDown<Value: Hashable>: View {
         let fill = scheme == .dark
             ? (hovering ? Theme.elevated : Theme.dataSubtle)
             : (hovering ? Theme.dataSubtle : Theme.dataSurface)
+        let currentTitle = title(selection)
         Menu {
-            Picker("", selection: $selection) {
-                ForEach(options, id: \.self) { value in
-                    Text(title(value)).tag(value)
-                }
+            ForEach(options, id: \.self) { value in
+                Toggle(
+                    title(value),
+                    isOn: Binding(
+                        get: { value == selection },
+                        set: { isOn in
+                            if isOn { selection = value }
+                        }
+                    )
+                )
             }
         } label: {
             HStack(spacing: 6) {
-                Text(title(selection))
+                Text(currentTitle)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .semibold))
@@ -609,6 +628,12 @@ struct DropDown<Value: Hashable>: View {
             .frame(height: Theme.buttonHeight)
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(hovering ? Theme.lineStrong : Theme.line, lineWidth: 1))
+        }
+        .id(currentTitle)
+        .background {
+            if let anchorID {
+                ToolbarFrameAnchor(id: anchorID, value: currentTitle)
+            }
         }
         .menuStyle(.button)
         .buttonStyle(.plain)

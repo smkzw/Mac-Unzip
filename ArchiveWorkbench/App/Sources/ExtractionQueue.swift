@@ -11,7 +11,7 @@ final class ExtractionQueue: Identifiable {
         case waiting
         case running(Double)
         case done(URL)
-        case skipped, partial(URL), cancelled
+        case skipped, manuallySkipped, partial(URL), cancelled
         /// The archive wants a password; wrong ones are counted.
         case locked(attempts: Int)
         case failed(String)
@@ -75,8 +75,7 @@ final class ExtractionQueue: Identifiable {
     var skippedCount: Int {
         jobs.filter {
             switch $0.state {
-            case .skipped: return true
-            case let .failed(reason): return reason == L("已跳过")
+            case .skipped, .manuallySkipped: return true
             default: return false
             }
         }.count
@@ -84,9 +83,17 @@ final class ExtractionQueue: Identifiable {
 
     var failedCount: Int {
         jobs.filter {
-            if case let .failed(reason) = $0.state { return reason != L("已跳过") }
+            if case .failed = $0.state { return true }
             return false
         }.count
+    }
+
+    var cancelledCount: Int {
+        jobs.filter { $0.state == .cancelled }.count
+    }
+
+    var hasExceptions: Bool {
+        partialCount > 0 || failedCount > 0 || skippedCount > 0 || cancelledCount > 0
     }
 
     var lockedCount: Int { needsAttention.count }
@@ -98,7 +105,7 @@ final class ExtractionQueue: Identifiable {
         var total = 0.0
         for job in jobs {
             switch job.state {
-            case .done, .partial, .skipped, .failed: total += 1
+            case .done, .partial, .skipped, .manuallySkipped, .failed: total += 1
             case let .running(progress): total += progress
             default: break
             }
@@ -179,7 +186,7 @@ final class ExtractionQueue: Identifiable {
 
     func skip(_ index: Int) {
         guard !isCancelled, jobs.indices.contains(index), case .locked = jobs[index].state else { return }
-        jobs[index].state = .failed(L("已跳过"))
+        jobs[index].state = .manuallySkipped
     }
 
     func cancel() {
