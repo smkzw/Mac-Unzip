@@ -497,25 +497,53 @@ struct GalleryCell: View {
             guard !row.isDirectory else { return }
             do {
                 thumbnail = try await Thumbnail.of(row.id, in: session)
-            } catch ArchiveError.passwordRequired, ArchiveError.wrongPassword {
+            } catch ThumbnailFailure.locked {
                 locked = true
             } catch {
-                locked = true
+                locked = false
             }
         }
     }
 }
 
+enum ThumbnailFailure: Error, Equatable {
+    case cancelled, unsupported, failed, locked
+    static func classify(_ error: Error) -> Self {
+        if error is CancellationError { return .cancelled }
+        switch error as? ArchiveError {
+        case .passwordRequired, .wrongPassword: return .locked
+        case .cancelled: return .cancelled
+        default: return .failed
+        }
+    }
+}
+
+/// The request is configured once and never mutated; Quick Look supports cancellation
+/// from another thread while a representation is being generated.
+private final class ThumbnailRequest: @unchecked Sendable {
+    let value: QLThumbnailGenerator.Request
+    init(file: URL) {
+        value = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: 256, height: 256), scale: 2, representationTypes: [.thumbnail, .lowQualityThumbnail])
+    }
+}
+
+@MainActor
 enum Thumbnail {
     /// The picture Quick Look would show, small.
     static func of(_ id: Int, in session: DocumentSession) async throws -> NSImage? {
-        let file = try await session.scratchFile(for: id)
-        let request = QLThumbnailGenerator.Request(
-            fileAt: file, size: CGSize(width: 256, height: 256), scale: 2, representationTypes: [.thumbnail, .lowQualityThumbnail]
-        )
-        guard let representation = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else {
-            throw ArchiveError.corrupted("no thumbnail")
-        }
-        return representation.nsImage
+        let file: URL
+        do { file = try await session.scratchFile(for: id) }
+        catch { throw ThumbnailFailure.classify(error) }
+        guard Media.isMedia(file.path) else { throw ThumbnailFailure.unsupported }
+        let request = ThumbnailRequest(file: file)
+        do {
+            let representation = try await withTaskCancellationHandler {
+                try await QLThumbnailGenerator.shared.generateBestRepresentation(for: request.value)
+            } onCancel: {
+                QLThumbnailGenerator.shared.cancel(request.value)
+            }
+            try Task.checkCancellation()
+            return representation.nsImage
+        } catch { throw ThumbnailFailure.classify(error) }
     }
 }

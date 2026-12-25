@@ -21,6 +21,8 @@ private func counted(_ count: Int, _ noun: String) -> String {
 /// what the engine reads without the 7-Zip tool is listed here (ZIP, the tar
 /// family, lone compressed streams): an extension carries no helper.
 final class PreviewViewController: NSViewController, QLPreviewingController {
+    private var loadingTask: Task<Void, Never>?
+    private var requestGeneration = 0
     private let scrollView = NSScrollView()
     private let textView = NSTextView()
 
@@ -55,13 +57,21 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
     }
 
     nonisolated func preparePreviewOfFile(at url: URL, completionHandler handler: @escaping @Sendable (Error?) -> Void) {
-        let accessed = url.startAccessingSecurityScopedResource()
-        Task.detached(priority: .userInitiated) {
-            let page = await PreviewPage.read(url)
-            if accessed { url.stopAccessingSecurityScopedResource() }
-            let content = page.attributed()
-            await MainActor.run { [weak self] in
-                self?.show(content)
+        Task { @MainActor [weak self] in
+            guard let self else { handler(CancellationError()); return }
+            self.loadingTask?.cancel()
+            self.requestGeneration += 1
+            let generation = self.requestGeneration
+            self.loadingTask = Task { [weak self] in
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                let worker = Task.detached(priority: .userInitiated) { await PreviewPage.read(url) }
+                let page = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+                guard let self, !Task.isCancelled, self.requestGeneration == generation else {
+                    handler(CancellationError())
+                    return
+                }
+                self.show(page.attributed())
                 handler(nil)
             }
         }

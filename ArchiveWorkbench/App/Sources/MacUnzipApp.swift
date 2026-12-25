@@ -117,11 +117,17 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
 
     /// The Finder extension's menu commands. The notification is unauthenticated,
     /// so the extension has to be running for it to be honoured.
+    private var finderRequestIDs: Set<String> = []
+
     @objc private func finderRequested(_ notification: Notification) {
         let extensionID = "com.smkzw.MacUnzip.finder-extension"
         guard !NSRunningApplication.runningApplications(withBundleIdentifier: extensionID).isEmpty,
               let userInfo = notification.userInfo,
               let paths = userInfo["paths"] as? String else { return }
+        if let id = userInfo["requestID"] as? String {
+            guard finderRequestIDs.insert(id).inserted else { return }
+            if finderRequestIDs.count > 256 { finderRequestIDs = [id] }
+        }
         let urls = paths.split(separator: "\0", omittingEmptySubsequences: true).map { URL(fileURLWithPath: String($0)) }
         guard !urls.isEmpty else { return }
         MainAppWindow.show()
@@ -130,7 +136,9 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
 
     /// The same commands, delivered as arguments when the app is launched for them.
     private func handleLaunchArguments() {
-        pending = LaunchRequest.parse(ProcessInfo.processInfo.arguments)
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "--finder-request-id"), arguments.indices.contains(index + 1) { finderRequestIDs.insert(arguments[index + 1]) }
+        pending = LaunchRequest.parse(arguments)
         runPendingLaunchRequest()
     }
 

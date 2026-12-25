@@ -48,6 +48,13 @@ struct FileWriter {
 final class ExtractionStats: @unchecked Sendable {
     private let lock = NSLock()
     private var value = ExtractionReport()
+    private var currentPath: String?
+    var currentEntryPath: String? {
+        lock.lock(); defer { lock.unlock() }; return currentPath
+    }
+    func setCurrentEntry(_ path: String) {
+        lock.lock(); currentPath = path; lock.unlock()
+    }
     /// Encrypted entries that decoded, and those that failed with a data error.
     private var encryptedDecoded = 0
     private var encryptedFailed = 0

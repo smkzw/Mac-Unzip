@@ -20,6 +20,17 @@ final class EntryTreeTests: XCTestCase {
         return modified[index]
     }
 
+    func testSearchCountsBeyondDisplayLimitAndNormalizesParents() throws {
+        let tree = EntryTree(entries: try entries((0..<1500).map { ("folder/file\($0).txt", false) }))
+        let result = tree.searchResult("file")
+        XCTAssertEqual(result.totalMatches, 1500)
+        XCTAssertEqual(result.ids.count, 1000)
+        XCTAssertTrue(result.isTruncated)
+        let parent = try XCTUnwrap(tree.parent(of: 0))
+        XCTAssertEqual(tree.normalizedSelection([parent, 0, 1]), [parent])
+        XCTAssertEqual(tree.totalSize(of: parent), 15000)
+    }
+
     func testCountContractsExcludeFolderItself() throws {
         let tree = EntryTree(entries: try entries([
             ("folder", directory: true), ("folder/sub", directory: true),

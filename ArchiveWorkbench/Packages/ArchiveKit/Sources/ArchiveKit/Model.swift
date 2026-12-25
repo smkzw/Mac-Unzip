@@ -314,12 +314,14 @@ public enum ArchiveError: Error, Sendable, Equatable, CustomStringConvertible {
 // MARK: - Progress
 
 public struct Progress: Sendable, Equatable {
+    public var currentEntryPath: String? = nil
     public var completedBytes: UInt64 = 0
     public var totalBytes: UInt64 = 0
     public var completedItems: Int = 0
     public var totalItems: Int = 0
 
-    public init(completedBytes: UInt64 = 0, totalBytes: UInt64 = 0, completedItems: Int = 0, totalItems: Int = 0) {
+    public init(completedBytes: UInt64 = 0, totalBytes: UInt64 = 0, completedItems: Int = 0, totalItems: Int = 0, currentEntryPath: String? = nil) {
+        self.currentEntryPath = currentEntryPath
         self.completedBytes = completedBytes
         self.totalBytes = totalBytes
         self.completedItems = completedItems

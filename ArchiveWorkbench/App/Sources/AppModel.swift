@@ -24,7 +24,7 @@ enum AppPreferences {
         case folder(URL)
 
         static var current: Destination {
-            let value = UserDefaults.standard.string(forKey: Key.extractionDestination) ?? ""
+            let value = UserDefaults.standard.string(forKey: Key.extractionDestination) ?? "ask"
             if value == "ask" { return .ask }
             if value.hasPrefix("/") { return .folder(URL(fileURLWithPath: value, isDirectory: true)) }
             return .besideArchive
@@ -69,6 +69,7 @@ enum AppPreferences {
         for key in [
             Key.extractionDestination, Key.revealAfterExtraction, Key.createFormat, Key.createLevel,
             Key.createEncryptNames, Key.showPreview, Key.viewMode, Key.sort,
+            "extraction.recent", "extraction.conflict", "extraction.container",
         ] {
             UserDefaults.standard.removeObject(forKey: key)
         }
@@ -161,6 +162,7 @@ enum Prompt: Identifiable {
 final class AppModel {
     static let shared = AppModel()
 
+    private let dropRouter = DropRouter()
     let engine: ArchiveEngine
     private(set) var sessions: [DocumentSession] = []
     /// The tab in front; nil shows the welcome screen.
@@ -199,7 +201,7 @@ final class AppModel {
     }
 
     func close(_ session: DocumentSession) {
-        session.cancel()
+        session.close()
         sessions.removeAll { $0 === session }
         if current === session { current = sessions.last }
         if sessions.isEmpty { current = nil }
@@ -207,16 +209,24 @@ final class AppModel {
 
     /// Something dropped on the window: archives open, anything else is to be archived.
     func receive(_ urls: [URL]) {
-        let archives = urls.filter { !Self.isDirectory($0) && ArchiveFileTypes.isArchive($0) }
-        if archives.count == urls.count {
-            if archives.count == 1 {
-                open(archives[0])
-            } else if archives.count > 1 {
-                prompt = .severalArchives(archives)
-            }
-        } else {
-            prompt = .create(CreateModel(inputs: urls, in: self))
+        _ = receive(DropInput(batchID: UUID().uuidString, urls: urls, target: .globalBlank,
+                             modifiers: NSEvent.modifierFlags.contains(.option) ? .option : []))
+    }
+
+    @discardableResult
+    func receive(_ input: DropInput) -> Bool {
+        if case let .archiveDirectory(id, nodeID) = input.target,
+           let session = sessions.first(where: { $0.id == id }) {
+            return session.drop(input.urls, into: nodeID, batchID: input.batchID)
         }
+        let plan = dropRouter.accept(input)
+        guard plan.action != .reject else { return false }
+        let archives = plan.affectedURLs.filter { !Self.isDirectory($0) && ArchiveFileTypes.isArchive($0) }
+        if plan.extractArchives && !archives.isEmpty { extractAll(archives) }
+        else { for archive in archives { open(archive) } }
+        let files = plan.affectedURLs.filter { !archives.contains($0) }
+        if !files.isEmpty { prompt = .create(CreateModel(inputs: files, in: self)) }
+        return true
     }
 
     // MARK: Talked to
@@ -273,6 +283,7 @@ final class AppModel {
         panel.nameFieldStringValue = Naming.stem(of: session.url.lastPathComponent)
         Task { @MainActor in
             guard panel.runModal() == .OK, let folder = panel.url else { return }
+            AppPreferences.recordExtractionDestination(folder)
             let name = panel.nameFieldStringValue.trimmingCharacters(in: .whitespaces)
             completion(name.isEmpty || !selection.isEmpty ? .folder(folder) : .newFolder(folder.appendingPathComponent(name, isDirectory: true)))
         }
@@ -349,8 +360,8 @@ final class AppModel {
     }
 
     /// Several archives, one after another, each next to where it is.
-    func extractAll(_ urls: [URL]) {
-        prompt = .queue(ExtractionQueue(urls: urls, in: self))
+    func extractAll(_ urls: [URL], destination: ExtractionDestination = .besideArchive) {
+        prompt = .queue(ExtractionQueue(urls: urls, in: self, destination: destination))
     }
 
     /// An archive stored inside another one: unpacked for a moment, opened in its own tab.

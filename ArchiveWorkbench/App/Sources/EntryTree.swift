@@ -21,8 +21,10 @@ struct Row: Sendable, Equatable, Identifiable {
     let isDirectory: Bool
     let isSymlink: Bool
     let isUnsafe: Bool
-    let size: String
-    let modified: String
+    let rawSize: UInt64
+    let rawModified: Int64?
+    var size: String { isDirectory ? L("%lld 个项目", count ?? 0) : (isSymlink ? "—" : Format.size(rawSize)) }
+    var modified: String { Format.date(rawModified) }
     /// An extension, or "folder", "alias", "unsafe": the key of the row's icon.
     let icon: String
     /// Entries below a folder.
@@ -211,11 +213,34 @@ struct EntryTree: Sendable, Equatable {
 
     /// Entries whose path holds `text`, best matches first. Folders the
     /// archive implied are not among them: they have nothing to extract.
-    func search(_ text: String, limit: Int = 1_000) -> [Int] {
+    struct SearchResult: Sendable {
+        let ids: [Int]
+        let totalMatches: Int
+        var isTruncated: Bool { totalMatches > ids.count }
+    }
+
+    func totalSize(of id: Int) -> Int64 { contains(id) ? Int64(clamping: nodes[id].size) : 0 }
+
+    func normalizedSelection(_ ids: Set<Int>) -> Set<Int> {
+        Set(ids.filter { id in
+            guard contains(id) else { return false }
+            var p = parent(of: id)
+            while let ancestor = p {
+                if ids.contains(ancestor) { return false }
+                p = parent(of: ancestor)
+            }
+            return true
+        })
+    }
+
+    func search(_ text: String, limit: Int = 1_000) -> [Int] { searchResult(text, limit: limit).ids }
+
+    func searchResult(_ text: String, limit: Int = 1_000) -> SearchResult {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping.lowercased()
-        guard !query.isEmpty else { return [] }
+        guard !query.isEmpty else { return SearchResult(ids: [], totalMatches: 0) }
         var matches: [(id: Int, rank: UInt8, length: Int)] = []
         for id in nodes.indices where !nodes[id].isImplied && folded[id].contains(query) {
+            if Task.isCancelled { return SearchResult(ids: [], totalMatches: 0) }
             let name = sortKeys[id]
             let rank: UInt8 = name.starts(with: Array(query.utf8)) ? 0 : 1
             matches.append((id, rank, nodes[id].path.count))
@@ -223,7 +248,7 @@ struct EntryTree: Sendable, Equatable {
         matches.sort { left, right in
             left.rank != right.rank ? left.rank < right.rank : (left.length != right.length ? left.length < right.length : byName(left.id, right.id))
         }
-        return matches.prefix(limit).map(\.id)
+        return SearchResult(ids: matches.prefix(max(0, limit)).map(\.id), totalMatches: matches.count)
     }
 
     private func byName(_ left: Int, _ right: Int) -> Bool {
@@ -245,8 +270,8 @@ struct EntryTree: Sendable, Equatable {
             return Row(
                 id: id, name: node.name, path: node.path, isDirectory: node.isDirectory,
                 isSymlink: node.isSymlink, isUnsafe: node.isUnsafe,
-                size: node.isDirectory ? L("%lld 个项目", counts[id]) : (node.isSymlink ? "—" : Format.size(node.size)),
-                modified: Format.date(node.modified), icon: icon, count: count
+                rawSize: node.size,
+                rawModified: node.modified, icon: icon, count: count
             )
         }
     }

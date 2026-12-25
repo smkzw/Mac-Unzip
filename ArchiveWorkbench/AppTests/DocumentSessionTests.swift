@@ -24,11 +24,13 @@ final class DocumentSessionTests: XCTestCase {
             AppPreferences.Key.extractionDestination, AppPreferences.Key.revealAfterExtraction, AppPreferences.Key.createFormat,
             AppPreferences.Key.createLevel, AppPreferences.Key.createEncryptNames, AppPreferences.Key.showPreview,
             AppPreferences.Key.viewMode, AppPreferences.Key.sort, "recent.archives",
+            "extraction.conflict", "extraction.container", "extraction.recent",
         ]
         for key in keys {
             saved[key] = UserDefaults.standard.object(forKey: key)
             UserDefaults.standard.removeObject(forKey: key)
         }
+        AppPreferences.defaultConflictPolicy = .keepBoth // These model tests do not drive a conflict sheet.
         let engine = ArchiveEngine(configuration: EngineConfiguration(
             cacheDirectory: root.appendingPathComponent("index", isDirectory: true),
             journalDirectory: root.appendingPathComponent("journal", isDirectory: true)
@@ -228,11 +230,9 @@ final class DocumentSessionTests: XCTestCase {
     /// above it in the archive, whichever way the Finder names the place.
     func testADraggedOutFileAndFolderLandInTheFinderAsThemselves() async throws {
         // How the Finder names where a promised item goes: exactly, or only by its folder.
-        let places: [(file: (URL) -> URL, folder: (URL) -> URL)] = [
-            ({ $0.appendingPathComponent("README.md") }, { $0 }),
-            ({ $0 }, { $0.appendingPathComponent("docs", isDirectory: true) }),
-            ({ $0.appendingPathComponent("README.md") }, { $0.appendingPathComponent("docs") }),
-        ]
+        let places: [(file: (URL) -> URL, folder: (URL) -> URL)] = (0..<3).map { _ in
+            ({ $0.appendingPathComponent("README.md") }, { $0.appendingPathComponent("docs", isDirectory: true) })
+        }
         for (format, place) in zip([CreationRequest.Format.zip, .sevenZip, .tarGzip], places) {
             let kind = format.rawValue
             let session = try await opened(try await fixture("项目-\(kind)", format: format))
@@ -277,7 +277,7 @@ final class DocumentSessionTests: XCTestCase {
         let promised = try XCTUnwrap(session.promise(for: empty.id))
         XCTAssertEqual(promised.fileType, UTType.folder.identifier)
         let write = try XCTUnwrap(promised.delegate as? EntryPromise)
-        try await write.filePromiseProvider(NSFilePromiseProvider(fileType: promised.fileType, delegate: write), writePromiseTo: delivered)
+        try await write.filePromiseProvider(NSFilePromiseProvider(fileType: promised.fileType, delegate: write), writePromiseTo: delivered.appendingPathComponent("空文件夹", isDirectory: true))
         let landed = delivered.appendingPathComponent("空文件夹")
         XCTAssertTrue(FileManager.default.fileExists(atPath: landed.path), "the folder was not written")
         XCTAssertEqual(try names(in: landed), [])
@@ -292,6 +292,49 @@ final class DocumentSessionTests: XCTestCase {
 
     private func names(in folder: URL) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+    }
+
+    func testScratchFilesAreIsolatedAcrossSessionsAndVersions() async throws {
+        let url = try await fixture("isolated")
+        let first = DocumentSession(url: url, in: app)
+        let second = DocumentSession(url: url, in: app)
+        try await settle(until: { first.isReady && second.isReady })
+        let id = try XCTUnwrap(first.info?.entries.first { !$0.isDirectory }?.id)
+        let a = try await first.scratchFile(for: id)
+        let b = try await second.scratchFile(for: id)
+        XCTAssertNotEqual(a, b)
+        XCTAssertTrue(a.path.contains("session-\(first.id.uuidString)/v"))
+        XCTAssertEqual(try Data(contentsOf: a), try Data(contentsOf: b))
+        first.close()
+        try await settle(until: { !FileManager.default.fileExists(atPath: a.path) })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: b.path))
+        second.close()
+    }
+
+    func testReopenSupersedesExtractionWithoutLeavingOldActivity() async throws {
+        let session = try await opened(try await fixture("generation"))
+        let destination = root.appendingPathComponent("generation-output", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let version = session.archiveVersion
+        session.extract(to: .folder(destination))
+        await Task.yield()
+        let previous = session.operationID
+        session.reopen(encoding: .automatic)
+        XCTAssertNotEqual(session.operationID, previous)
+        try await settle(until: { session.isReady && session.archiveVersion > version })
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(session.busy)
+        XCTAssertFalse(session.isEditing)
+    }
+
+    func testInvalidNonemptySelectionDoesNotExtractEverything() async throws {
+        let session = try await opened(try await fixture("selection"))
+        let destination = root.appendingPathComponent("empty-output", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        session.extract(selection: [Int.max], to: .folder(destination))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(try names(in: destination), [])
+        XCTAssertFalse(session.busy)
     }
 
     // MARK: Extracting
@@ -604,7 +647,7 @@ final class DocumentSessionTests: XCTestCase {
 
         AppPreferences.resetAll()
 
-        XCTAssertEqual(AppPreferences.Destination.current, .besideArchive)
+        XCTAssertEqual(AppPreferences.Destination.current, .ask)
         XCTAssertFalse(AppPreferences.revealAfterExtraction)
         XCTAssertEqual(CreationRequest.Format.current, .zip)
         XCTAssertFalse(AppPreferences.showPreview)

@@ -100,24 +100,31 @@ class FinderSync: FIFinderSync {
     }
 
     private func launchMainApp(with urls: [URL], action: String) {
+        let requestID = UUID().uuidString
         let paths = urls.map { $0.path }
         let appID = "com.smkzw.MacUnzip"
         // Already up: it is told, and brings its own window to the front. An
         // extension cannot bring another app forward itself.
         if !NSRunningApplication.runningApplications(withBundleIdentifier: appID).isEmpty {
-            DistributedNotificationCenter.default().postNotificationName(
-                NSNotification.Name("com.smkzw.MacUnzip.finderRequest"),
-                object: nil,
-                userInfo: ["action": action, "paths": paths.joined(separator: "\0")],
-                deliverImmediately: true
-            )
+            Task { @MainActor in
+                for delay in [0, 250, 750, 1500] {
+                    if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                    DistributedNotificationCenter.default().postNotificationName(
+                        NSNotification.Name("com.smkzw.MacUnzip.finderRequest"), object: nil,
+                        userInfo: ["action": action, "paths": paths.joined(separator: "\0"), "requestID": requestID],
+                        deliverImmediately: true
+                    )
+                }
+            }
             return
         }
 
         // The paths go as arguments, one each: nothing is written to disk first.
         guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appID) else { return NSSound.beep() }
         let config = NSWorkspace.OpenConfiguration()
-        config.arguments = ["--finder-action", "--finder-\(action)"] + paths
-        NSWorkspace.shared.openApplication(at: appURL, configuration: config)
+        config.arguments = ["--finder-request-id", requestID, "--finder-action", "--finder-\(action)"] + paths
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, error in
+            if let error { NSLog("MacUnzip Finder launch failed: %@", error.localizedDescription) }
+        }
     }
 }

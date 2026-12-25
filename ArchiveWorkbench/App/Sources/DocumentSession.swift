@@ -65,6 +65,12 @@ final class DocumentSession {
     private(set) var rowsVersion = 0
     /// Nil while browsing, the number of matches while searching.
     private(set) var matches: Int?
+    var isSearchTruncated: Bool { (matches ?? 0) > rows.count }
+    private(set) var archiveVersion = 0
+    @ObservationIgnored private var dragExport: (version: Int, selection: Set<Int>, session: DragExportSession)?
+    private(set) var operationID = UUID()
+    private(set) var operationUpdate: OperationUpdate?
+    @ObservationIgnored private var transferMetrics = TransferMetrics()
     private(set) var activity: Activity?
     private(set) var password: SecurePassword?
     private(set) var isEditing = false
@@ -91,6 +97,8 @@ final class DocumentSession {
     var searchText = "" {
         didSet {
             guard searchText != oldValue else { return }
+            generation += 1
+            listingTask?.cancel()
             searchTask?.cancel()
             let text = searchText
             searchTask = Task { [weak self] in
@@ -137,6 +145,7 @@ final class DocumentSession {
     }
 
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var listingTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var navigating = false
@@ -175,18 +184,21 @@ final class DocumentSession {
 
     /// Files dropped on the list: archives open in tabs, anything else joins
     /// this archive when it can be changed.
-    func drop(_ items: [URL]) -> Bool {
-        let archives = items.filter { !AppModel.isDirectory($0) && ArchiveFileTypes.isArchive($0) }
+    private let dropRouter = DropRouter()
+    func drop(_ items: [URL], into directory: Int? = nil, batchID: String = UUID().uuidString) -> Bool {
+        let input = DropInput(batchID: batchID, urls: items, target: .archiveDirectory(sessionID: id, nodeID: directory ?? folder), modifiers: NSEvent.modifierFlags.contains(.option) ? .option : [])
+        let plan = dropRouter.accept(input, editable: isEditable && !busy, archiveVersion: archiveVersion)
+        guard plan.action != .reject else { return false }
+        let archives = plan.affectedURLs.filter { !AppModel.isDirectory($0) && ArchiveFileTypes.isArchive($0) }
+        let files = plan.affectedURLs.filter { !archives.contains($0) }
         if !archives.isEmpty {
-            app.receive(archives)
-            return true
+            if plan.extractArchives { app.extractAll(archives) }
+            else { app.receive(archives) }
         }
-        guard !items.isEmpty else { return false }
-        guard isEditable else {
-            app.notify("exclamationmark.circle", L("这个压缩包不能修改。只有 ZIP 和 7z 可以。"))
-            return false
+        if !files.isEmpty {
+            if isEditable && !busy { add(files, to: plan.targetDirectory) }
+            else { app.receive(files) }
         }
-        add(items, to: folder)
         return true
     }
 
@@ -224,11 +236,14 @@ final class DocumentSession {
     }
 
     private func load(_ encoding: LegacyEncodingPreference) async {
+        let token = operationID
         phase = .loading
         do {
             let opened = try await app.engine.open(url, password: password, encoding: encoding)
+            guard operationID == token, !Task.isCancelled else { return }
             await adopt(opened)
         } catch {
+            guard operationID == token, !Task.isCancelled else { return }
             if handle(error) { return }
             phase = .failed(Failure.from(error) ?? Failure(title: L("无法打开"), message: L("发生未知错误。")))
         }
@@ -236,8 +251,13 @@ final class DocumentSession {
 
     /// Takes a listing as it is now: after opening, unlocking or an edit.
     private func adopt(_ opened: OpenArchive) async {
+        let token = operationID
         let entries = opened.info.entries
         let built = await Task.detached(priority: .userInitiated) { EntryTree(entries: entries) }.value
+        guard operationID == token, !Task.isCancelled else { return }
+        archiveVersion += 1
+        for child in unpacking.values { child.cancel() }
+        unpacking.removeAll()
         archive = opened
         tree = built
         unpacked.removeAll()
@@ -265,7 +285,8 @@ final class DocumentSession {
             return
         }
         let listing = Listing(tree: tree, folder: folder, rule: sort, query: searchText.trimmingCharacters(in: .whitespacesAndNewlines), gallery: viewMode == .gallery)
-        Task { [weak self] in
+        listingTask?.cancel()
+        listingTask = Task { [weak self] in
             let made = await listing.made()
             guard let self, self.generation == current else { return }
             self.show(made.rows, made.matches)
@@ -383,9 +404,15 @@ final class DocumentSession {
     /// what cannot be written as it is: a link, an entry stored at an unsafe
     /// path, or anything of an archive still waiting for its password.
     func promise(for id: Int) -> NSFilePromiseProvider? {
+        if !canDragOut, info?.needsPassword == true { lock = Lock(attempts: wrongPasswords) }
+        if selection.contains(id), tree?.normalizedSelection(selection).contains(id) != true { return nil }
         guard canDragOut, let archive, let node = tree?.node(id), !node.isUnsafe, !node.isSymlink else { return nil }
+        let chosen = selection.contains(id) ? selection : [id]
+        if dragExport?.version != archiveVersion || dragExport?.selection != chosen {
+            dragExport = (archiveVersion, chosen, DragExportSession(archive: archive, selection: entryIDs(for: chosen), paths: Set((tree?.normalizedSelection(chosen) ?? []).compactMap { tree?.node($0)?.path })))
+        }
         let promise = EntryPromise(
-            archive: archive, ids: entryIDs(for: [id]), name: node.name, folder: node.isDirectory, path: node.path
+            archive: archive, ids: entryIDs(for: [id]), name: node.name, folder: node.isDirectory, path: node.path, exportSession: dragExport?.session
         )
         let type: UTType = node.isDirectory ? .folder : (UTType(filenameExtension: node.name.pathExtensionLowercased) ?? .data)
         let provider = NSFilePromiseProvider(fileType: type.identifier, delegate: promise)
@@ -393,6 +420,8 @@ final class DocumentSession {
         provider.userInfo = promise
         return provider
     }
+
+    func endDrag() { dragExport = nil }
 
     // MARK: Operations
 
@@ -404,12 +433,20 @@ final class DocumentSession {
     private func run() {
         guard let operation else { return }
         task?.cancel()
+        operationID = UUID()
+        activity = nil
+        isEditing = false
+        transferMetrics = TransferMetrics()
+        operationUpdate = nil
+        let token = operationID
         task = Task { [self] in
             // An archive whose listing needed no password was read without one:
             // before anything is taken out of it, it is read again with the password.
             if let password, let current = archive, archivePasswordVersion != passwordVersion, !Self.reads(operation) {
                 do {
-                    archive = try await current.reopened(password: password)
+                    let reopened = try await current.reopened(password: password)
+                    guard operationID == token, !Task.isCancelled else { return }
+                    archive = reopened
                     archivePasswordVersion = passwordVersion
                 } catch {
                     handle(error)
@@ -438,13 +475,35 @@ final class DocumentSession {
     }
 
     func cancel() {
+        operationID = UUID()
         task?.cancel()
         operation = nil
+        activity = nil
+        isEditing = false
+    }
+
+    func close() {
+        cancel()
+        generation += 1
+        archiveVersion += 1
+        searchTask?.cancel()
+        listingTask?.cancel()
+        let children = Array(unpacking.values)
+        for child in children { child.cancel() }
+        unpacking.removeAll()
+        unpacked.removeAll()
+        dragExport = nil
+        let root = Scratch.root.appendingPathComponent("session-\(id.uuidString)")
+        Task {
+            for child in children { _ = try? await child.value }
+            try? FileManager.default.removeItem(at: root)
+        }
     }
 
     /// What went wrong, said in words. True when the answer is a password.
     @discardableResult
     private func handle(_ error: Error) -> Bool {
+        guard !Task.isCancelled else { return false }
         switch error as? ArchiveError {
         case .passwordRequired:
             lock = Lock(attempts: wrongPasswords)
@@ -484,9 +543,11 @@ final class DocumentSession {
     }
 
     private var progress: ProgressHandler {
-        { [weak self] update in
+        let token = operationID
+        return { [weak self] update in
             Task { @MainActor in
-                guard let self, var activity = self.activity else { return }
+                guard let self, self.operationID == token, var activity = self.activity else { return }
+                self.operationUpdate = self.transferMetrics.update(update, operationID: token, isEstimated: self.info?.format == .sevenZip)
                 if let done = activity.progress, abs(done - update.fraction) < 0.004 { return }
                 activity.progress = update.fraction
                 self.activity = activity
@@ -504,10 +565,12 @@ final class DocumentSession {
         guard let archive else { return }
         let whole = selection.isEmpty
         activity = Activity(label: whole ? L("正在解压…") : L("正在解压选中的项目…"), progress: 0)
-        defer { activity = nil }
-        var options = ExtractOptions()
+        let token = operationID
+        defer { if operationID == token { activity = nil } }
+        var options = AppPreferences.extractionOptions
         options.overrideLimits = overrideLimits
         let ids = entryIDs(for: selection)
+        guard whole || !ids.isEmpty else { return }
         let destination: ExtractionDestination
         switch target {
         case .besideArchive: destination = .besideArchive
@@ -516,8 +579,9 @@ final class DocumentSession {
         }
         do {
             let outcome = try await archive.extract(
-                to: destination, selection: ids.isEmpty ? nil : ids, options: options, progress: progress
+                to: destination, selection: whole ? ExtractSelection.all : .entries(ids), options: options, progress: progress
             )
+            guard operationID == token, !Task.isCancelled else { return }
             app.extracted(outcome)
         } catch {
             handle(error)
@@ -537,17 +601,19 @@ final class DocumentSession {
         activity = Activity(
             label: purpose == .quickLook ? L("正在准备预览…") : L("正在取出项目…"), progress: ids.count > 1 ? 0 : nil
         )
-        defer { activity = nil }
+        let token = operationID
+        defer { if operationID == token { activity = nil } }
         var files: [URL] = []
         do {
             for id in ids {
                 files.append(try await scratchFile(for: id))
             }
+            guard operationID == token, !Task.isCancelled else { return }
             afterUnpack?(files)
         } catch {
             handle(error)
         }
-        afterUnpack = nil
+        if operationID == token { afterUnpack = nil }
     }
 
     /// The entry as a file on disk, unpacked once. Safe to ask for from
@@ -557,17 +623,20 @@ final class DocumentSession {
         if let file = unpacked[id], FileManager.default.fileExists(atPath: file.path) { return file }
         if let running = unpacking[id] { return try await running.value }
         let entry = archive.info.entries[id]
-        let group = String(id)
+        let version = archiveVersion
+        let group = "session-\(self.id.uuidString)/v\(version)"
         let task = Task { [weak self] () throws -> URL in
-            guard let archive = self?.archive else { throw ArchiveError.cancelled }
-            let file = Scratch.file("\(id)-\(entry.name)", under: group)
+            guard let self, self.archiveVersion == version else { throw ArchiveError.cancelled }
+            let file = Scratch.file("\(id)-\(entry.name.replacingOccurrences(of: "/", with: "_"))", under: group)
             try? FileManager.default.removeItem(at: file)
-            try await archive.write(entry, to: file)
+            try await ScratchWork.run { try await archive.write(entry, to: file) }
             return file
         }
         unpacking[id] = task
-        defer { unpacking[id] = nil }
-        let file = try await task.value
+        defer { if archiveVersion == version { unpacking[id] = nil } }
+        let file = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+        try Task.checkCancellation()
+        guard archiveVersion == version else { throw ArchiveError.cancelled }
         unpacked[id] = file
         return file
     }
@@ -592,9 +661,11 @@ final class DocumentSession {
     private func verify() async {
         guard let archive else { return }
         activity = Activity(label: L("正在校验…"), progress: 0)
-        defer { activity = nil }
+        let token = operationID
+        defer { if operationID == token { activity = nil } }
         do {
             let problems = try await archive.verify(progress: progress)
+            guard operationID == token, !Task.isCancelled else { return }
             if problems.isEmpty {
                 app.notify("checkmark.seal.fill", L("校验通过，所有项目完好"))
             } else {
@@ -635,14 +706,16 @@ final class DocumentSession {
         guard let archive else { return }
         isEditing = true
         activity = Activity(label: L("正在修改压缩包…"), progress: nil)
+        let token = operationID
         defer {
-            activity = nil
-            isEditing = false
+            if operationID == token { activity = nil; isEditing = false }
         }
         let keep = entryIDs(for: selection)
         do {
             let edited = try await archive.apply(plan)
+            guard operationID == token, !Task.isCancelled else { return }
             await adopt(edited)
+            guard operationID == token, !Task.isCancelled else { return }
             if !keep.isEmpty {
                 // Ids moved with the change; the same paths are selected again.
                 let paths = Set(keep.compactMap { archive.info.entries.indices.contains($0) ? archive.info.entries[$0].path : nil })
@@ -665,9 +738,11 @@ private struct Listing {
     let gallery: Bool
 
     func made() async -> (rows: [Row], matches: Int?) {
-        await Task.detached(priority: .userInitiated) {
-            let ids = query.isEmpty ? tree.children(of: folder) : tree.search(query)
-            return (rows: tree.rows(tree.sorted(gallery ? ids.filter(tree.isGalleryItem) : ids, by: rule)), matches: query.isEmpty ? nil : ids.count)
-        }.value
+        let worker = Task.detached(priority: .userInitiated) {
+            let result = tree.searchResult(query)
+            let ids = query.isEmpty ? tree.children(of: folder) : result.ids
+            return (rows: tree.rows(tree.sorted(gallery ? ids.filter(tree.isGalleryItem) : ids, by: rule)), matches: query.isEmpty ? nil : result.totalMatches)
+        }
+        return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
     }
 }

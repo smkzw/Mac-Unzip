@@ -188,7 +188,7 @@ struct EntryTableState: Equatable {
     let isSearching: Bool
 }
 
-private struct EntryTableRepresentable: NSViewRepresentable {
+struct EntryTableRepresentable: NSViewRepresentable {
     let session: DocumentSession
     let state: EntryTableState
 
@@ -221,7 +221,7 @@ private struct EntryTableRepresentable: NSViewRepresentable {
     }
 
     /// Columns, sorting by header click, the family's rows and headings.
-    private static func configure(_ table: EntryTable) {
+    static func configure(_ table: EntryTable) {
         let columns: [(String, String, CGFloat, CGFloat)] = [
             (SortRule.Key.name.column, L("名称"), 420, 160),
             (SortRule.Key.size.column, L("大小"), 100, 70),
@@ -246,6 +246,8 @@ private struct EntryTableRepresentable: NSViewRepresentable {
         table.style = .fullWidth
         // The rows draw what is chosen themselves: the accent at their left.
         table.selectionHighlightStyle = .none
+        table.setDraggingSourceOperationMask(.copy, forLocal: false)
+        table.registerForDraggedTypes([.fileURL])
         table.allowsMultipleSelection = true
         table.allowsEmptySelection = true
         table.allowsTypeSelect = true
@@ -479,8 +481,19 @@ private struct EntryTableRepresentable: NSViewRepresentable {
             return session.promise(for: rows[row].id)
         }
 
-        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-            .copy
+        func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int, proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
+            let urls = (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+            return urls.isEmpty ? [] : .copy
+        }
+
+        func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation operation: NSTableView.DropOperation) -> Bool {
+            let urls = (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+            let target = operation == .on && rows.indices.contains(row) && rows[row].isDirectory ? rows[row].id : session.folder
+            return session.drop(urls, into: target, batchID: String(info.draggingSequenceNumber))
+        }
+
+        func tableView(_ tableView: NSTableView, draggingSession: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            session.endDrag()
         }
 
         // MARK: Actions
@@ -576,6 +589,17 @@ private struct EntryTableRepresentable: NSViewRepresentable {
 /// The Finder has it written from wherever the drop is handled, so everything
 /// it holds is fixed when it is made.
 final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Sendable {
+    private static let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "MacUnzip.FilePromises"
+        queue.maxConcurrentOperationCount = 2
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+
+    func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { Self.queue }
+
+    let exportSession: DragExportSession?
     let archive: OpenArchive
     /// The stored entries to write; empty for a folder with nothing below it.
     let ids: Set<Int>
@@ -584,7 +608,8 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
     /// Where a folder sits in the archive, counted from its top.
     let path: String
 
-    init(archive: OpenArchive, ids: Set<Int>, name: String, folder: Bool, path: String) {
+    init(archive: OpenArchive, ids: Set<Int>, name: String, folder: Bool, path: String, exportSession: DragExportSession? = nil) {
+        self.exportSession = exportSession
         self.archive = archive
         self.ids = ids
         self.name = name
@@ -597,9 +622,13 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
     }
 
     func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL) async throws {
-        let destination = Self.destination(url, name: name, folder: folder)
+        if let exportSession {
+            try await exportSession.write(path: path, folder: folder, to: url)
+            return
+        }
+        let destination = url
         guard folder else {
-            guard let id = ids.first, archive.info.entries.indices.contains(id) else { return }
+            guard let id = ids.first, archive.info.entries.indices.contains(id) else { throw ArchiveError.corrupted("missing promised entry") }
             try await archive.write(archive.info.entries[id], to: destination)
             return
         }
@@ -617,8 +646,12 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
         }
         let beside = destination.deletingLastPathComponent()
             .appendingPathComponent(".macunzip-drag-\(UUID().uuidString)", isDirectory: true)
-        let unpacked = try await archive.extract(to: .folder(beside), selection: ids).destination
+        defer { try? FileManager.default.removeItem(at: beside) }
+        let outcome = try await archive.extract(to: .folder(beside), selection: ids)
+        let unpacked = outcome.destination
         defer { try? FileManager.default.removeItem(at: unpacked) }
+        guard outcome.report.problems.isEmpty else { throw ArchiveError.corrupted("incomplete promised folder") }
+        try Task.checkCancellation()
         try FileManager.default.moveItem(at: unpacked.appendingPathComponent(path), to: destination)
     }
 
@@ -626,9 +659,7 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
     /// only by the folder it goes into. A folder is named exactly (it is not
     /// there yet), or handed the folder it is to be written into.
     static func destination(_ supplied: URL, name: String, folder: Bool) -> URL {
-        guard supplied.hasDirectoryPath else { return supplied }
-        if folder, !FileManager.default.fileExists(atPath: supplied.path) { return supplied }
-        return supplied.appendingPathComponent(name)
+        supplied
     }
 }
 

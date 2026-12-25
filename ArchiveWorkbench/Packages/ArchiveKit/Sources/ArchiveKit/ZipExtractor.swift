@@ -207,7 +207,7 @@ enum ParallelExtractor {
                     return
                 }
                 let snapshot = stats.snapshot
-                progress(Progress(completedBytes: snapshot.bytes, totalBytes: totalBytes, completedItems: snapshot.files, totalItems: jobs.count))
+                progress(Progress(completedBytes: snapshot.bytes, totalBytes: totalBytes, completedItems: snapshot.files, totalItems: jobs.count, currentEntryPath: stats.currentEntryPath))
             }
         }
         defer { ticker.cancel() }
@@ -227,6 +227,7 @@ enum ParallelExtractor {
                         case let .file(item): entry = item
                         case let .folder(item): entry = item
                         }
+                        stats.setCurrentEntry(entry.path)
                         if case .folder = job {
                             do {
                                 _ = try root.directory(entry.path)

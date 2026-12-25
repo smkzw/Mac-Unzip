@@ -2443,17 +2443,6 @@
         }
       }
     },
-    "这个压缩包不能修改。只有 ZIP 和 7z 可以。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive can’t be changed. Only ZIP and 7z can."
-          }
-        }
-      }
-    },
     "这个压缩包没有密码就打不开。": {
       "extractionState": "manual",
       "localizations": {
@@ -2703,6 +2692,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Default Format"
+          }
+        }
+      }
+    },
+    "目标已存在同名项目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An item with this name already exists"
+          }
+        }
+      }
+    },
+    "保留两者": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Both"
+          }
+        }
+      }
+    },
+    "覆盖": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace"
+          }
+        }
+      }
+    },
+    "应用到剩余冲突": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply to remaining conflicts"
           }
         }
       }

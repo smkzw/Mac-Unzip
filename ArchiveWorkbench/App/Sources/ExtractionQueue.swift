@@ -28,10 +28,12 @@ final class ExtractionQueue: Identifiable {
     let id = UUID()
     private(set) var jobs: [Job]
     private(set) var isRunning = false
+    let destination: ExtractionDestination
     private unowned let app: AppModel
     @ObservationIgnored private var worker: Task<Void, Never>?
 
-    init(urls: [URL], in app: AppModel) {
+    init(urls: [URL], in app: AppModel, destination: ExtractionDestination = .besideArchive) {
+        self.destination = destination
         jobs = urls.map { Job(url: $0) }
         self.app = app
         start()
@@ -90,7 +92,7 @@ final class ExtractionQueue: Identifiable {
         let state = updateState(index)
         do {
             let opened = try await app.engine.open(url, password: jobs[index].password)
-            let outcome = try await opened.extract(to: .besideArchive) { progress in
+            let outcome = try await opened.extract(to: destination, options: AppPreferences.extractionOptions) { progress in
                 state(progress.fraction)
             }
             jobs[index].state = .done(outcome.destination)

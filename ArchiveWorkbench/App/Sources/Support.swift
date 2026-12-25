@@ -202,6 +202,8 @@ enum Scratch {
         let parent = root.deletingLastPathComponent()
         if let stale = try? FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil) {
             for url in stale where url.lastPathComponent.hasPrefix("MacUnzip-") {
+                guard let pid = Int32(url.lastPathComponent.dropFirst("MacUnzip-".count)),
+                      kill(pid, 0) != 0, errno == ESRCH else { continue }
                 try? FileManager.default.removeItem(at: url)
             }
         }
@@ -232,5 +234,21 @@ struct Gap: View {
             .frame(maxWidth: .infinity, maxHeight: 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+/// Small cooperative budget shared by preview and thumbnail extraction.
+actor ScratchWork {
+    private static let shared = ScratchWork()
+    private var active = 0
+    static func run(_ operation: @Sendable () async throws -> Void) async throws {
+        try await shared.perform(operation)
+    }
+    private func perform(_ operation: @Sendable () async throws -> Void) async throws {
+        while active >= 4 { try await Task.sleep(for: .milliseconds(10)) }
+        try Task.checkCancellation()
+        active += 1
+        defer { active -= 1 }
+        try await operation()
     }
 }

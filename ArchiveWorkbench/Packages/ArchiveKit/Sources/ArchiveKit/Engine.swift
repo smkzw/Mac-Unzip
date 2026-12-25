@@ -45,6 +45,8 @@ public enum ExtractionDestination: Sendable {
 }
 
 public struct ExtractOptions: Sendable {
+    public var folderPolicy: ContainingFolderPolicy = .automaticSmart
+    public var conflictPolicy: ConflictPolicy = .keepBoth
     /// Go ahead although the archive exceeds the safety budget.
     public var overrideLimits = false
     /// Apply Finder tags, icons and attributes from `__MACOSX` / `._` sidecars
@@ -249,6 +251,23 @@ public struct OpenArchive: Sendable {
 
     // MARK: Extraction
 
+    /// An explicit empty selection is never interpreted as the whole archive.
+    public func extract(
+        to destination: ExtractionDestination = .besideArchive,
+        selection: ExtractSelection,
+        options: ExtractOptions = ExtractOptions(),
+        progress: ProgressHandler? = nil
+    ) async throws -> ExtractionOutcome {
+        let ids: Set<Int>?
+        switch selection {
+        case .all: ids = nil
+        case let .entries(selected):
+            guard !selected.isEmpty else { throw ArchiveError.entryFailed("empty selection") }
+            ids = selected
+        }
+        return try await extract(to: destination, selection: ids, options: options, progress: progress)
+    }
+
     /// Extracts the whole archive or a selection.
     ///
     /// Everything is written to a staging folder first and moved into place
@@ -285,7 +304,14 @@ public struct OpenArchive: Sendable {
             TreeRemoval.remove(staging)
             throw error
         }
-        let final = try Self.publish(staging, layout: layout, otherwise: report.problems.first?.reason)
+        defer { TreeRemoval.remove(staging) }
+        if !report.problems.isEmpty {
+            switch options.conflictPolicy {
+            case .keepBoth, .skip: break
+            case .overwrite, .ask: throw ArchiveError.corrupted("incomplete extraction cannot replace existing items")
+            }
+        }
+        let final = try await Self.publishWithPolicy(staging, layout: layout, policy: options.conflictPolicy, otherwise: report.problems.first?.reason)
         return ExtractionOutcome(destination: final, report: report)
         }
     }
@@ -331,6 +357,26 @@ public struct OpenArchive: Sendable {
         _ destination: ExtractionDestination, info: ArchiveInfo, selection: Set<Int>?, options: ExtractOptions
     ) -> Layout {
         var layout = Layout(parent: info.url.deletingLastPathComponent(), name: Naming.stem(of: info.fileName), mode: .folder)
+        switch options.folderPolicy {
+        case .automaticSmart: break
+        case .extractLoose:
+            switch destination {
+            case let .into(url): layout.parent = url
+            case let .folder(url): layout.parent = url.deletingLastPathComponent()
+            default: break
+            }
+            layout.mode = .loose
+            return layout
+        case let .alwaysCreate(name):
+            switch destination {
+            case let .into(url): layout.parent = url
+            case let .folder(url): layout.parent = url.deletingLastPathComponent()
+            default: break
+            }
+            // Only a single filename can become a containing folder.
+            layout.name = name.isEmpty || name == "." || name == ".." || name.contains("/") ? Naming.stem(of: info.fileName) : name
+            return layout
+        }
         switch destination {
         case let .folder(url):
             layout.parent = url.deletingLastPathComponent()
@@ -391,6 +437,29 @@ public struct OpenArchive: Sendable {
             candidate = ExtractionRoot.uniquified(name, attempt: attempt + 1)
         }
         return candidate
+    }
+
+    private static func publishWithPolicy(_ staging: URL, layout: Layout, policy: ConflictPolicy, otherwise reason: String?) async throws -> URL {
+        // Preserve the established safe merge behavior for the default policy.
+        if case .keepBoth = policy { return try publish(staging, layout: layout, otherwise: reason) }
+        let items = try FileManager.default.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil).sorted { $0.path < $1.path }
+        guard let first = items.first else { throw ArchiveError.corrupted(reason ?? "nothing was extracted") }
+        var resolver = ConflictResolver(policy: policy)
+        switch layout.mode {
+        case .folder:
+            let target = layout.parent.appendingPathComponent(layout.name)
+            try await resolver.place(staging, at: target)
+            return target
+        case .single:
+            let target = layout.parent.appendingPathComponent(layout.name)
+            try await resolver.place(first, at: target)
+            return target
+        case .loose:
+            for source in items {
+                try await resolver.place(source, at: layout.parent.appendingPathComponent(source.lastPathComponent))
+            }
+            return layout.parent
+        }
     }
 
     /// Moves the staging folder into place. Nothing written means no folder:
