@@ -45,6 +45,8 @@ public enum ExtractionDestination: Sendable {
 }
 
 public struct ExtractOptions: Sendable {
+    /// Persistent parent when the opened archive itself is temporary.
+    public var originDirectoryURL: URL?
     public var folderPolicy: ContainingFolderPolicy = .automaticSmart
     public var conflictPolicy: ConflictPolicy = .keepBoth
     /// Go ahead although the archive exceeds the safety budget.
@@ -120,6 +122,21 @@ public struct OpenArchive: Sendable {
     }
 
     // MARK: Reading
+
+    /// ZIP central directories can be listed even with a wrong password.
+    @concurrent
+    public func validateZIPPassword() async throws {
+        guard case let .zip(zip) = source, info.needsPassword else { return }
+        guard let entry = info.entries.filter({ $0.isEncrypted && $0.isRegularFile && !$0.isUnsafe })
+            .min(by: { $0.size < $1.size }) else { throw ArchiveError.passwordRequired }
+        do {
+            try ZipReader.stream(zip, index: entry.id, password: password) { _ in try Task.checkCancellation() }
+        } catch ArchiveError.corrupted {
+            throw ArchiveError.wrongPassword
+        } catch let error as ArchiveError where error == .unsupportedMethod || error == .unsupportedEncryption {
+            try await SevenZip.stream(url, entry: toolName(entry), password: password) { _ in }
+        }
+    }
 
     /// The entry's bytes, for preview and Quick Look. Larger than `maxBytes` is refused.
     @concurrent
@@ -270,9 +287,8 @@ public struct OpenArchive: Sendable {
 
     /// Extracts the whole archive or a selection.
     ///
-    /// Everything is written to a staging folder first and moved into place
-    /// with one rename: the destination either does not exist or is complete.
-    /// Existing names are never overwritten or merged; "Name 2" is used instead.
+    /// Stage first, resolve all conflicts, then publish each top-level object
+    /// with an exclusive rename or an atomic swap.
     @concurrent
     public func extract(
         to destination: ExtractionDestination = .besideArchive,
@@ -284,7 +300,7 @@ public struct OpenArchive: Sendable {
         let selection = options.restoreMacMetadata ? Self.withSidecars(selection, in: info.entries) : selection
         let (entries, expandedBytes) = try checkBudget(selection, options: options)
         let quarantine = Quarantine.value(of: url)
-        let layout = Self.layout(destination, info: info, selection: selection, options: options)
+        var layout = try Self.layout(destination, info: info, selection: selection, options: options)
         let staging = layout.parent.appendingPathComponent(
             ".\(layout.name.isEmpty ? "macunzip" : layout.name).macunzip-partial-\(UUID().uuidString.prefix(8))"
         )
@@ -304,16 +320,35 @@ public struct OpenArchive: Sendable {
             TreeRemoval.remove(staging)
             throw error
         }
-        defer { TreeRemoval.remove(staging) }
+        var cleanUp = true
+        defer {
+            if cleanUp {
+                // A folder swap may have left a regular file in its place.
+                if unlink(staging.path) != 0 { TreeRemoval.remove(staging) }
+            }
+        }
         if !report.problems.isEmpty {
             switch options.conflictPolicy {
             case .keepBoth, .skip: break
             case .overwrite, .ask: throw ArchiveError.corrupted("incomplete extraction cannot replace existing items")
             }
         }
-        let final = try await Self.publishWithPolicy(staging, layout: layout, policy: options.conflictPolicy, otherwise: report.problems.first?.reason)
+        let items = try TreeWalk.children(in: staging)
+        guard !items.isEmpty else { throw ArchiveError.corrupted(report.problems.first?.reason ?? "nothing was extracted") }
+        if layout.mode == .single, items.count != 1 {
+            layout.mode = .folder
+            layout.name = Naming.stem(of: info.fileName)
+        }
+        let count = try ConflictResolver.fileCount(staging)
+        let final: (destination: URL, skipped: Int)
+        do {
+            final = try await publishWithPolicy(staging, items: items, layout: layout, policy: options.conflictPolicy)
+        } catch is ConflictResolver.RollbackFailed {
+            cleanUp = false // Never discard an original that could not be restored.
+            throw ArchiveError.io("recover original items in \(staging.path)")
+        }
         report.skippedConflicts = final.skipped
-        report.publishedFiles = max(0, report.files - final.skipped)
+        report.publishedFiles = count - final.skipped
         return ExtractionOutcome(destination: final.destination, report: report)
         }
     }
@@ -357,8 +392,8 @@ public struct OpenArchive: Sendable {
 
     private static func layout(
         _ destination: ExtractionDestination, info: ArchiveInfo, selection: Set<Int>?, options: ExtractOptions
-    ) -> Layout {
-        var layout = Layout(parent: info.url.deletingLastPathComponent(), name: Naming.stem(of: info.fileName), mode: .folder)
+    ) throws -> Layout {
+        var layout = Layout(parent: options.originDirectoryURL ?? info.url.deletingLastPathComponent(), name: Naming.stem(of: info.fileName), mode: .folder)
         switch options.folderPolicy {
         case .automaticSmart: break
         case .extractLoose:
@@ -375,8 +410,8 @@ public struct OpenArchive: Sendable {
             case let .folder(url): layout.parent = url.deletingLastPathComponent()
             default: break
             }
-            // Only a single filename can become a containing folder.
-            layout.name = name.isEmpty || name == "." || name == ".." || name.contains("/") ? Naming.stem(of: info.fileName) : name
+            guard let valid = ContainingFolderPolicy.validName(name) else { throw ArchiveError.unsafePath(name) }
+            layout.name = valid
             return layout
         }
         switch destination {
@@ -441,73 +476,35 @@ public struct OpenArchive: Sendable {
         return candidate
     }
 
-    private static func publishWithPolicy(_ staging: URL, layout: Layout, policy: ConflictPolicy, otherwise reason: String?) async throws -> (destination: URL, skipped: Int) {
-        // Preserve the established safe merge behavior for the default policy.
-        if case .keepBoth = policy { return (try publish(staging, layout: layout, otherwise: reason), 0) }
-        let items = try FileManager.default.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil).sorted { $0.path < $1.path }
-        guard let first = items.first else { throw ArchiveError.corrupted(reason ?? "nothing was extracted") }
+    private func publishWithPolicy(
+        _ staging: URL, items: [URL], layout: Layout, policy: ConflictPolicy
+    ) async throws -> (destination: URL, skipped: Int) {
+        let sources: [URL]
+        switch layout.mode {
+        case .folder: sources = [staging]
+        case .single: sources = items
+        case .loose:
+            let sorted = items.sorted { $0.path < $1.path }
+            if case .keepBoth = policy {
+                // Loose keep-both also merges real directories without replacing any file.
+                for source in sorted { try Self.place(source, in: layout.parent, as: source.lastPathComponent) }
+                return (layout.parent, 0)
+            }
+            sources = sorted
+        }
         var resolver = ConflictResolver(policy: policy)
-        switch layout.mode {
-        case .folder:
-            let target = layout.parent.appendingPathComponent(layout.name)
-            try await resolver.place(staging, at: target)
-            return (target, resolver.skippedConflicts)
-        case .single:
-            let target = layout.parent.appendingPathComponent(layout.name)
-            try await resolver.place(first, at: target)
-            return (target, resolver.skippedConflicts)
-        case .loose:
-            for source in items {
-                try await resolver.place(source, at: layout.parent.appendingPathComponent(source.lastPathComponent))
+        var placements: [ConflictResolver.Placement] = []
+        for source in sources {
+            let name = layout.mode == .loose ? source.lastPathComponent : layout.name
+            if let plan = try await resolver.plan(source, at: layout.parent.appendingPathComponent(name)) {
+                placements.append(plan)
             }
-            return (layout.parent, resolver.skippedConflicts)
         }
-    }
-
-    /// Moves the staging folder into place. Nothing written means no folder:
-    /// an empty one would only look like success.
-    private static func publish(_ staging: URL, layout: Layout, otherwise reason: String?) throws -> URL {
-        let items = ((try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? []).sorted()
-        guard let first = items.first else {
-            TreeRemoval.remove(staging)
-            throw ArchiveError.corrupted(reason ?? "nothing was extracted")
-        }
-        switch layout.mode {
-        case .folder:
-            let target = layout.parent.appendingPathComponent(freeName(layout.name, in: layout.parent))
-            let problem = renameExclusive(staging, to: target)
-            guard problem == 0 else {
-                TreeRemoval.remove(staging)
-                throw problem == EEXIST ? ArchiveError.outputExists : ArchiveError.io(String(cString: strerror(problem)))
-            }
-            return target
-        case .single:
-            let item = first
-            let target = layout.parent.appendingPathComponent(freeName(layout.name, in: layout.parent))
-            let problem = renameExclusive(staging.appendingPathComponent(item), to: target)
-            guard problem == 0 else {
-                TreeRemoval.remove(staging)
-                throw problem == EEXIST ? ArchiveError.outputExists : ArchiveError.io(String(cString: strerror(problem)))
-            }
-            // Whatever is left (sidecars that could not be unpacked) moves in with the item.
-            for leftover in (try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? [] {
-                let source = staging.appendingPathComponent(leftover)
-                var isDirectory: ObjCBool = false
-                if FileManager.default.fileExists(atPath: target.path, isDirectory: &isDirectory), isDirectory.boolValue,
-                   renameExclusive(source, to: target.appendingPathComponent(leftover)) == 0 {
-                    continue
-                }
-                _ = source.withUnsafeFileSystemRepresentation { $0.map { unlink($0) } ?? -1 }
-            }
-            _ = rmdir(staging.path)
-            return target
-        case .loose:
-            for item in items {
-                try place(staging.appendingPathComponent(item), in: layout.parent, as: item)
-            }
-            _ = rmdir(staging.path)
-            return layout.parent
-        }
+        // After all prompts, commit without cancellation points. Swapped objects
+        // stay in staging until the entire batch has been published.
+        try Task.checkCancellation()
+        let urls = try resolver.commit(placements, protecting: info)
+        return (layout.mode == .loose ? layout.parent : urls.first ?? layout.parent, resolver.skippedConflicts)
     }
 
     /// Moves `source` into `folder` under `name`. A file never replaces what is
@@ -516,8 +513,8 @@ public struct OpenArchive: Sendable {
     /// Links are never followed on the way: a folder is a real one or it is not.
     private static func place(_ source: URL, in folder: URL, as name: String) throws {
         if isRealDirectory(folder.appendingPathComponent(name)), isRealDirectory(source) {
-            for child in ((try? FileManager.default.contentsOfDirectory(atPath: source.path)) ?? []).sorted() {
-                try place(source.appendingPathComponent(child), in: folder.appendingPathComponent(name), as: child)
+            for child in try TreeWalk.children(in: source).sorted(by: { $0.path < $1.path }) {
+                try place(child, in: folder.appendingPathComponent(name), as: child.lastPathComponent)
             }
             _ = rmdir(source.path)
             return
@@ -557,6 +554,7 @@ public struct OpenArchive: Sendable {
                 report.files = recovered.files
                 report.bytes = recovered.bytes
                 report.renamed += recovered.renamed
+                report.renamedPaths.merge(recovered.renamedPaths) { _, actual in actual }
                 report.skippedLinks += recovered.skippedLinks
                 report.problems += recovered.problems
             }
@@ -575,6 +573,7 @@ public struct OpenArchive: Sendable {
                     report.files += rest.files
                     report.bytes += rest.bytes
                     report.problems += rest.problems
+                    report.renamedPaths.merge(rest.renamedPaths) { _, actual in actual }
                     report.skippedLinks += rest.skippedLinks
                     report.unpackedMetadata += rest.unpackedMetadata
                 }
@@ -661,7 +660,7 @@ public struct OpenArchive: Sendable {
                 try await SevenZip.stream(url, entry: toolName(entry), password: password) { chunk in
                     try file.writer.write(chunk)
                 }
-                _ = try file.finish(modified: entry.modified)
+                _ = try file.finish(modified: entry.modified, entryID: entry.id)
                 stats.addFile()
                 stats.addBytes(entry.size)
             } catch is CancellationError {
@@ -749,9 +748,10 @@ public struct OpenArchive: Sendable {
             throw ArchiveError.editRejected("this archive cannot be edited")
         }
         if info.needsPassword, password == nil { throw ArchiveError.passwordRequired }
+        guard (try? FileVersion(url)) == info.version else { throw ArchiveError.sourceChanged }
         let edit = try EditPlanner.resolve(plan, entries: info.entries)
         try await EditApplier.apply(
-            edit, to: url, password: password,
+            edit, to: url, version: info.version, password: password,
             encrypting: info.needsPassword, keepsHiddenNames: info.hasEncryptedHeaders,
             journalDirectory: configuration.journalDirectory
         )

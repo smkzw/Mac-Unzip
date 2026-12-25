@@ -547,7 +547,23 @@ enum TarReader {
             if ordinal < target { archive_read_data_skip(archive) }
             ordinal += 1
         }
+        let sparse = current.map { archive_entry_sparse_count($0) > 0 } ?? false
         var produced: UInt64 = 0
+        func fillHole(to end: UInt64) throws {
+            guard end != produced else { return }
+            guard sparse, end > produced, end <= entry.size, end <= maxBytes else {
+                throw ArchiveError.corrupted("invalid sparse offset")
+            }
+            let zeros = [UInt8](repeating: 0, count: chunk)
+            try zeros.withUnsafeBytes { raw in
+                while produced < end {
+                    try checkCancelled(stop)
+                    let count = Int(min(UInt64(chunk), end - produced))
+                    try sink(UnsafeRawBufferPointer(rebasing: raw[..<count]))
+                    produced += UInt64(count)
+                }
+            }
+        }
         var buffer: UnsafeRawPointer?
         var length = 0
         var offset: Int64 = 0
@@ -556,10 +572,15 @@ enum TarReader {
             let status = archive_read_data_block(archive, &buffer, &length, &offset)
             if status == ARCHIVE_EOF { break }
             guard status == ARCHIVE_OK else { throw libarchiveError(archive) { ArchiveError.corrupted($0) } }
-            produced &+= UInt64(length)
+            guard offset >= 0, length >= 0, !sparse || (UInt64(offset) <= entry.size && UInt64(length) <= entry.size - UInt64(offset)) else {
+                throw ArchiveError.corrupted("invalid block")
+            }
+            try fillHole(to: UInt64(offset))
+            produced += UInt64(length)
             guard produced <= maxBytes else { throw ArchiveError.resourceLimit("entry larger than \(maxBytes) bytes") }
             try sink(UnsafeRawBufferPointer(start: buffer, count: length))
         }
+        if sparse { try fillHole(to: entry.size) }
         if !listing.isStream, produced != entry.size { throw ArchiveError.corrupted("size mismatch") }
     }
 
@@ -619,7 +640,7 @@ enum TarReader {
                 let mode = mode_t(archive_entry_perm(pointer))
                 if member.isDirectory {
                     if let root {
-                        _ = try root.directory(member.path)
+                        try root.ensureDirectory(member.path)
                         folders.append((member.path, mode, member.modified))
                     }
                 } else if member.isSymlink {
@@ -632,9 +653,9 @@ enum TarReader {
                 } else if let target = member.linkTarget {
                     try root?.hardlink(member.path, to: target)
                 } else if let discarding {
-                    _ = try copyData(archive, to: discarding, entry: pointer)
+                    _ = try copyData(archive, to: discarding, entry: pointer, verifying: true)
                 } else if let root {
-                    try root.write(member.path, mode: mode & 0o777, modified: member.modified, stats: stats) { writer in
+                    try root.write(member.path, entryID: member.id, mode: mode & 0o777, modified: member.modified, stats: stats) { writer in
                         for attribute in try copyData(archive, to: writer, entry: pointer) {
                             writer.setExtendedAttribute(attribute.name, attribute.value)
                         }
@@ -666,21 +687,32 @@ enum TarReader {
     }
 
     /// Streams the member's blocks into the file, seeking where a sparse member skips.
-    private static func copyData(_ archive: OpaquePointer, to writer: FileWriter, entry: OpaquePointer) throws -> [(name: String, value: Data)] {
+    private static func copyData(_ archive: OpaquePointer, to writer: FileWriter, entry: OpaquePointer, verifying: Bool = false) throws -> [(name: String, value: Data)] {
         var buffer: UnsafeRawPointer?
         var length = 0
         var offset: Int64 = 0
         var position: Int64 = 0
+        let sparse = archive_entry_sparse_count(entry) > 0
+        let logicalSize = archive_entry_size(entry)
         while true {
             let status = archive_read_data_block(archive, &buffer, &length, &offset)
             if status == ARCHIVE_EOF { break }
             guard status == ARCHIVE_OK else { throw libarchiveError(archive) { ArchiveError.corrupted($0) } }
+            guard offset >= position, length >= 0,
+                  sparse ? (offset <= logicalSize && Int64(length) <= logicalSize - offset) : offset == position else {
+                throw ArchiveError.corrupted("invalid block")
+            }
             if offset != position {
                 try writer.seek(offset)
                 position = offset
             }
             try writer.write(UnsafeRawBufferPointer(start: buffer, count: length))
             position += Int64(length)
+        }
+        if sparse, !verifying {
+            guard logicalSize >= position, ftruncate(writer.descriptor, logicalSize) == 0 else { throw ArchiveError.io("truncate sparse file") }
+        } else if !sparse, archive_entry_size_is_set(entry) != 0, position != logicalSize {
+            throw ArchiveError.corrupted("size mismatch")
         }
         // Extended attributes travel as pax records (Finder tags in tarballs from other Macs).
         var attributes: [(name: String, value: Data)] = []

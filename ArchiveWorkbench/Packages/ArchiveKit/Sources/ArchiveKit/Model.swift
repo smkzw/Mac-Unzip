@@ -117,14 +117,16 @@ public struct Entry: Hashable, Sendable, Identifiable, Codable {
 public struct FileVersion: Hashable, Sendable, Codable {
     public let size: UInt64
     public let mtimeSeconds: Int64
+    public let device: Int32
     public let inode: UInt64
     /// Distinguishes a file rewritten within the same second as its predecessor.
     public let mtimeNanoseconds: Int64
 
-    public init(size: UInt64, mtimeSeconds: Int64, inode: UInt64, mtimeNanoseconds: Int64 = 0) {
+    public init(size: UInt64, mtimeSeconds: Int64, inode: UInt64, mtimeNanoseconds: Int64 = 0, device: Int32 = 0) {
         self.size = size
         self.mtimeSeconds = mtimeSeconds
         self.inode = inode
+        self.device = device
         self.mtimeNanoseconds = mtimeNanoseconds
     }
 
@@ -136,7 +138,7 @@ public struct FileVersion: Hashable, Sendable, Codable {
         guard rc == 0 else { throw ArchiveError.io("stat \(url.lastPathComponent)") }
         self.init(
             size: UInt64(max(0, st.st_size)), mtimeSeconds: Int64(st.st_mtimespec.tv_sec),
-            inode: UInt64(st.st_ino), mtimeNanoseconds: Int64(st.st_mtimespec.tv_nsec)
+            inode: UInt64(st.st_ino), mtimeNanoseconds: Int64(st.st_mtimespec.tv_nsec), device: st.st_dev
         )
     }
 }
@@ -251,6 +253,8 @@ public struct ExtractionReport: Hashable, Sendable {
     public var bytes: UInt64 = 0
     /// Files renamed because they collided case-insensitively (`A.txt` + `a.txt`).
     public var renamed = 0
+    /// Actual relative names for entries renamed inside staging.
+    public internal(set) var renamedPaths: [Int: String] = [:]
     /// Symbolic links left out because they point outside the extraction.
     public var skippedLinks = 0
     /// Entries the path policy refuses to write (absolute paths, `..`…).

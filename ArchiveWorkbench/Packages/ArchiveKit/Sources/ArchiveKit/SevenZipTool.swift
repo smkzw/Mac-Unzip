@@ -236,12 +236,18 @@ enum SevenZip {
         var outPipe: [Int32] = [-1, -1]
         var errPipe: [Int32] = [-1, -1]
         var inPipe: [Int32] = [-1, -1]
+        var handedOff = false
+        defer {
+            if !handedOff {
+                for fd in outPipe + errPipe + inPipe where fd >= 0 { close(fd) }
+            }
+        }
         guard pipe(&outPipe) == 0, pipe(&errPipe) == 0, command.password == nil || pipe(&inPipe) == 0 else {
             throw ArchiveError.io("pipe")
         }
         var stdinWrite = inPipe[1]
         defer {
-            if stdinWrite >= 0 { close(stdinWrite) }
+            if handedOff, stdinWrite >= 0 { close(stdinWrite) }
         }
 
         let output = Output()
@@ -253,6 +259,7 @@ enum SevenZip {
 
         // The child writes into the pipes' write ends; the parent reads the other ends.
         let pid = try spawn(executablePath, command, out: outPipe[1], err: errPipe[1], input: inPipe[0] >= 0 ? inPipe[0] : nil)
+        handedOff = true
         close(outPipe[1])
         close(errPipe[1])
         if inPipe[0] >= 0 { close(inPipe[0]) }
@@ -432,6 +439,7 @@ enum SevenZip {
             var errPipe: [Int32] = [-1, -1]
             var inPipe: [Int32] = [-1, -1]
             guard pipe(&outPipe) == 0, pipe(&errPipe) == 0, password == nil || pipe(&inPipe) == 0 else {
+                for fd in outPipe + errPipe + inPipe where fd >= 0 { close(fd) }
                 throw ArchiveError.io("pipe")
             }
             do {

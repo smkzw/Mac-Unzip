@@ -154,7 +154,9 @@ public struct EncodingDetector: Sendable {
         let bestScore = max(gbkScore, sjisScore, eucKrScore)
         if bestScore > 0 {
             let encoding: String.Encoding
-            if gbkScore == bestScore {
+            if eucKrScore == bestScore, gbkScore == bestScore, prefersHangul(rawBytes) {
+                encoding = LegacyEncodingPreference.eucKREncoding
+            } else if gbkScore == bestScore {
                 encoding = LegacyEncodingPreference.gbkEncoding
             } else if sjisScore == bestScore {
                 encoding = LegacyEncodingPreference.shiftJISEncoding
@@ -197,7 +199,9 @@ public struct EncodingDetector: Sendable {
             let gbk = scoreGBK(name.bytes), sjis = scoreShiftJIS(name.bytes), eucKR = scoreEUCKR(name.bytes)
             let best = max(gbk, sjis, eucKR)
             if best > 0 {
-                votes[gbk == best ? .gbk : (sjis == best ? .shiftJIS : .eucKR), default: 0] += 1
+                let korean = eucKR == best && gbk == best && prefersHangul(name.bytes)
+                let vote: LegacyEncodingPreference = korean ? .eucKR : gbk == best ? .gbk : sjis == best ? .shiftJIS : .eucKR
+                votes[vote, default: 0] += 1
             } else {
                 votes[.cp437, default: 0] += 1
             }
@@ -337,6 +341,17 @@ public struct EncodingDetector: Sendable {
         }
         if invalidSequences > 0 || validPairs == 0 { return 0 }
         return score
+    }
+
+    // Ambiguous GB2312 / KS X 1001 pairs. Require a run of modern Hangul
+    // and prefer GBK for common Chinese filename vocabulary.
+    private func prefersHangul(_ bytes: [UInt8]) -> Bool {
+        let korean = decode(bytes: bytes, encoding: LegacyEncodingPreference.eucKREncoding)
+        let letters = korean.unicodeScalars.filter { !$0.isASCII }
+        guard letters.count >= 3, letters.allSatisfy({ (0xAC00...0xD7A3).contains($0.value) }) else { return false }
+        let chinese = decode(bytes: bytes, encoding: LegacyEncodingPreference.gbkEncoding)
+        let common = "的了一是在有个和为不这我人上大中来国到时要就出会可也对生能子那得于着下自之年过发后作里用行所说家地成多去好新本文档件目录图照片数据测试报告资料项目备份工作学习表格压缩包下载设计方案"
+        return chinese.filter { common.contains($0) }.count * 2 < letters.count
     }
 
     // MARK: - EUC-KR scoring

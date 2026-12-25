@@ -71,9 +71,10 @@ final class ExtractionStats: @unchecked Sendable {
         lock.unlock()
     }
 
-    func addRenamed() {
+    func addRenamed(id: Int?, path: String) {
         lock.lock()
         value.renamed += 1
+        if let id { value.renamedPaths[id] = path }
         lock.unlock()
     }
 
@@ -191,6 +192,7 @@ final class ExtractionRoot: @unchecked Sendable {
     private let rootDescriptor: Int32
     private let lock = NSLock()
     private var descriptors: [String: Int32] = [:]
+    private var recency: [String] = []
 
     init(url: URL, quarantine: Data? = nil) throws {
         self.url = url
@@ -205,17 +207,31 @@ final class ExtractionRoot: @unchecked Sendable {
         for fd in descriptors.values { close(fd) }
     }
 
-    /// Ensures every folder of `path` exists ("" is the root) and returns its descriptor.
-    func directory(_ path: String) throws -> Int32 {
-        if path.isEmpty { return rootDescriptor }
+    func ensureDirectory(_ path: String) throws {
+        close(try directory(path))
+    }
+
+    /// The caller owns a duplicate so an eviction cannot invalidate an active writer.
+    private func directory(_ path: String) throws -> Int32 {
+        if path.isEmpty { return try duplicate(rootDescriptor) }
         try ArchivePathPolicy().validate(path)
         lock.lock()
         defer { lock.unlock() }
-        return try directoryLocked(path)
+        return try duplicate(directoryLocked(path))
+    }
+
+    private func duplicate(_ fd: Int32) throws -> Int32 {
+        let copy = fcntl(fd, F_DUPFD_CLOEXEC, 0)
+        guard copy >= 0 else { throw Self.failure("duplicate directory") }
+        return copy
     }
 
     private func directoryLocked(_ path: String) throws -> Int32 {
-        if let fd = descriptors[path] { return fd }
+        if let fd = descriptors[path] {
+            recency.removeAll { $0 == path }
+            recency.append(path)
+            return fd
+        }
         guard let slash = path.lastIndex(of: "/") else {
             return try makeDirectory(path, parent: rootDescriptor, key: path)
         }
@@ -228,6 +244,10 @@ final class ExtractionRoot: @unchecked Sendable {
         let fd = name.withCString { openat(parent, $0, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW) }
         guard fd >= 0 else { throw Self.failure("create folder \(name)") }
         if let quarantine { Self.tag(fd, quarantine) }
+        if recency.count == 64, let evicted = descriptors.removeValue(forKey: recency.removeFirst()) {
+            close(evicted)
+        }
+        recency.append(key)
         descriptors[key] = fd
         return fd
     }
@@ -243,6 +263,7 @@ final class ExtractionRoot: @unchecked Sendable {
     @discardableResult
     func write(
         _ relativePath: String,
+        entryID: Int? = nil,
         mode: mode_t = 0o644,
         modified: Int64? = nil,
         stats: ExtractionStats? = nil,
@@ -252,7 +273,7 @@ final class ExtractionRoot: @unchecked Sendable {
         defer { file.abandon() }
         try Task.checkCancellation()
         try body(file.writer)
-        return try file.finish(modified: modified)
+        return try file.finish(modified: modified, entryID: entryID)
     }
 
     /// Creates the file now so that data can arrive asynchronously: nothing is
@@ -261,6 +282,8 @@ final class ExtractionRoot: @unchecked Sendable {
         try ArchivePathPolicy().validate(relativePath)
         let slash = relativePath.lastIndex(of: "/")
         let parent = try directory(slash.map { String(relativePath[..<$0]) } ?? "")
+        var transferred = false
+        defer { if !transferred { close(parent) } }
         let originalName = slash.map { String(relativePath[relativePath.index(after: $0)...]) } ?? relativePath
 
         var name = originalName
@@ -277,6 +300,7 @@ final class ExtractionRoot: @unchecked Sendable {
             name = Self.uniquified(originalName, attempt: attempt + 2)
         }
         if let quarantine { Self.tag(descriptor, quarantine) }
+        transferred = true
         return PendingFile(
             descriptor: descriptor, parent: parent, directory: slash.map { String(relativePath[...$0]) } ?? "",
             originalName: originalName, usedName: name, stats: stats, quarantine: quarantine
@@ -312,9 +336,10 @@ final class ExtractionRoot: @unchecked Sendable {
         deinit { abandon() }
 
         /// Applies the modification time, closes the file and returns the path used.
-        func finish(modified: Int64?) throws -> String {
+        func finish(modified: Int64?, entryID: Int? = nil) throws -> String {
             guard open else { return directory + usedName }
             open = false
+            defer { close(parent) }
             // Attributes that came out of the archive may have carried their own
             // quarantine record: the download's is the only one that counts.
             if let quarantine { ExtractionRoot.tag(writer.descriptor, quarantine) }
@@ -326,13 +351,14 @@ final class ExtractionRoot: @unchecked Sendable {
                 _ = usedName.withCString { unlinkat(parent, $0, 0) }
                 throw ArchiveError.io("close \(originalName)")
             }
-            if usedName != originalName { stats?.addRenamed() }
+            if usedName != originalName { stats?.addRenamed(id: entryID, path: directory + usedName) }
             return directory + usedName
         }
 
         func abandon() {
             guard open else { return }
             open = false
+            defer { close(parent) }
             close(writer.descriptor)
             _ = usedName.withCString { unlinkat(parent, $0, 0) }
         }
@@ -351,6 +377,7 @@ final class ExtractionRoot: @unchecked Sendable {
         }
         let slash = relativePath.lastIndex(of: "/")
         let parent = try directory(slash.map { String(relativePath[..<$0]) } ?? "")
+        defer { close(parent) }
         let name = slash.map { String(relativePath[relativePath.index(after: $0)...]) } ?? relativePath
         let linked = target.withCString { source in
             name.withCString { linkat(rootDescriptor, source, parent, $0, 0) }
@@ -361,6 +388,7 @@ final class ExtractionRoot: @unchecked Sendable {
     /// A folder's own mode and time are applied once its contents are in place.
     func fixUp(_ relativePath: String, mode: mode_t, modified: Int64?) {
         guard let fd = try? directory(relativePath) else { return }
+        defer { close(fd) }
         if mode & 0o777 != 0o755 { _ = fchmod(fd, (mode & 0o777) | 0o600) }
         if let modified {
             var times = [timespec(tv_sec: Int(modified), tv_nsec: 0), timespec(tv_sec: Int(modified), tv_nsec: 0)]
@@ -387,6 +415,7 @@ final class ExtractionRoot: @unchecked Sendable {
         try ArchivePathPolicy().validate(relativePath)
         let slash = relativePath.lastIndex(of: "/")
         let parent = try directory(slash.map { String(relativePath[..<$0]) } ?? "")
+        defer { close(parent) }
         let name = slash.map { String(relativePath[relativePath.index(after: $0)...]) } ?? relativePath
         let rc = name.withCString { symlinkat(target, parent, $0) }
         guard rc == 0 else { throw ArchiveError.entryFailed("create link \(name)") }

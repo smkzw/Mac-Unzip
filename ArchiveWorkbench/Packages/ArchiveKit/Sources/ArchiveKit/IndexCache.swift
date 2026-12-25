@@ -50,7 +50,7 @@ final class IndexCache: @unchecked Sendable {
 
     private func recordURL(_ url: URL, _ version: FileVersion, encoding: LegacyEncodingPreference) -> URL? {
         guard let directory else { return nil }
-        let identity = "\(url.standardizedFileURL.path)|\(version.size)|\(version.mtimeSeconds).\(version.mtimeNanoseconds)|\(version.inode)|\(encoding.rawValue)\n"
+        let identity = "\(url.standardizedFileURL.path)|\(version.size)|\(version.mtimeSeconds).\(version.mtimeNanoseconds)|\(version.device)|\(version.inode)|\(encoding.rawValue)\n"
         let digest = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
         return directory.appendingPathComponent(String(digest.prefix(2))).appendingPathComponent(digest + ".idx")
     }

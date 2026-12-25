@@ -143,21 +143,23 @@ enum EditPlanner {
 /// only then swaps the clone in. The original is replaced by one `rename`, so
 /// it is always either the old file or the new one, never a half-written mix.
 enum EditApplier {
+    private static let commitLock = NSLock()
+
     private struct Journal: Codable {
         let temporary: String
     }
 
     @concurrent
     static func apply(
-        _ edit: PlannedEdit, to original: URL, password: SecurePassword?, encrypting: Bool,
+        _ edit: PlannedEdit, to original: URL, version: FileVersion, password: SecurePassword?, encrypting: Bool,
         keepsHiddenNames: Bool, journalDirectory: URL?
     ) async throws {
-        let temporary = original.deletingLastPathComponent()
-            .appendingPathComponent(".\(original.lastPathComponent).macunzip-edit")
-        _ = temporary.withUnsafeFileSystemRepresentation { $0.map { unlink($0) } ?? -1 }
+        let id = UUID().uuidString
+        let temporary = original.deletingLastPathComponent().appendingPathComponent(".macunzip-edit-\(id)")
+        guard (try? FileVersion(original)) == version else { throw ArchiveError.sourceChanged }
         try clone(original, to: temporary)
 
-        let journal = journalDirectory?.appendingPathComponent("edit-journal.json")
+        let journal = journalDirectory?.appendingPathComponent("edit-journal-\(id).json")
         if let journal {
             try? FileManager.default.createDirectory(at: journal.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? JSONEncoder().encode(Journal(temporary: temporary.path)).write(to: journal, options: .atomic)
@@ -199,7 +201,11 @@ enum EditApplier {
             }
             // The replacement keeps the quarantine record of the download.
             if let quarantine = Quarantine.value(of: original) { Quarantine.set(temporary.path, quarantine) }
-            let problem = replace(temporary, original)
+            try Task.checkCancellation()
+            let problem = try commitLock.withLock {
+                guard (try? FileVersion(original)) == version else { throw ArchiveError.sourceChanged }
+                return replace(temporary, original)
+            }
             guard problem == 0 else { throw ArchiveError.io(String(cString: strerror(problem))) }
             if let journal { try? FileManager.default.removeItem(at: journal) }
         } catch {
@@ -212,11 +218,15 @@ enum EditApplier {
     /// Removes what an interrupted edit left behind.
     static func recover(journalDirectory: URL?) {
         guard let journalDirectory else { return }
-        let journal = journalDirectory.appendingPathComponent("edit-journal.json")
-        guard let data = try? Data(contentsOf: journal),
-              let record = try? JSONDecoder().decode(Journal.self, from: data) else { return }
-        _ = URL(fileURLWithPath: record.temporary).withUnsafeFileSystemRepresentation { $0.map { unlink($0) } ?? -1 }
-        try? FileManager.default.removeItem(at: journal)
+        let journals = (try? FileManager.default.contentsOfDirectory(at: journalDirectory, includingPropertiesForKeys: nil)) ?? []
+        for journal in journals {
+            let name = journal.lastPathComponent
+            guard name == "edit-journal.json" || (name.hasPrefix("edit-journal-") && name.hasSuffix(".json")),
+                  let data = try? Data(contentsOf: journal),
+                  let record = try? JSONDecoder().decode(Journal.self, from: data) else { continue }
+            _ = unlink(record.temporary)
+            try? FileManager.default.removeItem(at: journal)
+        }
     }
 
     private static func replace(_ from: URL, _ to: URL) -> Int32 {

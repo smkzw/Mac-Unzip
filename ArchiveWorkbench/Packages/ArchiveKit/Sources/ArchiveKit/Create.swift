@@ -79,22 +79,19 @@ enum ArchiveCreator {
     static func create(_ request: CreationRequest, progress: ProgressHandler?) async throws -> CreationResult {
         try validate(request)
         let stem = Self.freeStem(for: request)
-        do {
-            if request.format.supportsPassword {
-                return try await throughSevenZip(request, stem: stem, progress: progress)
-            }
-            return try throughLibarchive(request, stem: stem, progress: progress)
-        } catch {
-            for url in Self.temporaryFiles(in: request.folder, stem: stem) {
-                _ = url.withUnsafeFileSystemRepresentation { $0.map { unlink($0) } ?? -1 }
-            }
-            throw error
+        let work = request.folder.appendingPathComponent(".macunzip-tmp-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { TreeRemoval.remove(work) }
+        let temporary = work.appendingPathComponent(stem).appendingPathExtension(request.format.fileExtension)
+        if request.format.supportsPassword {
+            return try await throughSevenZip(request, temporary: temporary, progress: progress)
         }
+        return try throughLibarchive(request, temporary: temporary, progress: progress)
     }
 
     private static func validate(_ request: CreationRequest) throws {
         guard !request.inputs.isEmpty else { throw ArchiveError.createRejected("nothing to archive") }
-        guard !request.name.isEmpty else { throw ArchiveError.createRejected("missing name") }
+        guard !request.name.isEmpty, !request.name.contains("/"), !request.name.utf8.contains(0) else { throw ArchiveError.createRejected("missing name") }
         for input in request.inputs {
             guard Self.exists(input) else {
                 throw ArchiveError.createRejected("missing input \(input.lastPathComponent)")
@@ -138,18 +135,36 @@ enum ArchiveCreator {
         return [base, URL(fileURLWithPath: base.path + ".001")]
     }
 
-    private static func temporaryFiles(in folder: URL, stem: String) -> [URL] {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [] }
-        return names.filter { $0 == ".\(stem).macunzip-tmp" || $0.hasPrefix(".\(stem).macunzip-tmp.") }
-            .map { folder.appendingPathComponent($0) }
+    /// Validate the exact names that will be delivered, including .1000 and beyond.
+    static func orderedVolumes(_ files: [URL], base: URL) throws -> [URL] {
+        let ordered = files.sorted { (Int($0.pathExtension) ?? 0) < (Int($1.pathExtension) ?? 0) }
+        guard !ordered.isEmpty else { throw ArchiveError.createRejected("no output") }
+        for (index, file) in ordered.enumerated() {
+            guard file.lastPathComponent == base.lastPathComponent + String(format: ".%03d", index + 1) else {
+                throw ArchiveError.createRejected("invalid volume set")
+            }
+        }
+        return ordered
     }
 
     // MARK: ZIP / 7z through 7-Zip
 
+    private static func sidecarNames(_ inputs: [URL]) -> Set<String> {
+        var sidecars = Set<String>()
+        for input in inputs {
+            if input.lastPathComponent.hasPrefix("._") { sidecars.insert(input.lastPathComponent) }
+            for item in TreeWalk.items(in: input) {
+                let name = (item.path as NSString).lastPathComponent
+                if name.hasPrefix("._") { sidecars.insert(name) }
+            }
+        }
+        return sidecars
+    }
+
     private static func throughSevenZip(
-        _ request: CreationRequest, stem: String, progress: ProgressHandler?
+        _ request: CreationRequest, temporary: URL, progress: ProgressHandler?
     ) async throws -> CreationResult {
-        let temporary = request.folder.appendingPathComponent(".\(stem).macunzip-tmp")
+        let work = temporary.deletingLastPathComponent()
         var arguments = [
             "a", request.format == .zip ? "-tzip" : "-t7z", "-mx=\(min(max(request.level, 0), 9))",
             "-snl", "-y", "-bso0", "-bsp1", "-sccUTF-8",
@@ -166,30 +181,47 @@ enum ArchiveCreator {
         // itself is never on the command line.
         if request.password != nil { arguments.append("-p") }
         if let volumes = request.volumeMegabytes { arguments.append("-v\(volumes)m") }
-        if request.excludeMetadata {
-            arguments += ["-xr!.DS_Store", "-xr!._*", "-xr!__MACOSX"]
-        }
         let (directory, names) = try relativeInputs(request.inputs)
+        let literal = names.contains { $0.contains("?") || $0.contains("*") }
+        if literal { arguments.append("-spd") }
+        arguments.append("-xr!" + work.lastPathComponent)
+        if request.excludeMetadata {
+            arguments += ["-xr!.DS_Store", "-xr!__MACOSX"]
+            if literal {
+                // -spd also disables wildcards in exclusion rules. Supply the
+                // actual sidecar names for this uncommon case.
+                arguments += sidecarNames(request.inputs).map { "-xr!" + $0 }
+            } else { arguments.append("-xr!._*") }
+        }
         arguments += ["--", temporary.path] + names
 
         let result = try await SevenZip.run(
             .init(arguments: arguments, password: request.password, directory: directory, progress: Self.percent(progress))
         )
         _ = try SevenZip.outcome(result, password: request.password, allowPartial: false)
-        let volumes = Self.temporaryFiles(in: request.folder, stem: stem).sorted { $0.path < $1.path }
-        guard !volumes.isEmpty else { throw ArchiveError.createRejected("no output") }
+        let volumes = try request.volumeMegabytes == nil ? [temporary] : orderedVolumes(
+            FileManager.default.contentsOfDirectory(at: work, includingPropertiesForKeys: nil), base: temporary
+        )
 
         // Read it back: a broken or, worse, unencrypted archive must not be published.
         let problems = try await SevenZip.test(volumes[0], password: request.password)
         guard problems.isEmpty else { throw ArchiveError.createRejected(problems.joined(separator: "; ")) }
-        if request.password != nil {
+        if request.password != nil || literal {
             let listing = try await SevenZip.list(volumes[0], password: request.password)
-            guard listing.entries.contains(where: { !$0.isDirectory }), listing.entries.allSatisfy({ $0.isDirectory || $0.isEncrypted }) else {
-                throw ArchiveError.createRejected("encryption")
+            if literal {
+                guard listing.entries.allSatisfy({ entry in
+                    names.contains { entry.path == $0 || entry.path.hasPrefix($0 + "/") }
+                }) else { throw ArchiveError.createRejected("unexpected archive member") }
+            }
+            if request.password != nil {
+                guard listing.entries.contains(where: { !$0.isDirectory }), listing.entries.allSatisfy({ $0.isDirectory || $0.isEncrypted }) else {
+                    throw ArchiveError.createRejected("encryption")
+                }
             }
         }
 
-        let final = try publish(volumes, request: request, stem: stem)
+        try Task.checkCancellation()
+        let final = try publish(volumes, in: request.folder)
         let bytes = final.reduce(UInt64(0)) { $0 + ((try? FileVersion($1).size) ?? 0) }
         return CreationResult(archives: final, bytes: bytes)
     }
@@ -202,15 +234,10 @@ enum ArchiveCreator {
     }
 
     /// Moves the temporary volumes to their final names, exclusively.
-    private static func publish(_ volumes: [URL], request: CreationRequest, stem: String) throws -> [URL] {
+    private static func publish(_ volumes: [URL], in folder: URL) throws -> [URL] {
         var final: [URL] = []
-        for (index, source) in volumes.enumerated() {
-            let destination: URL
-            if volumes.count == 1 {
-                destination = request.folder.appendingPathComponent(stem).appendingPathExtension(request.format.fileExtension)
-            } else {
-                destination = request.folder.appendingPathComponent("\(stem).\(request.format.fileExtension).\(String(format: "%03d", index + 1))")
-            }
+        for source in volumes {
+            let destination = folder.appendingPathComponent(source.lastPathComponent)
             let problem = renameExclusive(source, to: destination)
             guard problem == 0 else {
                 for url in final { _ = url.withUnsafeFileSystemRepresentation { $0.map { unlink($0) } ?? -1 } }
@@ -224,17 +251,15 @@ enum ArchiveCreator {
     // MARK: TAR family through libarchive
 
     private static func throughLibarchive(
-        _ request: CreationRequest, stem: String, progress: ProgressHandler?
+        _ request: CreationRequest, temporary: URL, progress: ProgressHandler?
     ) throws -> CreationResult {
-        let name = "\(stem).\(request.format.fileExtension)"
-        let temporary = request.folder.appendingPathComponent(".\(name).macunzip-tmp")
-        let final = request.folder.appendingPathComponent(name)
-        _ = temporary.withUnsafeFileSystemRepresentation { $0.map { unlink($0) } ?? -1 }
+        let final = request.folder.appendingPathComponent(temporary.lastPathComponent)
         try Task.checkCancellation()
         try TarWriter.write(request, to: temporary, progress: progress)
         // Reading the whole archive back proves it is complete and well-formed.
         let listing = try TarReader.list(url: temporary)
         guard !listing.entries.isEmpty || request.inputs.isEmpty else { throw ArchiveError.createRejected("empty archive") }
+        try Task.checkCancellation()
         let problem = renameExclusive(temporary, to: final)
         guard problem == 0 else {
             _ = temporary.withUnsafeFileSystemRepresentation { $0.map { unlink($0) } ?? -1 }
@@ -314,6 +339,7 @@ enum TarWriter {
         archive_read_disk_set_behavior(disk, ARCHIVE_READDISK_NO_ACL | ARCHIVE_READDISK_NO_FFLAGS)
         var lastReport = Date.distantPast
         let base = try ArchiveCreator.relativeInputs(request.inputs).directory.standardizedFileURL.path
+        let work = url.deletingLastPathComponent().lastPathComponent
 
         for input in request.inputs {
             try Task.checkCancellation()
@@ -329,6 +355,8 @@ enum TarWriter {
                 guard status == ARCHIVE_OK || status == ARCHIVE_WARN else {
                     throw ArchiveError.io(libarchiveMessage(disk))
                 }
+                if let path = archive_entry_pathname(entry),
+                   (String(cString: path) as NSString).lastPathComponent == work { continue }
                 if !(request.excludeMetadata && Self.isMetadata(entry)) {
                     try storeRelativeName(entry, under: base)
                     try copy(entry, to: archive, from: disk)

@@ -92,6 +92,27 @@ enum Quarantine {
 
 /// Descriptor-relative directory traversal: never follows a symlink.
 enum TreeWalk {
+    /// Foundation may hide AppleDouble files even when hidden files are requested.
+    static func children(in folder: URL) throws -> [URL] {
+        let fd = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw ArchiveError.io("open directory") }
+        guard let stream = fdopendir(fd) else { close(fd); throw ArchiveError.io("read directory") }
+        defer { closedir(stream) }
+        var children: [URL] = []
+        while true {
+            errno = 0
+            guard let entry = readdir(stream) else {
+                guard errno == 0 else { throw ArchiveError.io("read directory") }
+                return children
+            }
+            var bytes = entry.pointee.d_name
+            let name = withUnsafePointer(to: &bytes) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN) + 1) { String(cString: $0) }
+            }
+            if name != ".", name != ".." { children.append(folder.appendingPathComponent(name, isDirectory: false)) }
+        }
+    }
+
     struct Item {
         /// Path below the walked folder.
         let path: String
@@ -110,17 +131,11 @@ enum TreeWalk {
         folder.withUnsafeFileSystemRepresentation { path in
             guard let path else { return }
             let root = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard root >= 0, let stream: UnsafeMutablePointer<DIR> = fdopendir(dup(root)) else {
-                if root >= 0 { close(root) }
-                return
-            }
-            var pending: [(fd: Int32, stream: UnsafeMutablePointer<DIR>, prefix: String)] = [(root, stream, "")]
-            while let (fd, directory, prefix) = pending.popLast() {
-                defer {
-                    closedir(directory)
-                    close(fd)
-                }
-                rewinddir(directory)
+            guard root >= 0 else { return }
+            // Visit one child at a time. A wide tree must not hold every sibling open.
+            func visit(_ fd: Int32, prefix: String) {
+                guard let directory = fdopendir(fd) else { close(fd); return }
+                defer { closedir(directory) }
                 while let entry = readdir(directory) {
                     var name = entry.pointee.d_name
                     let fileName = withUnsafePointer(to: &name) {
@@ -134,13 +149,7 @@ enum TreeWalk {
                     case S_IFDIR:
                         items.append(Item(path: relative, isDirectory: true, isSymlink: false, linkTarget: nil, size: 0))
                         let child = fileName.withCString { openat(fd, $0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
-                        if child >= 0 {
-                            if let childStream: UnsafeMutablePointer<DIR> = fdopendir(dup(child)) {
-                                pending.append((child, childStream, relative))
-                            } else {
-                                close(child)
-                            }
-                        }
+                        if child >= 0 { visit(child, prefix: relative) }
                     case S_IFLNK:
                         if removingLinks {
                             _ = fileName.withCString { unlinkat(fd, $0, 0) }
@@ -158,6 +167,7 @@ enum TreeWalk {
                     }
                 }
             }
+            visit(root, prefix: "")
         }
         return items
     }

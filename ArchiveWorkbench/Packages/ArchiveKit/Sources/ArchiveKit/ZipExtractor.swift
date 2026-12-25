@@ -230,7 +230,7 @@ enum ParallelExtractor {
                         stats.setCurrentEntry(entry.path)
                         if case .folder = job {
                             do {
-                                _ = try root.directory(entry.path)
+                                try root.ensureDirectory(entry.path)
                             } catch {
                                 ParallelExtractor.record(error, path: entry.path, encrypted: false, stats: stats, fatal: fatal)
                             }
@@ -239,7 +239,7 @@ enum ParallelExtractor {
                         if entry.size < Self.smallFileBytes { await creators.enter() }
                         do {
                             try Task.checkCancellation()
-                            try root.write(entry.path, mode: mode(entry), modified: entry.modified, stats: stats) { writer in
+                            try root.write(entry.path, entryID: entry.id, mode: mode(entry), modified: entry.modified, stats: stats) { writer in
                                 try write(entry, writer)
                             }
                             stats.addFile()
