@@ -63,6 +63,16 @@ enum AppPreferences {
         }
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Key.sort) }
     }
+
+    /// Removes all configurable preference keys, returning every control to its default value.
+    static func resetAll() {
+        for key in [
+            Key.extractionDestination, Key.revealAfterExtraction, Key.createFormat, Key.createLevel,
+            Key.createEncryptNames, Key.showPreview, Key.viewMode, Key.sort,
+        ] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
 }
 
 /// Where the Extract button sends an archive or a selection.

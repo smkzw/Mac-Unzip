@@ -119,4 +119,14 @@ final class FileTypeTests: XCTestCase {
             XCTAssertEqual(strings["NSServices.0.NSMenuItem.default"], service, language)
         }
     }
+
+    func testDefaultAppFormatLabelsAreReadableAndUnique() {
+        let labels = ArchiveFileTypes.contentTypes.map(ArchiveFileTypes.formatLabel(for:))
+        XCTAssertEqual(labels.count, ArchiveFileTypes.contentTypes.count)
+        for label in labels {
+            XCTAssertFalse(label.isEmpty)
+            XCTAssertFalse(label.hasPrefix("dyn."), "unexpected dynamic identifier label: \(label)")
+        }
+        XCTAssertEqual(Set(labels).count, labels.count, "duplicate format chip labels: \(labels)")
+    }
 }

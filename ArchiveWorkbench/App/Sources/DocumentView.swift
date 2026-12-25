@@ -15,19 +15,17 @@ struct DocumentView: View {
     var body: some View {
         @Bindable var session = session
         HStack(spacing: 0) {
-            // The list keeps room for its columns whatever the pane takes.
             content
                 .frame(minWidth: 300)
             if session.showsPreview {
-                PaneHandle { session.paneWidth = min(520, max(280, session.paneWidth + $0)) }
-                    .frame(width: 8)
-                // A panel of the family's, the way the panels of its windows are: the surface, edged, from the
-                // bar to the bottom of the window, a gap of the paper between it and what stands beside it.
+                PaneHandle { session.resizePane(byDragDelta: $0) }
+                    .frame(width: 10)
                 InspectorPane(session: session)
                     .frame(width: paneWidth)
                     .pane()
             }
         }
+        .padding(Theme.outerPadding)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay {
             if session.lock != nil { LockView(session: session) }
@@ -47,7 +45,7 @@ struct DocumentView: View {
     /// The pane keeps the width it was given while the window has room for it.
     /// A narrow window leaves the list its 300 and the pane the rest.
     private var paneWidth: CGFloat {
-        width == 0 ? session.paneWidth : min(session.paneWidth, max(280, width - 8 - 300))
+        width == 0 ? session.paneWidth : min(session.paneWidth, max(280, width - Theme.outerPadding * 2 - 10 - 300))
     }
 
     private var content: some View {
@@ -58,10 +56,6 @@ struct DocumentView: View {
             list
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // The list runs to the bottom of the window, as the panels of the family's windows do: nothing under it.
-        .padding(.leading, 16)
-        .padding(.trailing, session.showsPreview ? 0 : 16)
-        .padding(.top, 12)
     }
 
     /// The list is an AppKit table, which draws over anything stacked with it:
@@ -320,10 +314,13 @@ struct Crumbs: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "doc.zipper")
+                            .font(.system(size: 12, weight: .medium))
                         Text(session.name)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            .frame(maxWidth: 240)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Theme.ink3)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -331,6 +328,9 @@ struct Crumbs: View {
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .frame(maxWidth: 260, alignment: .leading)
                 .foregroundStyle(Theme.ink2)
                 .help(L("跳到某一层文件夹"))
 
@@ -386,7 +386,7 @@ private struct CrumbButtonStyle: ButtonStyle {
             .foregroundStyle(hovering ? Theme.ink : Theme.ink2)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(hovering ? Theme.surface3 : .clear, in: .rect(cornerRadius: 6))
+            .background(hovering ? Theme.rowHover : .clear, in: .rect(cornerRadius: Theme.radiusSM))
             .contentShape(.rect)
             .onHover { hovering = $0 }
     }
@@ -432,8 +432,8 @@ private struct PaneHandle: NSViewRepresentable {
 
         override func draw(_ dirtyRect: NSRect) {
             guard hovering || dragging else { return }
-            Theme.ns("accentLine").setFill()
-            NSBezierPath(roundedRect: NSRect(x: 3, y: 0, width: 2, height: bounds.height), xRadius: 1, yRadius: 1).fill()
+            Theme.ns("accent").setFill()
+            NSBezierPath(roundedRect: NSRect(x: 4, y: 8, width: 2, height: max(0, bounds.height - 16)), xRadius: 1, yRadius: 1).fill()
         }
 
         override func viewDidChangeEffectiveAppearance() {
@@ -515,14 +515,13 @@ struct LockView: View {
 
     var body: some View {
         ZStack {
-            // A color rather than a material: it has to hide the list, which is an AppKit view.
-            Rectangle().fill(Theme.paper.opacity(0.94)).ignoresSafeArea()
+            Rectangle().fill(Theme.canvas.opacity(0.88)).ignoresSafeArea()
             VStack(spacing: 12) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 24))
                     .foregroundStyle(Theme.ink3)
                     .frame(width: 64, height: 64)
-                    .background(Theme.surface2, in: .circle)
+                    .background(Theme.dataSubtle, in: .circle)
                 Text(L("需要密码"))
                     .font(Theme.title)
                 Text(subtitle)
@@ -546,10 +545,7 @@ struct LockView: View {
                 .padding(.top, 6)
             }
             .padding(26)
-            .background(Theme.surface, in: .rect(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
-            // It floats over the content, so it is one of the things that has a shade under it.
-            .shadow(color: Theme.shadow.opacity(0.30), radius: 28, y: 10)
+            .glassCard(radius: Theme.radiusLG)
             .frame(maxWidth: 420)
         }
     }
@@ -603,7 +599,7 @@ struct ToastView: View {
     }
 
     private var ground: Color { isWarning ? Theme.risk : Theme.ink }
-    private var ink: Color { isWarning ? Color.white : Theme.surface }
+    private var ink: Color { isWarning ? Theme.inkOnAccent : Theme.canvas }
 
     var body: some View {
         HStack(spacing: 8) {

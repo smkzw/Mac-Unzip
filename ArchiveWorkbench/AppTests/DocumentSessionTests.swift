@@ -552,4 +552,63 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertNil(started.failure)
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("a.zip").path))
     }
+
+    func testResolveOpenActionHandlesFolderFilesNestedAndMixed() async throws {
+        let source = root.appendingPathComponent("bundle", isDirectory: true)
+        let sub = source.appendingPathComponent("sub", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try Data("hello".utf8).write(to: source.appendingPathComponent("note.txt"))
+        try Data("nested".utf8).write(to: sub.appendingPathComponent("inner.txt"))
+        let nestedZip = try await app.engine.create(CreationRequest(folder: source, name: "child", format: .zip, inputs: [sub])).archives[0]
+        XCTAssertTrue(FileManager.default.fileExists(atPath: nestedZip.path))
+        let archive = try await app.engine.create(CreationRequest(folder: root, name: "bundle", format: .zip, inputs: [source])).archives[0]
+
+        let session = try await opened(archive)
+        let topFolder = try XCTUnwrap(session.rows.first { $0.name == "bundle" }?.id)
+        XCTAssertEqual(session.resolveOpenAction(for: []), .none)
+        XCTAssertEqual(session.resolveOpenAction(for: [topFolder]), .enterFolder(topFolder))
+
+        session.enter(topFolder)
+        try await settle("entering bundle", until: { session.rows.count == 3 })
+        let subID = try XCTUnwrap(session.rows.first { $0.name == "sub" }?.id)
+        let noteID = try XCTUnwrap(session.rows.first { $0.name == "note.txt" }?.id)
+        let childZipID = try XCTUnwrap(session.rows.first { $0.name == "child.zip" }?.id)
+
+        XCTAssertEqual(session.resolveOpenAction(for: [subID]), .enterFolder(subID))
+        XCTAssertEqual(session.resolveOpenAction(for: [noteID]), .unpackFiles([noteID]))
+        XCTAssertEqual(session.resolveOpenAction(for: [childZipID]), .openNested(childZipID))
+        XCTAssertEqual(session.resolveOpenAction(for: [subID, noteID]), .unpackFiles([noteID]))
+        XCTAssertEqual(session.resolveOpenAction(for: [topFolder, subID]), .none)
+    }
+
+    func testRightPaneResizeDragDirectionAndClamping() async throws {
+        let session = try await opened(try await fixture("resize"))
+        XCTAssertEqual(session.paneWidth, 340)
+        session.resizePane(byDragDelta: -60) // drag left widens right pane
+        XCTAssertEqual(session.paneWidth, 400)
+        session.resizePane(byDragDelta: 50) // drag right narrows right pane
+        XCTAssertEqual(session.paneWidth, 350)
+        session.resizePane(byDragDelta: -500)
+        XCTAssertEqual(session.paneWidth, 520)
+        session.resizePane(byDragDelta: 500)
+        XCTAssertEqual(session.paneWidth, 280)
+    }
+
+    func testResetAllPreferencesRestoresDefaults() {
+        AppPreferences.Destination.set(.folder(URL(fileURLWithPath: "/tmp/custom-out", isDirectory: true)))
+        AppPreferences.revealAfterExtraction = true
+        UserDefaults.standard.set(CreationRequest.Format.sevenZip.rawValue, forKey: AppPreferences.Key.createFormat)
+        AppPreferences.showPreview = true
+        AppPreferences.viewMode = .gallery
+        AppPreferences.sort = SortRule(key: .size, ascending: false)
+
+        AppPreferences.resetAll()
+
+        XCTAssertEqual(AppPreferences.Destination.current, .besideArchive)
+        XCTAssertFalse(AppPreferences.revealAfterExtraction)
+        XCTAssertEqual(CreationRequest.Format.current, .zip)
+        XCTAssertFalse(AppPreferences.showPreview)
+        XCTAssertEqual(AppPreferences.viewMode, .list)
+        XCTAssertEqual(AppPreferences.sort, SortRule())
+    }
 }

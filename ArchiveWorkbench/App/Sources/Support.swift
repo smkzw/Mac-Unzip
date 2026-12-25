@@ -96,6 +96,13 @@ enum Icons {
     @MainActor static let appIcon: NSImage =
         Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap { NSImage(contentsOf: $0) } ?? NSApp.applicationIconImage
 
+    /// Actual Finder icon for a path on disk (correctly shows folder icons).
+    static func fileIcon(at url: URL) -> NSImage {
+        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        icon.size = NSSize(width: 22, height: 22)
+        return icon
+    }
+
     /// `key` is an extension, or "folder" / "alias" / "unsafe".
     static func icon(_ key: String) -> NSImage {
         lock.lock()
@@ -138,6 +145,32 @@ enum ArchiveFileTypes {
         }
         return types
     }()
+
+    /// Readable short label for each default-app format chip.
+    static func formatLabel(for type: UTType) -> String {
+        if type == .zip { return "ZIP" }
+        if type == .gzip { return "GZ" }
+        switch type.preferredFilenameExtension?.lowercased() {
+        case "tar": return "TAR"
+        case "7z": return "7Z"
+        case "rar": return "RAR"
+        case "zipx": return "ZIPX"
+        case "zst", "zstd": return "ZST"
+        case "tgz": return "TAR.GZ"
+        case "bz2", "bzip2": return "BZ2"
+        case "tbz2", "tbz": return "TAR.BZ2"
+        case "xz": return "XZ"
+        case "txz": return "TAR.XZ"
+        case "dmg": return "DMG"
+        case "iso": return "ISO"
+        case "cab": return "CAB"
+        case "xar": return "XAR"
+        case "jar": return "JAR"
+        case "001": return L("分卷 (.001)")
+        case let ext?: return ext.uppercased()
+        case nil: return type.localizedDescription ?? type.identifier
+        }
+    }
 
     static func isArchive(_ url: URL) -> Bool {
         extensions.contains(url.pathExtension.lowercased())

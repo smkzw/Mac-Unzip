@@ -1,132 +1,241 @@
 #!/usr/bin/env python3
-"""Write the app's colour sets from the family's design tokens.
+"""Generate Xcode sRGB color sets from the unified Visual KV v1.0 JSON tokens.
 
-Mac 解霸 is one of a family of apps that share one look: a paper background,
-white surfaces on it, one warm gray for text, and a single amber accent. The
-tokens live in the stylesheet of the reference app (MedDRA Browser), in its
-`:root` block for light and its dark block beside it. This reads both and
-writes one colour set per colour into the app's asset catalog, with the dark
-look as the set's dark appearance, so the app follows the system's appearance
-on its own.
+Default token source:
+  1. /Users/smkzw/.orca/bots/app/memory/design-tokens.json (family master)
+  2. ArchiveWorkbench/Config/design-tokens.json (local fallback mirror)
 
-The interface then names colours by meaning (`Theme.paper`, `Theme.accent`),
-and no value is written anywhere else in the app.
+Pass --tokens <path> to read from an explicit token file.
 
-usage: python3 Scripts/make_theme.py /path/to/frontend/src/styles.css
+Usage:
+  python3 ArchiveWorkbench/Scripts/make_theme.py [--tokens /path/to/design-tokens.json]
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
-import sys
+import shutil
 from pathlib import Path
+from typing import Any
 
-CATALOG = Path(__file__).resolve().parents[1] / "App/Resources/Assets.xcassets"
-# A colour only the reference app has (the levels of its hierarchy).
-LEFT_OUT = ("lv-", "scrim")
+ROOT = Path(__file__).resolve().parents[1]
+CATALOG = ROOT / "App/Resources/Assets.xcassets"
+MASTER_TOKENS = Path("/Users/smkzw/.orca/bots/app/memory/design-tokens.json")
+MIRROR_TOKENS = ROOT / "Config/design-tokens.json"
+
+OBSOLETE_COLORSETS = (
+    "paper",
+    "paper2",
+    "surface",
+    "surface2",
+    "surface3",
+    "accentFillTop",
+    "accentFillBottom",
+    "focus",
+    "wash",
+)
 
 
-def blocks(css: str) -> tuple[dict[str, str], dict[str, str]]:
-    def tokens(selector: str) -> dict[str, str]:
-        found = re.search(re.escape(selector) + r"\s*\{(.*?)\n\}", css, re.S)
-        if not found:
-            raise SystemExit(f"make_theme: no `{selector} {{ … }}` block in the stylesheet")
-        return dict(re.findall(r"--([a-z0-9-]+)\s*:\s*([^;]+);", found.group(1)))
+def parse_color(value: Any) -> dict[str, str]:
+    """Convert #RGB, #RRGGBB, rgba(r,g,b,a), or [r,g,b] into Xcode sRGB components."""
+    if isinstance(value, list) and len(value) == 3:
+        r, g, b = (int(channel) for channel in value)
+        return {
+            "red": f"0x{r:02X}",
+            "green": f"0x{g:02X}",
+            "blue": f"0x{b:02X}",
+            "alpha": "1.000",
+        }
 
-    return tokens(":root"), tokens(':root[data-theme="dark"]')
+    if not isinstance(value, str):
+        raise SystemExit(f"make_theme: unsupported color value: {value!r}")
 
-
-def components(value: str) -> dict[str, str] | None:
-    """An sRGB colour as the components of a colour set; None for anything else."""
-    value = value.strip()
-    short = re.fullmatch(r"#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])", value)
+    text = value.strip()
+    short = re.fullmatch(r"#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])", text)
     if short:
-        value = "#" + "".join(digit * 2 for digit in short.groups())
-    hex6 = re.fullmatch(r"#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})", value)
-    rgba = re.fullmatch(r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)", value)
-    # The way a color set writes a channel: `0xF3`. Written `F3`, the compiler
-    # takes the digits for something else, and the app is drawn in the wrong color.
+        text = "#" + "".join(digit * 2 for digit in short.groups())
+
+    hex6 = re.fullmatch(r"#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})", text)
     if hex6:
-        channels, alpha = ["0x" + channel.upper() for channel in hex6.groups()], "1.000"
-    elif rgba:
-        channels = [f"0x{int(channel):02X}" for channel in rgba.groups()[:3]]
-        alpha = f"{float(rgba.group(4)):.3f}"
-    else:
-        return None
-    return dict(zip(("red", "green", "blue"), channels)) | {"alpha": alpha}
+        r, g, b = (channel.upper() for channel in hex6.groups())
+        return {
+            "red": f"0x{r}",
+            "green": f"0x{g}",
+            "blue": f"0x{b}",
+            "alpha": "1.000",
+        }
+
+    rgba = re.fullmatch(
+        r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)", text
+    )
+    if rgba:
+        r, g, b = (int(channel) for channel in rgba.groups()[:3])
+        alpha = float(rgba.group(4))
+        return {
+            "red": f"0x{r:02X}",
+            "green": f"0x{g:02X}",
+            "blue": f"0x{b:02X}",
+            "alpha": f"{alpha:.3f}",
+        }
+
+    raise SystemExit(f"make_theme: could not parse color string: {value!r}")
 
 
-def name_of(token: str) -> str:
-    """`paper-2` as one word: `paper2`."""
-    head, *rest = token.split("-")
-    return head + "".join(part.capitalize() for part in rest)
+def write_colorset(
+    name: str, light: dict[str, str], dark: dict[str, str] | None = None
+) -> None:
+    def entry(components: dict[str, str], is_dark: bool) -> dict[str, Any]:
+        item: dict[str, Any] = {
+            "idiom": "universal",
+            "color": {
+                "color-space": "srgb",
+                "components": components,
+            },
+        }
+        if is_dark:
+            item["appearances"] = [{"appearance": "luminosity", "value": "dark"}]
+        return item
 
+    colors = [entry(light, False)]
+    if dark is not None:
+        colors.append(entry(dark, True))
 
-def write(name: str, light: dict[str, str], dark: dict[str, str] | None = None) -> None:
-    def entry(colors: dict[str, str], dark_look: bool) -> dict:
-        entry = {"idiom": "universal", "color": {"color-space": "srgb", "components": colors}}
-        if dark_look:
-            entry["appearances"] = [{"appearance": "luminosity", "value": "dark"}]
-        return entry
-
-    # Without a dark look the colour is the same in both.
-    looks = [entry(light, False)] + ([entry(dark, True)] if dark else [])
-    contents = {"colors": looks, "info": {"author": "xcode", "version": 1}}
+    contents = {"colors": colors, "info": {"author": "xcode", "version": 1}}
     folder = CATALOG / f"{name}.colorset"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "Contents.json").write_text(json.dumps(contents, indent=2, separators=(",", " : ")) + "\n", encoding="utf-8")
+    (folder / "Contents.json").write_text(
+        json.dumps(contents, indent=2, separators=(",", " : ")) + "\n",
+        encoding="utf-8",
+    )
+
+
+def get_path(obj: dict[str, Any], path: str) -> Any:
+    current: Any = obj
+    for part in path.split("."):
+        if isinstance(current, list):
+            current = current[int(part)]
+        else:
+            current = current[part]
+    return current
+
+
+def resolve_token_file(explicit: str | None) -> Path:
+    if explicit:
+        path = Path(explicit).expanduser().resolve()
+        if not path.is_file():
+            raise SystemExit(f"make_theme: token file not found: {path}")
+        return path
+    if MASTER_TOKENS.is_file():
+        return MASTER_TOKENS
+    if MIRROR_TOKENS.is_file():
+        return MIRROR_TOKENS
+    raise SystemExit(
+        f"make_theme: neither {MASTER_TOKENS} nor {MIRROR_TOKENS} exists"
+    )
+
+
+def build_mapping(tokens: dict[str, Any]) -> tuple[dict[str, tuple[Any, Any]], dict[str, Any]]:
+    light = tokens["themes"]["light"]
+    dark = tokens["themes"]["dark"]
+    brand = tokens["brandFamily"]
+
+    def pair(path: str) -> tuple[Any, Any]:
+        return get_path(light, path), get_path(dark, path)
+
+    dual: dict[str, tuple[Any, Any]] = {
+        # Surfaces
+        "canvas": pair("bg.canvas"),
+        "dataSurface": pair("bg.dataSurface"),
+        "dataSubtle": pair("bg.dataSubtle"),
+        "elevated": pair("bg.elevated"),
+        # Glass
+        "chromeBg": pair("glass.chromeBg"),
+        "glassCardTop": pair("glass.cardGradient.0"),
+        "glassCardMid": pair("glass.cardGradient.1"),
+        "glassCardBottom": pair("glass.cardGradient.2"),
+        "glassThin": pair("glass.thinBg"),
+        "rimBorder": pair("glass.rimBorder"),
+        "specularHighlight": pair("glass.specularHighlight"),
+        # Borders
+        "line": pair("border.subtle"),
+        "lineStrong": pair("border.strong"),
+        "divider": pair("border.divider"),
+        # Ink
+        "ink": pair("ink.primary"),
+        "ink2": pair("ink.body"),
+        "ink3": pair("ink.muted"),
+        "ink4": pair("ink.tertiary"),
+        # Interactive (Deep Cobalt Blue)
+        "accent": pair("interactive.primary"),
+        "AccentColor": pair("interactive.primary"),
+        "accentHover": pair("interactive.primaryHover"),
+        "accentActive": pair("interactive.primaryActive"),
+        "inkOnAccent": pair("interactive.onPrimary"),
+        "accentSoft": pair("interactive.tint"),
+        "accentLine": pair("interactive.focusRing"),
+        "focusRing": pair("interactive.focusRing"),
+        "rowHover": pair("interactive.rowHover"),
+        "rowSelected": pair("interactive.rowSelected"),
+        # Semantic alerts (warm red/orange reserved)
+        "risk": pair("semantic.p0.fg"),
+        "riskSoft": pair("semantic.p0.bg"),
+        "riskLine": pair("semantic.p0.border"),
+        "high": pair("semantic.p1.fg"),
+        "highSoft": pair("semantic.p1.bg"),
+        "highLine": pair("semantic.p1.border"),
+        "warn": pair("semantic.p2.fg"),
+        "warnSoft": pair("semantic.p2.bg"),
+        "warnLine": pair("semantic.p2.border"),
+        "info": pair("semantic.p3.fg"),
+        "infoSoft": pair("semantic.p3.bg"),
+        "infoLine": pair("semantic.p3.border"),
+        "ok": pair("semantic.ok.fg"),
+        "okSoft": pair("semantic.ok.bg"),
+        "okLine": pair("semantic.ok.border"),
+        # Ambient & track
+        "shadow": pair("shadow.rgb"),
+        "well": pair("border.subtle"),
+    }
+
+    universal: dict[str, Any] = {
+        "brandAnchor": brand["brandAnchor"],
+    }
+    return dual, universal
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        raise SystemExit(__doc__)
-    light, dark = blocks(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    parser = argparse.ArgumentParser(
+        description="Generate Assets.xcassets color sets from design-tokens.json"
+    )
+    parser.add_argument(
+        "--tokens",
+        default=None,
+        help="Optional explicit path to design-tokens.json",
+    )
+    args = parser.parse_args()
 
-    def looks(token: str) -> list[dict[str, str] | None]:
-        return [components(look[token]) if token in look else None for look in (light, dark)]
+    token_path = resolve_token_file(args.tokens)
+    tokens = json.loads(token_path.read_text(encoding="utf-8"))
 
-    written = []
-    for token, value in light.items():
-        # What is not one colour (a font, a duration, a shadow) is passed over.
-        if token.startswith(LEFT_OUT) or components(value) is None:
-            continue
-        pair = looks(token)
-        if None in pair:
-            raise SystemExit(f"make_theme: --{token} has no dark value")
-        write(name_of(token), *pair)
-        written.append(token)
+    # Remove obsolete warm-paper/amber colorsets only; never touch AppIcon or Contents.json.
+    removed = []
+    for name in OBSOLETE_COLORSETS:
+        obsolete = CATALOG / f"{name}.colorset"
+        if obsolete.is_dir():
+            shutil.rmtree(obsolete)
+            removed.append(name)
 
-    # The accent's fill is a gradient, which a colour set cannot hold: its two
-    # stops become two colours of their own.
-    stops = []
-    for look in (light, dark):
-        gradient = re.fullmatch(r"linear-gradient\(\s*180deg\s*,\s*(.+?)\s*,\s*(.+?)\s*\)", look["accent-fill"])
-        if not gradient:
-            raise SystemExit("make_theme: --accent-fill is not a top-to-bottom gradient of two colours")
-        stops.append([components(stop) for stop in gradient.groups()])
-    if None in stops[0] + stops[1]:
-        raise SystemExit("make_theme: --accent-fill is not a gradient of two colours")
-    for index, side in enumerate(("Top", "Bottom")):
-        write("accentFill" + side, stops[0][index], stops[1][index])
-    # System controls take the accent from this one, by its name.
-    write("AccentColor", *looks("accent"))
+    dual, universal = build_mapping(tokens)
+    for name, (light_val, dark_val) in dual.items():
+        write_colorset(name, parse_color(light_val), parse_color(dark_val))
+    for name, value in universal.items():
+        write_colorset(name, parse_color(value), None)
 
-    # What is read on the accent's fill, and what floats over the content is
-    # shaded with: both taken from the rules that use them.
-    css = Path(sys.argv[1]).read_text(encoding="utf-8")
-    on_accent = re.search(r"\.btn\.primary\s*\{[^}]*?color:\s*(#[0-9a-fA-F]{3,6})", css)
-    shade = re.search(r"--shadow-2:[^;]*?rgba\([^)]*\)", css)
-    # The wash of the accent at the top left of the window, where the reference app's rule for its shell has it.
-    wash = re.search(r"radial-gradient\([^;]*?(rgba\([^)]*\))", css)
-    if not on_accent or not shade or not wash:
-        raise SystemExit("make_theme: the stylesheet has no .btn.primary text color, no --shadow-2 or no radial-gradient wash")
-    write("inkOnAccent", components(on_accent.group(1)))
-    # Opaque: how faint the shade is, is left to the view that casts it.
-    write("shadow", components(shade.group(0)[shade.group(0).index("rgba"):]) | {"alpha": "1.000"})
-    write("wash", components(wash.group(1)))
-
-    print(f"wrote {len(written) + 6} colour sets to {CATALOG.name}")
+    total = len(dual) + len(universal)
+    print(f"source: {token_path}")
+    print(f"wrote {total} colour sets to {CATALOG.name} (removed {len(removed)} obsolete)")
 
 
 if __name__ == "__main__":

@@ -22,9 +22,7 @@ struct EntryListView: View {
     }
 }
 
-/// The list's card: the table clipped to the corners of a card and edged with
-/// a line, on the paper, as the family's lists are. AppKit's own, because the
-/// table is AppKit and draws over anything SwiftUI would lay on top of it.
+/// Opaque reading surface card (LG-01) clipping the AppKit table to `radiusLG`.
 final class ListCard: NSView {
     let scroll = NSScrollView()
     weak var table: NSTableView?
@@ -32,8 +30,9 @@ final class ListCard: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.cornerRadius = Theme.cardRadius
+        layer?.cornerRadius = Theme.radiusLG
         layer?.masksToBounds = true
+        layer?.backgroundColor = Theme.ns("dataSurface").cgColor
         scroll.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scroll)
         NSLayoutConstraint.activate([
@@ -46,25 +45,31 @@ final class ListCard: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    override var isOpaque: Bool { false }
+    override var isOpaque: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
+        Theme.ns("dataSurface").setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: Theme.radiusLG, yRadius: Theme.radiusLG).fill()
         Theme.ns("line").setStroke()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.cardRadius, yRadius: Theme.cardRadius).stroke()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.radiusLG, yRadius: Theme.radiusLG).stroke()
     }
 
-    // The colors are named, so they follow the appearance as the table is drawn again.
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        layer?.backgroundColor = Theme.ns("dataSurface").cgColor
+        scroll.backgroundColor = Theme.ns("dataSurface")
         needsDisplay = true
-        table?.reloadData()
+        table?.headerView?.needsDisplay = true
+        table?.needsDisplay = true
+        table?.enumerateAvailableRowViews { view, _ in
+            view.needsDisplay = true
+            view.subviews.forEach { $0.needsDisplay = true }
+        }
     }
 }
 
-/// A row the way the family draws the rows of its lists: on the ground of the
-/// list, with a line under each but the last. Under the pointer, and where it
-/// is chosen, the surface; the chosen ones marked by the accent for a bookmark
-/// at their left.
+/// High-scatter table row (LG-01 / LG-02): light cobalt wash on hover or
+/// selection with rounded corners and zero colored edge bars.
 final class EntryRowView: NSTableRowView {
     var hovering = false
     private var tracking: NSTrackingArea?
@@ -74,31 +79,51 @@ final class EntryRowView: NSTableRowView {
         set {}
     }
 
-    /// The table does not always ask a row to draw itself again when what is chosen changes: the row does.
     override var isSelected: Bool {
-        didSet { if oldValue != isSelected { needsDisplay = true } }
+        didSet {
+            if oldValue != isSelected {
+                needsDisplay = true
+                if let table, case let row = table.row(for: self), row > 0 {
+                    table.rowView(atRow: row - 1, makeIfNecessary: false)?.needsDisplay = true
+                }
+            }
+        }
     }
 
     private var table: NSTableView? { enclosingScrollView?.documentView as? NSTableView }
 
-    private var chosen: Bool { table.map { $0.isRowSelected($0.row(for: self)) } ?? isSelected }
+    private var rowIndex: Int { table?.row(for: self) ?? -1 }
 
-    /// Nothing stands under the last row of a list to be told from it.
-    private var last: Bool { table.map { $0.numberOfRows == $0.row(for: self) + 1 } ?? false }
+    private var chosen: Bool {
+        guard let table, rowIndex >= 0 else { return isSelected }
+        return table.isRowSelected(rowIndex)
+    }
+
+    private var nextChosen: Bool {
+        guard let table, rowIndex >= 0, rowIndex + 1 < table.numberOfRows else { return false }
+        return table.isRowSelected(rowIndex + 1)
+    }
+
+    private var last: Bool {
+        guard let table, rowIndex >= 0 else { return false }
+        return table.numberOfRows == rowIndex + 1
+    }
 
     override func draw(_ dirtyRect: NSRect) {
-        if hovering || chosen {
-            Theme.ns("surface").setFill()
-            bounds.fill()
+        Theme.ns("dataSurface").setFill()
+        bounds.fill()
+
+        if chosen || hovering {
+            let pill = bounds.insetBy(dx: 6, dy: 2)
+            let path = NSBezierPath(roundedRect: pill, xRadius: Theme.radiusSM, yRadius: Theme.radiusSM)
+            Theme.ns(chosen ? "rowSelected" : "rowHover").setFill()
+            path.fill()
         }
-        if chosen {
-            Theme.ns("accent").setFill()
-            NSRect(x: 0, y: 0, width: 3, height: bounds.height).fill()
-        }
-        guard !last else { return }
+
+        guard !last, !chosen, !nextChosen else { return }
         Theme.ns("line").setFill()
-        // Under the row, whichever way round the row's coordinates are.
-        NSRect(x: 0, y: isFlipped ? bounds.maxY - 1 : bounds.minY, width: bounds.width, height: 1).fill()
+        let y = isFlipped ? bounds.maxY - 1 : bounds.minY
+        NSRect(x: 12, y: y, width: max(0, bounds.width - 24), height: 1).fill()
     }
 
     override func updateTrackingAreas() {
@@ -120,15 +145,11 @@ final class EntryRowView: NSTableRowView {
     }
 }
 
-/// The heading of a column, as the family writes the headings over its lists:
-/// small and in the third ink, on the paper, with a line under the row of
-/// them and the mark of the column the list is sorted by.
+/// Column header on the subtle reading surface with a bottom hairline and cobalt sort chevron.
 final class ListHeaderCell: NSTableHeaderCell {
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
-        // The paper the card stands on, so the headings read as written over the list, not on it.
-        Theme.ns("paper").setFill()
+        Theme.ns("dataSubtle").setFill()
         cellFrame.fill()
-        // The heading's view has its origin at the top: the line under the headings is at its far edge.
         Theme.ns("line").setFill()
         NSRect(x: cellFrame.minX, y: cellFrame.maxY - 1, width: cellFrame.width, height: 1).fill()
 
@@ -144,9 +165,7 @@ final class ListHeaderCell: NSTableHeaderCell {
 
         guard let table, let descriptor = table.sortDescriptors.first,
               table.tableColumns.contains(where: { $0.headerCell === self && $0.identifier.rawValue == descriptor.key }) else { return }
-        // A chevron: up for the smaller first, down for the larger.
         let x = origin.x + size.width + 7
-        // Measured from the top, as the view is.
         let turn: CGFloat = descriptor.ascending ? 1 : -1
         let path = NSBezierPath()
         path.move(to: NSPoint(x: x, y: cellFrame.midY + 2 * turn))
@@ -183,9 +202,8 @@ private struct EntryTableRepresentable: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
-        // The card of the list: the second surface under the rows, the paper under their headings.
         scroll.drawsBackground = true
-        scroll.backgroundColor = Theme.ns("surface2")
+        scroll.backgroundColor = Theme.ns("dataSurface")
         let table = EntryTable()
         table.coordinator = context.coordinator
         table.dataSource = context.coordinator
@@ -386,13 +404,13 @@ private struct EntryTableRepresentable: NSViewRepresentable {
                 table.sortDescriptors = descriptors
                 table.headerView?.needsDisplay = true
             }
-            if previous?.version != state.version {
+            let reloaded = previous?.version != state.version
+            if reloaded {
                 table.reloadData()
                 if previous?.folder != state.folder { table.scrollRowToVisible(0) }
             }
-            if previous?.selection != state.selection {
+            if reloaded || previous?.selection != state.selection {
                 table.selectRowIndexes(IndexSet(rows.indices.filter { state.selection.contains(rows[$0].id) }), byExtendingSelection: false)
-                // The rows on screen are not always asked to draw themselves again by the table: they are here.
                 table.enumerateAvailableRowViews { view, _ in view.needsDisplay = true }
             }
         }
@@ -467,27 +485,31 @@ private struct EntryTableRepresentable: NSViewRepresentable {
 
         // MARK: Actions
 
-        /// Return, or a double click: a folder opens here, a file in its own
-        /// app, an archive inside the archive in a tab of its own.
+        /// Double click, Return, Cmd+Down, and context-menu Open share the same action resolution.
         @objc func openFromDoubleClick(_ sender: Any?) {
-            guard let table, table.clickedRow >= 0 else { return }
-            let id = rows.indices.contains(table.clickedRow) ? rows[table.clickedRow].id : nil
-            if let id, session.tree?.node(id)?.isDirectory == true { session.enter(id); return }
-            open()
+            guard let table, table.clickedRow >= 0, rows.indices.contains(table.clickedRow) else { return }
+            let id = rows[table.clickedRow].id
+            if session.tree?.node(id)?.isDirectory == true {
+                open([id])
+            } else {
+                open(selectedIDs.isEmpty ? [id] : selectedIDs)
+            }
         }
 
-        func open() {
-            let ids = selectedIDs
-            guard !ids.isEmpty, let tree = session.tree else { return }
-            let files = ids.filter { tree.node($0)?.isDirectory == false && tree.node($0)?.isSymlink == false }
-            if files.count == 1, ArchiveFileTypes.isArchive(path: tree.node(files[0])?.path ?? ""), let entry = session.entry(files[0]) {
-                session.openNested(entry)
-                return
-            }
-            session.unpack(files, for: .open) { files in
-                for file in files where !NSWorkspace.shared.open(file) {
-                    self.session.notify("exclamationmark.circle", L("没有能打开“%@”的应用", file.lastPathComponent))
+        func open(_ ids: [Int]? = nil) {
+            switch session.resolveOpenAction(for: ids ?? selectedIDs) {
+            case let .enterFolder(id):
+                session.enter(id)
+            case let .openNested(id):
+                if let entry = session.entry(id) { session.openNested(entry) }
+            case let .unpackFiles(files):
+                session.unpack(files, for: .open) { unpacked in
+                    for file in unpacked where !NSWorkspace.shared.open(file) {
+                        self.session.notify("exclamationmark.circle", L("没有能打开“%@”的应用", file.lastPathComponent))
+                    }
                 }
+            case .none:
+                break
             }
         }
 
@@ -514,9 +536,9 @@ private struct EntryTableRepresentable: NSViewRepresentable {
             guard !ids.isEmpty, let tree = session.tree else { return nil }
             let node = ids.count == 1 ? tree.node(ids[0]) : nil
             let menu = NSMenu()
-            if node?.isDirectory == true {
+            if ids.count == 1, node?.isDirectory == true {
                 menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
-            } else if ids.contains(where: { tree.node($0)?.isDirectory == false }) {
+            } else if ids.contains(where: { tree.node($0)?.isDirectory == false && tree.node($0)?.isSymlink == false }) {
                 menu.addItem(withTitle: L("打开"), action: #selector(openAction), keyEquivalent: "")
                 menu.addItem(withTitle: L("快速查看"), action: #selector(quickLookAction), keyEquivalent: " ")
             }

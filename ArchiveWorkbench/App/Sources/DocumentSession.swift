@@ -34,6 +34,13 @@ final class DocumentSession {
         case open, quickLook, nested, preview
     }
 
+    enum OpenAction: Equatable {
+        case enterFolder(Int)
+        case openNested(Int)
+        case unpackFiles([Int])
+        case none
+    }
+
     private enum Operation {
         case load(encoding: LegacyEncodingPreference)
         case extract(selection: Set<Int>, target: Target, overrideLimits: Bool)
@@ -105,8 +112,29 @@ final class DocumentSession {
     var showsPreview = AppPreferences.showPreview {
         didSet { AppPreferences.showPreview = showsPreview }
     }
-    /// How wide the preview pane is. Dragged once, it stays there.
+    /// The width of the right preview/info pane.
     var paneWidth: CGFloat = 340
+
+    /// Adjusts the right-hand pane width from a horizontal drag delta (dragging left widens it).
+    func resizePane(byDragDelta delta: CGFloat) {
+        paneWidth = min(520, max(280, paneWidth - delta))
+    }
+
+    /// Resolves double-click, Return, Cmd+Down, and context-menu Open consistently.
+    func resolveOpenAction(for ids: [Int]) -> OpenAction {
+        guard !ids.isEmpty, let tree else { return .none }
+        if ids.count == 1, tree.node(ids[0])?.isDirectory == true {
+            return .enterFolder(ids[0])
+        }
+        let files = ids.filter { tree.node($0)?.isDirectory == false && tree.node($0)?.isSymlink == false }
+        guard !files.isEmpty else { return .none }
+        if ids.count == 1, files.count == 1,
+           ArchiveFileTypes.isArchive(path: tree.node(files[0])?.path ?? ""),
+           entry(files[0]) != nil {
+            return .openNested(files[0])
+        }
+        return .unpackFiles(files)
+    }
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?

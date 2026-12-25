@@ -93,21 +93,20 @@ struct CreateView: View {
                 }
             }
             if model.inputs.isEmpty {
-                // The family's place to drop on.
                 Text(L("把文件或文件夹拖到这里，或点按“添加…”"))
                     .foregroundStyle(Theme.ink3)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(targeted ? Theme.accentSoft : Theme.surface2, in: .rect(cornerRadius: 12))
+                    .background(targeted ? Theme.accentSoft : Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12)
+                        RoundedRectangle(cornerRadius: Theme.radiusMD)
                             .strokeBorder(targeted ? Theme.accent : Theme.lineStrong, style: StrokeStyle(lineWidth: targeted ? 2 : 1.5, dash: [7]))
                     )
             } else {
-                // A list of the family's: on the ground of a list, in a card.
                 List {
                     ForEach(model.inputs, id: \.absoluteString) { url in
                         HStack(spacing: 8) {
-                            Image(nsImage: Icons.icon(url.pathExtension.lowercased()))
+                            Image(nsImage: Icons.fileIcon(at: url))
+                                .resizable()
                                 .frame(width: 22, height: 22)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(url.lastPathComponent)
@@ -127,15 +126,14 @@ struct CreateView: View {
                             .accessibilityLabel(L("移除"))
                         }
                         .padding(.vertical, 2)
-                        // The system gives a row of a list a ground of its own: the family's is named here.
-                        .listRowBackground(Theme.surface2)
+                        .listRowBackground(Theme.dataSubtle)
                     }
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
                 .scrollDisabled(model.inputs.count < 8)
-                .background(Theme.surface2, in: .rect(cornerRadius: Theme.cardRadius))
-                .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.line))
+                .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(Theme.line))
             }
             Button(L("添加…")) { chooseInputs() }
                 .buttonStyle(SecondaryButtonStyle(small: true))
@@ -158,14 +156,18 @@ struct CreateView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(L("压缩包"))
                     .font(Theme.cardTitle)
-                FamilyField {
-                    TextField(L("名称"), text: $model.name)
+                HStack(spacing: 12) {
+                    Text(L("名称"))
+                        .foregroundStyle(Theme.ink2)
+                    FamilyField {
+                        TextField(L("名称"), text: $model.name)
+                    }
                 }
                 OptionRow(L("位置")) {
                     Button(model.folder.lastPathComponent.isEmpty ? "/" : model.folder.lastPathComponent) { chooseFolder() }
                         .buttonStyle(SecondaryButtonStyle(small: true))
                         .lineLimit(1)
-                        .frame(maxWidth: 190)
+                        .frame(maxWidth: 190, alignment: .trailing)
                         .help(model.folder.path)
                 }
                 OptionRow(L("格式")) {
@@ -224,6 +226,7 @@ struct CreateView: View {
                 }
             }
             .animation(.snappy(duration: 0.18), value: model.encrypt)
+            .animation(.snappy(duration: 0.18), value: model.split)
         }
     }
 
@@ -341,9 +344,9 @@ struct QueueView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Theme.surface)
-            .clipShape(.rect(cornerRadius: Theme.cardRadius))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.line))
+            .background(Theme.dataSurface)
+            .clipShape(.rect(cornerRadius: Theme.radiusMD))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(Theme.line))
             .padding(.horizontal, 14)
             HStack {
                 Text(L("每个压缩包解压到它所在的文件夹"))

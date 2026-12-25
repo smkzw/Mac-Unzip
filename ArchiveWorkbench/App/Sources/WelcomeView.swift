@@ -56,11 +56,10 @@ struct WelcomeView: View {
                 .font(.system(size: 30, weight: .light))
                 .foregroundStyle(targeted ? Theme.accent : Theme.ink4)
             Text(L("将压缩包拖到这里"))
-                .font(.system(size: 20, weight: .semibold, design: .serif))
+                .font(Theme.display)
             Text(L("拖入文件或文件夹，则用它们创建压缩包"))
                 .font(Theme.body)
                 .foregroundStyle(Theme.ink3)
-            // The one filled button of the screen is here, where the eye lands.
             HStack(spacing: 8) {
                 Button(L("打开压缩包…")) { model.chooseArchives() }
                     .buttonStyle(PrimaryButtonStyle())
@@ -68,13 +67,15 @@ struct WelcomeView: View {
             }
             .padding(.top, 10)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 24)
         .padding(.vertical, 36)
         .frame(maxWidth: 560)
-        .background(targeted ? Theme.accentSoft : Theme.surface2, in: .rect(cornerRadius: 12))
+        .glassCard(radius: Theme.radiusLG, tint: targeted ? Theme.accentSoft : nil)
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(targeted ? Theme.accent : Theme.lineStrong, style: StrokeStyle(lineWidth: targeted ? 2 : 1.5, dash: [7]))
+            RoundedRectangle(cornerRadius: Theme.radiusLG - 5)
+                .strokeBorder(targeted ? Theme.accent : Theme.lineStrong.opacity(0.65), style: StrokeStyle(lineWidth: targeted ? 2 : 1.25, dash: [6, 5]))
+                .padding(5)
+                .allowsHitTesting(false)
         )
         .dropDestination(for: URL.self) { items, _ in
             model.receive(items)
@@ -174,10 +175,10 @@ struct PromptView: View {
                 }
             case let .create(model):
                 CreateView(model: model) { prompt = nil }
-                    .paperWindow()
+                    .canvasWindow()
             case let .queue(queue):
                 QueueView(queue: queue) { prompt = nil }
-                    .paperWindow()
+                    .canvasWindow()
             case let .severalArchives(urls):
                 dialog { SeveralArchivesView(urls: urls) { prompt = nil } }
             case nil:
@@ -231,8 +232,8 @@ struct FailureView: View {
                         .padding(10)
                     }
                     .frame(maxHeight: 150)
-                    .background(Theme.surface2, in: .rect(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+                    .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(Theme.line))
                 }
             }
             .padding(18)
@@ -264,6 +265,7 @@ struct ConfirmDeleteView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label(L("从压缩包移除 %lld 个项目？", totalCount), systemImage: "trash")
                     .font(Theme.title)
+                    .foregroundStyle(Theme.risk)
                 // The first few by name and the rest as a count: a dialog holds no more than that,
                 // and two of what is chosen may be one name in two folders.
                 VStack(alignment: .leading, spacing: 2) {
@@ -282,7 +284,7 @@ struct ConfirmDeleteView: View {
                     .keyboardShortcut(.cancelAction)
                 Gap()
                 Button(L("移除"), action: confirm)
-                    .buttonStyle(PrimaryButtonStyle())
+                    .buttonStyle(DangerPrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)

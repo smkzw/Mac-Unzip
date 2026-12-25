@@ -8,17 +8,28 @@
   <link rel="icon" type="image/svg+xml" href="../ArchiveWorkbench/Assets/Logo.svg">
   <link rel="stylesheet" href="site.css">
   <link rel="alternate" hreflang="en" href="index.html">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("macunzip-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
   <header>
     <div class="shell bar">
       <a href="index-zh.html" class="brand">
-        <img src="../ArchiveWorkbench/Assets/Logo.svg" width="30" height="30" alt="">
+        <img src="../ArchiveWorkbench/Assets/Logo.svg" width="28" height="28" alt="">
         Mac 解霸
       </a>
       <nav aria-label="项目导航">
         <a href="https://github.com/smkzw/Mac-Unzip">GitHub</a>
         <a href="index.html" lang="en">English</a>
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="切换浅色或深色外观">深色</button>
       </nav>
     </div>
   </header>
@@ -27,32 +38,34 @@
     <section class="hero" aria-labelledby="title">
       <div>
         <h1 id="title">Mac 解霸</h1>
-        <p>浏览、预览、解压与创建压缩包。</p>
+        <p class="tagline">浏览、预览、解压与创建压缩包。</p>
         <div class="actions">
           <a class="primary" href="https://github.com/smkzw/Mac-Unzip/releases">前往 GitHub 下载</a>
-          <a href="https://github.com/smkzw/Mac-Unzip">查看源码</a>
+          <a class="secondary" href="https://github.com/smkzw/Mac-Unzip">查看源码</a>
         </div>
         <p class="requirements">macOS 26+ · Apple 芯片（arm64）· MIT 许可证</p>
       </div>
       <figure class="preview">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="../ArchiveWorkbench/Assets/screenshots/app_media_dark.png">
-          <img src="../ArchiveWorkbench/Assets/screenshots/app_media_light.png" alt="Mac 解霸在压缩包浏览界面中预览图片" width="2772" height="2012">
-        </picture>
+        <div class="preview-frame">
+          <picture>
+            <source id="hero-source-dark" media="(prefers-color-scheme: dark)" srcset="../ArchiveWorkbench/Assets/screenshots/app_media_dark.png">
+            <img id="hero-shot" src="../ArchiveWorkbench/Assets/screenshots/app_media_light.png" alt="Mac 解霸在压缩包浏览界面中预览图片" width="2772" height="2012">
+          </picture>
+        </div>
         <figcaption>截图中的文件均为虚构示例。</figcaption>
       </figure>
     </section>
 
     <div class="details">
-      <section>
+      <section class="glass-card">
         <h2>先预览，再提取</h2>
         <p>浏览和搜索压缩包内容，预览受支持的图片、视频、PDF 和文档，按需提取选中的文件。</p>
       </section>
-      <section>
+      <section class="glass-card">
         <h2>支持常见格式</h2>
         <p>浏览和创建 ZIP、7z 和 TAR 压缩包，浏览 RAR、DMG、ISO 等格式。应用内置 <code>7zz</code> 26.03，负责自带的 ZIP 读取器和系统 libarchive 读不了的格式。无需 Homebrew，也无需安装其他软件。</p>
       </section>
-      <section>
+      <section class="glass-card">
         <h2>在本机处理</h2>
         <p>解压会检查路径和大小，拒绝越出目标文件夹的内容。应用完全不联网。</p>
       </section>
@@ -68,5 +81,44 @@
       </nav>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      var lightSrc = "../ArchiveWorkbench/Assets/screenshots/app_media_light.png";
+      var darkSrc = "../ArchiveWorkbench/Assets/screenshots/app_media_dark.png";
+      var btn = document.getElementById("theme-toggle");
+      var img = document.getElementById("hero-shot");
+      var srcDark = document.getElementById("hero-source-dark");
+      var media = window.matchMedia("(prefers-color-scheme: dark)");
+
+      function currentTheme() {
+        var forced = document.documentElement.getAttribute("data-theme");
+        if (forced === "light" || forced === "dark") return forced;
+        return media.matches ? "dark" : "light";
+      }
+
+      function apply(theme) {
+        if (btn) btn.textContent = theme === "dark" ? "浅色" : "深色";
+        var target = theme === "dark" ? darkSrc : lightSrc;
+        if (img) img.setAttribute("src", target);
+        if (srcDark) srcDark.setAttribute("srcset", target);
+      }
+
+      if (btn) {
+        btn.addEventListener("click", function () {
+          var next = currentTheme() === "dark" ? "light" : "dark";
+          document.documentElement.setAttribute("data-theme", next);
+          try { localStorage.setItem("macunzip-theme", next); } catch (e) {}
+          apply(next);
+        });
+      }
+
+      media.addEventListener("change", function () {
+        if (!document.documentElement.getAttribute("data-theme")) apply(currentTheme());
+      });
+
+      apply(currentTheme());
+    })();
+  </script>
 </body>
 </html>

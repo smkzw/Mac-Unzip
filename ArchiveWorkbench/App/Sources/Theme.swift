@@ -1,211 +1,260 @@
 import AppKit
 import SwiftUI
 
-/// The look of the family of apps this is one of, named by meaning: a paper
-/// background, white surfaces on it, one warm gray for text from dark to
-/// faint, and a single amber accent. The values are not here. They are the
-/// family's design tokens, and `Scripts/make_theme.py` writes them into the
-/// asset catalog as colour sets with a light and a dark look, so the app
-/// follows the system's appearance by itself.
+/// Visual KV v1.0 (Kangzhe Design 8.0 Liquid Glass).
 ///
-/// The controls below are the family's, each with the measures of its
-/// stylesheet: a bar of the surface across the window, buttons 30 high with
-/// corners of 8, a list on the second surface in a card whose chosen rows are
-/// the surface with the accent for a bookmark at their left, panels of the
-/// surface edged with a line, and one way of saying "selected" for each kind
-/// of thing.
+/// Color values live in `design-tokens.json` and are generated into
+/// `Assets.xcassets` by `Scripts/make_theme.py` with both Light and Dark
+/// appearances. Swift code references semantic roles only.
+///
+/// Material separation (LG-01 / LG-02):
+/// - Shell chrome, fused 52pt title bar, welcome/lock cards, and overlays use
+///   native Liquid Glass with a 1px refractive rim and soft ambient shadow.
+/// - Dense reading surfaces (NSTableView, gallery content, QuickLook preview)
+///   use opaque high-scatter `dataSurface` / `dataSubtle` grounds with zero
+///   blur stacking and zero colored edge bars.
 enum Theme {
-    /// Every colour by its name in the catalog. The tests go through them.
+    /// Every semantic color set generated into the asset catalog (excluding `AccentColor`).
     static let names = [
-        "paper", "paper2", "surface", "surface2", "surface3", "line", "lineStrong",
-        "ink", "ink2", "ink3", "ink4", "accent", "accentSoft", "accentLine", "accentFillTop", "accentFillBottom",
-        "ok", "okSoft", "warn", "warnSoft", "warnLine", "risk", "riskSoft", "riskLine", "info", "infoSoft", "infoLine",
-        "inkOnAccent", "shadow", "wash", "focus", "focusRing", "well",
+        "canvas", "dataSurface", "dataSubtle", "elevated",
+        "chromeBg", "glassCardTop", "glassCardMid", "glassCardBottom",
+        "glassThin", "rimBorder", "specularHighlight",
+        "line", "lineStrong", "divider",
+        "ink", "ink2", "ink3", "ink4",
+        "accent", "accentHover", "accentActive", "inkOnAccent",
+        "accentSoft", "accentLine", "focusRing", "rowHover", "rowSelected",
+        "risk", "riskSoft", "riskLine",
+        "high", "highSoft", "highLine",
+        "warn", "warnSoft", "warnLine",
+        "info", "infoSoft", "infoLine",
+        "ok", "okSoft", "okLine",
+        "shadow", "brandAnchor", "well",
     ]
 
-    /// The three that do not change with the appearance: what is read on the
-    /// amber is dark in the dark too, a shade is a shade, and so is the wash.
-    static let sameInBothLooks: Set<String> = ["inkOnAccent", "shadow", "wash"]
+    /// Colors intentionally kept identical across Light and Dark appearances.
+    static let sameInBothLooks: Set<String> = ["brandAnchor"]
 
     private static func color(_ name: String) -> Color { Color(name) }
 
-    /// The window.
-    static let paper = color("paper")
-    /// A well something sits in: a track of segments, a field of its own.
-    static let paper2 = color("paper2")
-    /// A card, a dialog, the bar across the window, what floats over the content.
-    static let surface = color("surface")
-    /// The ground of a list, a note, a control under the pointer.
-    static let surface2 = color("surface2")
-    /// A row or a chip under the pointer, a plain tag.
-    static let surface3 = color("surface3")
-    /// The edge of a surface, and the stronger one where it has to be found.
+    // MARK: Surfaces
+
+    static let canvas = color("canvas")
+    static let dataSurface = color("dataSurface")
+    static let dataSubtle = color("dataSubtle")
+    static let elevated = color("elevated")
+
+    // MARK: Glass
+
+    static let chromeBg = color("chromeBg")
+    static let glassCardTop = color("glassCardTop")
+    static let glassCardMid = color("glassCardMid")
+    static let glassCardBottom = color("glassCardBottom")
+    static let glassThin = color("glassThin")
+    static let rimBorder = color("rimBorder")
+    static let specularHighlight = color("specularHighlight")
+
+    static let glassCardGradient = LinearGradient(
+        colors: [glassCardTop, glassCardMid, glassCardBottom],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
+    // MARK: Borders
+
     static let line = color("line")
     static let lineStrong = color("lineStrong")
-    /// Text: the main, the body, the secondary, the faint.
+    static let divider = color("divider")
+
+    // MARK: Ink
+
     static let ink = color("ink")
     static let ink2 = color("ink2")
     static let ink3 = color("ink3")
     static let ink4 = color("ink4")
-    /// The one accent: the action to take, and what is selected.
+
+    // MARK: Interactive (Deep Cobalt Blue)
+
     static let accent = color("accent")
+    static let accentHover = color("accentHover")
+    static let accentActive = color("accentActive")
+    static let inkOnAccent = color("inkOnAccent")
     static let accentSoft = color("accentSoft")
     static let accentLine = color("accentLine")
-    /// What is read on the accent's fill: the same in both looks.
-    static let inkOnAccent = color("inkOnAccent")
-    /// What went right, what to look at, what went wrong.
-    static let ok = color("ok")
-    static let warn = color("warn")
+    static let focusRing = color("focusRing")
+    static let rowHover = color("rowHover")
+    static let rowSelected = color("rowSelected")
+
+    // MARK: Semantic Alerts (Warm Red / Orange Reserved)
+
     static let risk = color("risk")
-    static let info = color("info")
-    static let okSoft = color("okSoft")
-    static let warnSoft = color("warnSoft")
     static let riskSoft = color("riskSoft")
     static let riskLine = color("riskLine")
+    static let high = color("high")
+    static let highSoft = color("highSoft")
+    static let highLine = color("highLine")
+    static let warn = color("warn")
+    static let warnSoft = color("warnSoft")
+    static let warnLine = color("warnLine")
+    static let info = color("info")
     static let infoSoft = color("infoSoft")
-    /// The edge of a field that has the keyboard's attention, and the soft
-    /// ring of the accent around it.
-    static let focus = color("focus")
-    static let focusRing = color("focusRing")
-    /// The empty track of a progress meter.
-    static let well = color("well")
-    /// What floats over the content is shaded with, and the wash of the
-    /// accent at the top left of a window.
+    static let infoLine = color("infoLine")
+    static let ok = color("ok")
+    static let okSoft = color("okSoft")
+    static let okLine = color("okLine")
+
+    // MARK: Ambient & Track
+
     static let shadow = color("shadow")
-    static let wash = color("wash")
+    static let brandAnchor = color("brandAnchor")
+    static let well = color("well")
 
-    /// What the main action of a dialog is filled with.
-    static let accentFill = LinearGradient(colors: [color("accentFillTop"), color("accentFillBottom")], startPoint: .top, endPoint: .bottom)
+    // MARK: Typography (Modern Sans-Serif + Tabular Mono)
 
-    // MARK: Type
-
-    /// The title of a dialog.
-    static let title = Font.system(size: 15, weight: .semibold)
-    /// The title of a card, of a section of a form.
-    static let cardTitle = Font.system(size: 14, weight: .semibold)
-    /// What there is to read.
+    static let hero = Font.system(size: 22, weight: .semibold)
+    static let display = Font.system(size: 20, weight: .semibold)
+    static let detailTitle = Font.system(size: 18, weight: .semibold)
+    static let title = Font.system(size: 16, weight: .semibold)
+    static let section = Font.system(size: 15, weight: .semibold)
+    static let cardTitle = Font.system(size: 15, weight: .semibold)
     static let body = Font.system(size: 13)
-    /// A note beside it, in the third ink.
     static let caption = Font.system(size: 12)
-    /// The heading of a screen with nothing to show, in the serif: each app
-    /// of the family writes its headings in it.
-    static let display = Font.system(size: 24, weight: .semibold, design: .serif)
-    /// The greeting a screen opens with, in the serif, and the name of the
-    /// screen of the settings.
-    static let hero = Font.system(size: 22, weight: .semibold, design: .serif)
-    /// The name of the one thing a panel is about, in the serif.
-    static let detailTitle = Font.system(size: 21, weight: .semibold, design: .serif)
+    static let micro = Font.system(size: 11)
+    static let mono = Font.system(size: 12, design: .monospaced)
 
-    // MARK: Measures
+    // MARK: 4-Step Radius Scale & Chrome Measures
 
-    /// The corners of a card, and of a control.
-    static let cardRadius: CGFloat = 10
-    /// The corners of a panel: a list pane, the panel at the side of a window.
-    static let paneRadius: CGFloat = 12
-    static let controlRadius: CGFloat = 8
-    /// The bar across the top of the window, and a button.
+    static let radiusXS: CGFloat = 4
+    static let radiusSM: CGFloat = 6
+    static let radiusMD: CGFloat = 10
+    static let radiusLG: CGFloat = 16
+
     static let barHeight: CGFloat = 52
     static let buttonHeight: CGFloat = 30
-    /// What a line of text leaves under it, so that a paragraph has the
-    /// family's line height. The stylesheet gives the body of a window 1.45
-    /// and a dialog 1.6; the system font's own line is lower, and that of the
-    /// Chinese glyphs beside it is not what a line is made of.
-    static let bodyLineSpacing: CGFloat = 3.5
-    static let dialogLineSpacing: CGFloat = 5.5
+    static let outerPadding: CGFloat = 12
+    static let trafficLightInset: CGFloat = 78
 
-    /// The same colors for AppKit, which draws the list and the windows.
+    static let bodyLineSpacing: CGFloat = 3.0
+    static let dialogLineSpacing: CGFloat = 4.5
+
+    /// Named colors for AppKit views (NSTableView, NSWindow).
     static func ns(_ name: String) -> NSColor {
         NSColor(named: NSColor.Name(name)) ?? .labelColor
     }
 }
 
-/// The main action of a dialog: filled with the accent's gradient and titled
-/// in the ink, the way the family's other apps draw theirs. A hairline of
-/// light along the top edge and nowhere else, the accent's own shade under
-/// it; under the pointer the fill is a little lighter and the shade deeper.
+/// Primary filled action button: solid deep cobalt blue, at most one per view.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
-    /// The shade under the button is the stylesheet's own number, the light
-    /// accent at its opacity: the same in the dark look.
-    private static let shade = Color(red: 180 / 255, green: 83 / 255, blue: 10 / 255)
-
     func makeBody(configuration: Configuration) -> some View {
+        let fill = configuration.isPressed ? Theme.accentActive : (hovering ? Theme.accentHover : Theme.accent)
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD)
         configuration.label
             .font(Theme.body.weight(.semibold))
             .foregroundStyle(Theme.inkOnAccent)
-            // A button's name is one line, whatever the room: a narrow window gives the tabs less instead.
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 13)
             .frame(minHeight: Theme.buttonHeight)
-            .background { Fill(lighter: hovering) }
-            .shadow(color: Self.shade.opacity(hovering ? 0.5 : 0.30), radius: hovering ? 5 : 1, y: hovering ? 3 : 1)
-            .opacity(isEnabled ? 1 : 0.5)
+            .background {
+                shape
+                    .fill(fill)
+                    .overlay(alignment: .top) {
+                        Capsule()
+                            .fill(Theme.specularHighlight.opacity(scheme == .dark ? 0.35 : 0.28))
+                            .frame(height: 1)
+                            .padding(.horizontal, 10)
+                    }
+                    .clipShape(shape)
+            }
+            .shadow(
+                color: Theme.accent.opacity(scheme == .dark ? (hovering ? 0.36 : 0.22) : (hovering ? 0.30 : 0.18)),
+                radius: hovering ? 6 : 2,
+                y: hovering ? 3 : 1
+            )
+            .opacity(isEnabled ? 1 : 0.48)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .offset(y: configuration.isPressed ? 1 : 0)
+            .offset(y: configuration.isPressed ? 0.5 : 0)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
             .animation(.easeOut(duration: 0.12), value: hovering)
             .onHover { hovering = $0 && isEnabled }
     }
-
-    /// The fill, with the hairline of light along its top edge: a strip cut
-    /// to the shape, so that the sides and the bottom keep the fill alone.
-    private struct Fill: View {
-        let lighter: Bool
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: Theme.controlRadius)
-            shape
-                .fill(Theme.accentFill)
-                .brightness(lighter ? 0.05 : 0)
-                .overlay(alignment: .top) {
-                    Rectangle().fill(.white.opacity(lighter ? 0.4 : 0.35)).frame(height: 1)
-                }
-                .clipShape(shape)
-        }
-    }
 }
 
-/// Any other button: the surface, edged, titled in the ink. `small` is the
-/// one beside a row of a form, 24 high.
-struct SecondaryButtonStyle: ButtonStyle {
-    var small = false
-    /// Drawn as taken: the accent, softly, as a filter that is on.
-    var on = false
-    /// What cannot be taken back: named in the color of what went wrong.
-    var danger = false
+/// Destructive confirm action button for confirmation sheets.
+struct DangerPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD)
         configuration.label
-            .font(small ? Theme.caption.weight(.medium) : Theme.body.weight(.medium))
-            .foregroundStyle(danger ? Theme.risk : (on ? Theme.accent : Theme.ink))
+            .font(Theme.body.weight(.semibold))
+            .foregroundStyle(Theme.inkOnAccent)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, small ? 9 : 12)
-            .frame(minHeight: small ? 24 : Theme.buttonHeight)
-            .background(
-                on ? Theme.accentSoft : (danger && hovering ? Theme.riskSoft : (hovering ? Theme.surface2 : Theme.surface)),
-                in: .rect(cornerRadius: small ? 6 : Theme.controlRadius)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: small ? 6 : Theme.controlRadius)
-                    .strokeBorder(on ? Theme.accentLine : (danger ? Theme.riskLine : (hovering ? Theme.ink4 : Theme.lineStrong)))
-            )
-            .opacity(isEnabled ? 1 : 0.5)
+            .padding(.horizontal, 13)
+            .frame(minHeight: Theme.buttonHeight)
+            .background {
+                shape
+                    .fill(Theme.risk)
+                    .brightness(configuration.isPressed ? -0.06 : (hovering ? 0.05 : 0))
+                    .overlay(alignment: .top) {
+                        Capsule()
+                            .fill(Theme.specularHighlight.opacity(scheme == .dark ? 0.28 : 0.25))
+                            .frame(height: 1)
+                            .padding(.horizontal, 10)
+                    }
+                    .clipShape(shape)
+            }
+            .shadow(color: Theme.risk.opacity(hovering ? 0.30 : 0.16), radius: hovering ? 6 : 2, y: hovering ? 3 : 1)
+            .opacity(isEnabled ? 1 : 0.48)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .offset(y: configuration.isPressed ? 1 : 0)
-            .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .onHover { hovering = $0 && isEnabled }
     }
 }
 
-/// An icon alone in a bar, 32 by 32, in the second ink; under the pointer the
-/// ground of the bar darkens a step. `on` is a state that stays while the
-/// button is not pressed, a pane shown: the accent on its soft ground.
+/// Secondary outlined button with monotonic Dark elevation.
+struct SecondaryButtonStyle: ButtonStyle {
+    var small = false
+    var on = false
+    var danger = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let radius = small ? Theme.radiusSM : Theme.radiusMD
+        let restFill = scheme == .dark ? Theme.dataSubtle : Theme.dataSurface
+        let hoverFill = scheme == .dark ? Theme.elevated : Theme.dataSubtle
+        let fill: Color = on ? Theme.accentSoft : (danger && hovering ? Theme.riskSoft : (hovering ? hoverFill : restFill))
+        let border: Color = on ? Theme.accentLine : (danger ? Theme.riskLine : (hovering ? Theme.lineStrong : Theme.line))
+        let fg: Color = danger ? Theme.risk : (on ? Theme.accent : Theme.ink)
+
+        configuration.label
+            .font(small ? Theme.caption.weight(.medium) : Theme.body.weight(.medium))
+            .foregroundStyle(fg)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, small ? 10 : 12)
+            .frame(minHeight: small ? 24 : Theme.buttonHeight)
+            .background(fill, in: .rect(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(border))
+            .opacity(isEnabled ? 1 : 0.48)
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .offset(y: configuration.isPressed ? 0.5 : 0)
+            .onHover { hovering = $0 && isEnabled }
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+}
+
+/// Compact 32x32 toolbar icon button.
 struct IconButtonStyle: ButtonStyle {
     var on = false
     @Environment(\.isEnabled) private var isEnabled
@@ -213,24 +262,25 @@ struct IconButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 14))
+            .font(.system(size: 13.5, weight: .medium))
             .foregroundStyle(on ? Theme.accent : (hovering ? Theme.ink : Theme.ink2))
-            .frame(width: 32, height: 32)
-            .background(on ? Theme.accentSoft : (hovering ? Theme.surface3 : .clear), in: .rect(cornerRadius: Theme.controlRadius))
-            .opacity(isEnabled ? 1 : 0.5)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .offset(y: configuration.isPressed ? 1 : 0)
-            .onHover { hovering = $0 }
+            .frame(width: 30, height: 30)
+            .background(on ? Theme.accentSoft : (hovering ? Theme.rowHover : .clear), in: .rect(cornerRadius: Theme.radiusSM))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.radiusSM)
+                    .strokeBorder(on ? Theme.accentLine : .clear)
+            )
+            .opacity(isEnabled ? 1 : 0.42)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .onHover { hovering = $0 && isEnabled }
+            .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 
-/// One of a few, side by side: a track of the second paper, the one chosen a
-/// segment of the surface with the ink on it. This is how the family says
-/// "selected" of a control; a row and a chip say it with the accent.
+/// Pill-shaped segmented control with an elevated active thumb.
 struct Segmented<Choice: Hashable, Label: View>: View {
     @Binding var selection: Choice
     let choices: [Choice]
-    /// What is read for it, for the window's own list of what is on screen.
     let name: (Choice) -> String
     @ViewBuilder let label: (Choice) -> Label
 
@@ -244,8 +294,8 @@ struct Segmented<Choice: Hashable, Label: View>: View {
         }
         .font(Theme.caption.weight(.medium))
         .padding(3)
-        .background(Theme.paper2, in: .rect(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+        .background(Theme.dataSubtle, in: .capsule)
+        .overlay(Capsule().strokeBorder(Theme.line))
     }
 
     private struct Segment<SegmentLabel: View>: View {
@@ -253,6 +303,7 @@ struct Segmented<Choice: Hashable, Label: View>: View {
         let name: String
         let choose: () -> Void
         @ViewBuilder let label: () -> SegmentLabel
+        @Environment(\.colorScheme) private var scheme
         @State private var hovering = false
 
         var body: some View {
@@ -261,8 +312,12 @@ struct Segmented<Choice: Hashable, Label: View>: View {
                 .foregroundStyle(chosen ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(chosen ? Theme.surface : .clear, in: .rect(cornerRadius: 7))
-                .shadow(color: chosen ? Theme.shadow.opacity(0.12) : .clear, radius: 1, y: 1)
+                .background(chosen ? Theme.elevated : .clear, in: .capsule)
+                .shadow(
+                    color: chosen ? (scheme == .dark ? Color.black.opacity(0.36) : Theme.shadow.opacity(0.10)) : .clear,
+                    radius: scheme == .dark ? 3 : 1.5,
+                    y: 1
+                )
                 .onHover { hovering = $0 }
                 .help(name)
                 .accessibilityLabel(name)
@@ -271,36 +326,37 @@ struct Segmented<Choice: Hashable, Label: View>: View {
     }
 }
 
-/// A word in a round-ended lozenge: the format of what is open, a count. Quiet, unless it is the accent's.
+/// Compact capsule label for counts and archive format tags.
 struct Pill: View {
     let text: String
     var accent = false
 
     var body: some View {
         Text(text)
-            .font(Theme.caption)
+            .font(Theme.micro.weight(.medium))
+            .monospacedDigit()
             .foregroundStyle(accent ? Theme.accent : Theme.ink3)
             .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(accent ? Theme.accentSoft : Theme.surface2, in: .capsule)
+            .padding(.vertical, 3)
+            .background(accent ? Theme.accentSoft : Theme.dataSubtle, in: .capsule)
             .overlay(Capsule().strokeBorder(accent ? Theme.accentLine : Theme.line))
     }
 }
 
-/// A small label of a state: encrypted, unsafe, a name's encoding repaired.
+/// Small semantic status badge using the 4pt (`radiusXS`) corner radius.
 struct Badge: View {
     enum Tone {
-        case plain, accent, ok, warn, risk, info
+        case plain, accent, ok, high, warn, risk, info
 
-        /// What it says, and what it says it on.
-        var colors: (ink: Color, ground: Color) {
+        var colors: (ink: Color, ground: Color, border: Color) {
             switch self {
-            case .plain: (Theme.ink2, Theme.surface3)
-            case .accent: (Theme.accent, Theme.accentSoft)
-            case .ok: (Theme.ok, Theme.okSoft)
-            case .warn: (Theme.warn, Theme.warnSoft)
-            case .risk: (Theme.risk, Theme.riskSoft)
-            case .info: (Theme.info, Theme.infoSoft)
+            case .plain: (Theme.ink2, Theme.dataSubtle, Theme.line)
+            case .accent: (Theme.accent, Theme.accentSoft, Theme.accentLine)
+            case .ok: (Theme.ok, Theme.okSoft, Theme.okLine)
+            case .high: (Theme.high, Theme.highSoft, Theme.highLine)
+            case .warn: (Theme.warn, Theme.warnSoft, Theme.warnLine)
+            case .risk: (Theme.risk, Theme.riskSoft, Theme.riskLine)
+            case .info: (Theme.info, Theme.infoSoft, Theme.infoLine)
             }
         }
     }
@@ -315,36 +371,42 @@ struct Badge: View {
 
     var body: some View {
         Text(text)
-            .font(Theme.caption)
+            .font(Theme.micro.weight(.medium))
             .foregroundStyle(tone.colors.ink)
-            .padding(.horizontal, 7)
-            .frame(height: 20)
-            .background(tone.colors.ground, in: .rect(cornerRadius: 5))
+            .padding(.horizontal, 6)
+            .frame(height: 19)
+            .background(tone.colors.ground, in: .rect(cornerRadius: Theme.radiusXS))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusXS).strokeBorder(tone.colors.border))
     }
 }
 
-/// Something to pick from a row of them: a round-ended lozenge with an edge,
-/// 26 high, as the recent archives on the welcome screen are.
+/// Selectable chip button for recents and default-app format chips.
 struct ChipButtonStyle: ButtonStyle {
+    var selected = false
+    @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let restFill = selected ? Theme.okSoft : (scheme == .dark ? Theme.dataSubtle : Theme.dataSurface)
+        let hoverFill = selected ? Theme.okSoft : (scheme == .dark ? Theme.elevated : Theme.dataSubtle)
+        let border = selected ? Theme.okLine : (hovering ? Theme.accentLine : Theme.lineStrong)
+        let fg = selected ? Theme.ok : (hovering ? Theme.ink : Theme.ink2)
+
         configuration.label
-            .font(Theme.caption)
-            .foregroundStyle(hovering ? Theme.ink : Theme.ink2)
+            .font(Theme.caption.weight(selected ? .semibold : .medium))
+            .foregroundStyle(fg)
             .padding(.horizontal, 10)
             .frame(height: 26)
-            .background(Theme.surface, in: .capsule)
-            .overlay(Capsule().strokeBorder(hovering ? Theme.ink4 : Theme.lineStrong))
+            .background(hovering ? hoverFill : restFill, in: .capsule)
+            .overlay(Capsule().strokeBorder(border))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 
-/// A place to type: the surface, edged, 30 high. With the keyboard's attention
-/// its edge is the accent's line, with the accent's soft ring around it.
+/// Text input wrapper with KV v1.0 focus ring and 6pt radius.
 struct FamilyField<Content: View>: View {
-    /// The field the keyboard starts in, as the password of a locked archive is.
     var autofocus = false
     @ViewBuilder let content: () -> Content
     @FocusState private var focused: Bool
@@ -359,69 +421,73 @@ struct FamilyField<Content: View>: View {
     }
 }
 
-/// The edge of a field and the ring around it, around whatever takes the
-/// keyboard's attention inside it. `focused` says whether it has it: an AppKit
-/// field of our own reports it, as it is not asked by the one above.
+/// Styled chrome around a SwiftUI or AppKit text input control.
 struct FieldChrome<Content: View>: View {
     let focused: Bool
     @ViewBuilder let content: () -> Content
+    @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
     var body: some View {
+        let fill = scheme == .dark ? Theme.dataSubtle : Theme.dataSurface
         content()
             .textFieldStyle(.plain)
             .font(Theme.body)
             .padding(.horizontal, 9)
             .frame(height: 30)
-            .background(Theme.surface, in: .rect(cornerRadius: Theme.controlRadius))
+            .background(fill, in: .rect(cornerRadius: Theme.radiusSM))
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.controlRadius)
-                    .strokeBorder(focused ? Theme.focus : (hovering ? Theme.ink4 : Theme.lineStrong))
+                RoundedRectangle(cornerRadius: Theme.radiusSM)
+                    .strokeBorder(focused ? Theme.accent : (hovering ? Theme.lineStrong : Theme.line))
             )
-            // The ring is drawn outside the field, and the field keeps its size.
             .padding(3)
-            .background(focused ? AnyShapeStyle(Theme.focusRing) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Theme.controlRadius + 3))
+            .background(focused ? AnyShapeStyle(Theme.focusRing) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Theme.radiusSM + 3))
             .padding(-3)
             .onHover { hovering = $0 }
     }
 }
 
-/// A tick box: a small square of the surface, edged, that takes the accent and
-/// a white tick when it is on. The system's own is drawn the system's own way,
-/// which on this macOS is a switch.
+/// Square checkbox with deep cobalt fill and appearance-aware checkmark ink.
 struct CheckboxStyle: ToggleStyle {
-    /// Whether the name of what is set stands beside it. A form's line has the name at its left, so there it does not.
     var showsLabel = true
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
+        let offFill = scheme == .dark ? Theme.dataSubtle : Theme.dataSurface
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(configuration.isOn ? Theme.inkOnAccent : .clear)
                     .frame(width: 16, height: 16)
-                    .background(configuration.isOn ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.surface), in: .rect(cornerRadius: 4))
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(configuration.isOn ? Theme.accent : Theme.lineStrong, lineWidth: 1))
+                    .background(configuration.isOn ? Theme.accent : offFill, in: .rect(cornerRadius: Theme.radiusXS))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.radiusXS)
+                            .strokeBorder(configuration.isOn ? Theme.accent : Theme.lineStrong, lineWidth: 1)
+                    )
                 if showsLabel { configuration.label }
             }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .opacity(isEnabled ? 1 : 0.5)
+        .opacity(isEnabled ? 1 : 0.48)
     }
 }
 
-/// The family's choice from a list: what is chosen, in the edge of a field,
-/// with the mark that says there is a list. The system's own pop-up button is
-/// drawn in the system's own greys, which are not the family's.
+/// Custom dropdown menu aligned to the KV v1.0 control height and radius.
 struct DropDown<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [Value]
     let title: (Value) -> String
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
 
     var body: some View {
+        let fill = scheme == .dark
+            ? (hovering ? Theme.elevated : Theme.dataSubtle)
+            : (hovering ? Theme.dataSubtle : Theme.dataSurface)
         Menu {
             Picker("", selection: $selection) {
                 ForEach(options, id: \.self) { value in
@@ -439,23 +505,22 @@ struct DropDown<Value: Hashable>: View {
             .font(Theme.body)
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(Theme.surface, in: .rect(cornerRadius: Theme.controlRadius))
-            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.lineStrong))
+            .frame(height: Theme.buttonHeight)
+            .background(fill, in: .rect(cornerRadius: Theme.radiusMD))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(hovering ? Theme.lineStrong : Theme.line))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .fixedSize()
-        .opacity(isEnabled ? 1 : 0.5)
+        .onHover { hovering = $0 && isEnabled }
+        .opacity(isEnabled ? 1 : 0.48)
     }
 }
 
-/// One after another, as many as fit on a line: chips, a row of tags.
+/// Wrapping horizontal layout used for chips and tags.
 struct Flow: Layout {
     var spacing: CGFloat = 8
-    /// Whether each line stands in the middle of the room, as the chips under a heading do.
     var centred = false
-    /// The widest an item is asked for, whatever its name.
     private let widest: CGFloat = 280
 
     private struct Line {
@@ -501,7 +566,7 @@ struct Flow: Layout {
     }
 }
 
-/// How far along something is: a line four high, the accent on the empty track.
+/// Thin progress bar using `well` track and deep cobalt fill.
 struct Meter: View {
     let value: Double
 
@@ -509,15 +574,14 @@ struct Meter: View {
         GeometryReader { frame in
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.well)
-                Capsule().fill(Theme.accent).frame(width: max(4, frame.size.width * value))
+                Capsule().fill(Theme.accent).frame(width: max(4, frame.size.width * min(1, max(0, value))))
             }
         }
         .frame(height: 4)
     }
 }
 
-/// A line of the family's between two things: the bars and the rows of the
-/// window are drawn in its colours, not the system's.
+/// 1px semantic divider line.
 struct Rule: View {
     var vertical = false
 
@@ -528,37 +592,82 @@ struct Rule: View {
     }
 }
 
-/// The bar across the top of the window, under the system's title bar: the
-/// surface with a line under it. The brand stands at its left; what the
-/// window does stands at its right.
+/// Single-row 52pt Liquid Glass bar, merged with the window traffic lights when `mergedTitleBar` is true.
 struct Bar<Content: View>: View {
+    var mergedTitleBar = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 12) {
             content()
         }
         .frame(height: Theme.barHeight)
-        .padding(.leading, 12)
+        .padding(.leading, mergedTitleBar ? Theme.trafficLightInset : 14)
         .padding(.trailing, 14)
         .frame(maxWidth: .infinity)
-        .background(Theme.surface)
-        .overlay(alignment: .bottom) { Rule() }
+        .background {
+            ZStack {
+                if mergedTitleBar {
+                    TitleBarDoubleClickHandler()
+                }
+                Rectangle()
+                    .fill(Theme.chromeBg)
+                    .glassEffect(.regular, in: .rect)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            GeometryReader { proxy in
+                Capsule()
+                    .fill(Theme.specularHighlight)
+                    .frame(width: proxy.size.width * 0.28, height: 1)
+                    .padding(.leading, mergedTitleBar ? Theme.trafficLightInset : 16)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.divider).frame(height: 1)
+        }
     }
 }
 
-/// The app as the family shows it at the top left of the window: the icon and
-/// its name, in the ink and the weight of the family's.
+/// Handles standard macOS title-bar double-click action on empty areas of the fused 52pt bar.
+private struct TitleBarDoubleClickHandler: NSViewRepresentable {
+    func makeNSView(context: Context) -> DoubleClickView { DoubleClickView() }
+    func updateNSView(_ nsView: DoubleClickView, context: Context) {}
+
+    final class DoubleClickView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            guard event.clickCount == 2, let window else {
+                super.mouseDown(with: event)
+                return
+            }
+            let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
+            switch action {
+            case "Minimize":
+                window.performMiniaturize(nil)
+            case "None":
+                break
+            default:
+                window.performZoom(nil)
+            }
+        }
+    }
+}
+
+/// App icon and title at the leading edge of the fused bar.
 struct Brand: View {
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             Image(nsImage: Icons.appIcon)
                 .resizable()
-                .frame(width: 26, height: 26)
-                .clipShape(.rect(cornerRadius: 6))
-                .shadow(color: Theme.shadow.opacity(0.12), radius: 1, y: 1)
+                .frame(width: 24, height: 24)
+                .clipShape(.rect(cornerRadius: Theme.radiusSM))
+                .shadow(color: Theme.shadow.opacity(0.14), radius: 2, y: 1)
             Text(L("Mac 解霸"))
                 .font(Theme.body.weight(.semibold))
+                .foregroundStyle(Theme.ink)
                 .lineLimit(1)
         }
         .fixedSize()
@@ -566,27 +675,38 @@ struct Brand: View {
     }
 }
 
-/// The window's own background made a color of the family, so the title bar
-/// and the sheets take the same tone as what is under them.
-struct WindowTint: View {
+/// Applies window background color across appearance changes and configures merged hidden title bar chrome.
+struct WindowChrome: View {
     let color: String
+    var mergedTitleBar = false
 
     var body: some View {
-        WindowTint.Tint(color: color).frame(width: 0, height: 0).accessibilityHidden(true)
+        ChromeHost(color: color, mergedTitleBar: mergedTitleBar)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
     }
 
-    private struct Tint: NSViewRepresentable {
+    private struct ChromeHost: NSViewRepresentable {
         let color: String
+        let mergedTitleBar: Bool
 
-        func makeNSView(context: Context) -> NSView { Ground(color: color) }
+        func makeNSView(context: Context) -> HostView {
+            HostView(color: color, mergedTitleBar: mergedTitleBar)
+        }
 
-        func updateNSView(_ view: NSView, context: Context) {}
+        func updateNSView(_ view: HostView, context: Context) {
+            view.color = color
+            view.mergedTitleBar = mergedTitleBar
+            view.apply()
+        }
 
-        final class Ground: NSView {
-            let color: String
+        final class HostView: NSView {
+            var color: String
+            var mergedTitleBar: Bool
 
-            init(color: String) {
+            init(color: String, mergedTitleBar: Bool) {
                 self.color = color
+                self.mergedTitleBar = mergedTitleBar
                 super.init(frame: .zero)
             }
 
@@ -594,89 +714,137 @@ struct WindowTint: View {
 
             override func viewDidMoveToWindow() {
                 super.viewDidMoveToWindow()
-                window?.backgroundColor = Theme.ns(color)
+                apply()
+            }
+
+            override func viewDidChangeEffectiveAppearance() {
+                super.viewDidChangeEffectiveAppearance()
+                apply()
+            }
+
+            func apply() {
+                guard let window else { return }
+                window.backgroundColor = Theme.ns(color)
+                guard mergedTitleBar else { return }
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
+                window.titlebarSeparatorStyle = .none
+                window.isMovableByWindowBackground = true
             }
         }
     }
 }
 
-/// What a panel stands on: the surface, with the family's one shade under it,
-/// black in the dark. The shade is the shape's alone, as a panel holds views
-/// of AppKit beside the rest, and they are not to be drawn again off screen
-/// for it.
-private struct PaneGround: View {
+/// Three-layer soft ambient shadow used on cards, reading panes, and glass surfaces.
+private struct ElevationShadow: ViewModifier {
+    enum Level { case rest, raised, overlay }
+    let level: Level
     @Environment(\.colorScheme) private var scheme
 
-    var body: some View {
-        RoundedRectangle(cornerRadius: Theme.paneRadius)
-            .fill(Theme.surface)
-            .shadow(color: scheme == .dark ? Color.black.opacity(0.4) : Theme.shadow.opacity(0.12), radius: 1, y: 1)
-    }
-}
-
-/// The paper with the wash of the accent at its top left, where each window
-/// of the family has it: faint, and gone before a third of the way across.
-private struct Wash: View {
-    var body: some View {
-        GeometryReader { frame in
-            Circle()
-                .fill(RadialGradient(colors: [Theme.wash, .clear], center: .center, startRadius: 0, endRadius: 280))
-                .frame(width: 900, height: 900)
-                .scaleEffect(x: 1, y: 420 / 900)
-                .position(x: frame.size.width * 0.12, y: -frame.size.height * 0.08)
+    func body(content: Content) -> some View {
+        let base = scheme == .dark ? Color.black : Theme.shadow
+        switch (level, scheme) {
+        case (.rest, .dark):
+            content
+                .shadow(color: base.opacity(0.32), radius: 2, y: 1)
+                .shadow(color: base.opacity(0.28), radius: 10, y: 6)
+        case (.rest, _):
+            content
+                .shadow(color: base.opacity(0.06), radius: 2, y: 1)
+                .shadow(color: base.opacity(0.05), radius: 7, y: 4)
+                .shadow(color: base.opacity(0.06), radius: 18, y: 10)
+        case (.raised, .dark):
+            content
+                .shadow(color: base.opacity(0.40), radius: 3, y: 2)
+                .shadow(color: base.opacity(0.38), radius: 16, y: 10)
+        case (.raised, _):
+            content
+                .shadow(color: base.opacity(0.08), radius: 2, y: 2)
+                .shadow(color: base.opacity(0.08), radius: 12, y: 8)
+                .shadow(color: base.opacity(0.10), radius: 28, y: 16)
+        case (.overlay, .dark):
+            content
+                .shadow(color: base.opacity(0.48), radius: 6, y: 4)
+                .shadow(color: base.opacity(0.50), radius: 28, y: 18)
+        case (.overlay, _):
+            content
+                .shadow(color: base.opacity(0.08), radius: 3, y: 2)
+                .shadow(color: base.opacity(0.09), radius: 20, y: 14)
+                .shadow(color: base.opacity(0.12), radius: 40, y: 24)
         }
     }
 }
 
+private struct PaneGround: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: Theme.radiusLG)
+            .fill(Theme.dataSurface)
+    }
+}
+
 extension View {
-    /// The paper behind this, the window's own background included. The color
-    /// is laid under the content as well: a sheet's background is the system's
-    /// to set, and it does not keep what the window was given.
-    func paperWindow(washed: Bool = false) -> some View {
+    /// Clean cold-white (Light) or cool obsidian (Dark) window canvas.
+    func canvasWindow(mergedTitleBar: Bool = false) -> some View {
         lineSpacing(Theme.bodyLineSpacing)
-            .background { if washed { Wash() } }
-            .background(Theme.paper)
-            .background(WindowTint(color: "paper"))
+            .background(Theme.canvas)
+            .background(WindowChrome(color: "canvas", mergedTitleBar: mergedTitleBar))
     }
 
-    /// A dialog's ground: the surface, as the family's dialogs are. A sheet
-    /// is the dialog here, so the sheet is the surface.
+    /// Elevated surface for modal sheets and confirmation dialogs.
     func dialogSheet() -> some View {
         lineSpacing(Theme.dialogLineSpacing)
-            .background(Theme.surface)
-            .background(WindowTint(color: "surface"))
+            .background(Theme.elevated)
+            .background(WindowChrome(color: "elevated", mergedTitleBar: false))
     }
 
-    /// A panel of the family's: the surface, edged with a line, with the
-    /// family's faint shade under it. The panels of its windows run from the
-    /// bar to the bottom of the window, with a gap of the paper between them.
+    /// Opaque high-scatter reading pane (LG-01) for inspector and dense data views.
     func pane() -> some View {
         background { PaneGround() }
-            .clipShape(.rect(cornerRadius: Theme.paneRadius))
-            .overlay(RoundedRectangle(cornerRadius: Theme.paneRadius).strokeBorder(Theme.line))
+            .clipShape(.rect(cornerRadius: Theme.radiusLG))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusLG).strokeBorder(Theme.line))
+            .modifier(ElevationShadow(level: .rest))
     }
 
-    /// A card: the surface, edged with a line, on the paper. Flat: the
-    /// family's cards have no shade under them.
-    func card(radius: CGFloat = Theme.cardRadius) -> some View {
-        background(Theme.surface)
+    /// Opaque card container with 1px subtle border and soft rest shadow.
+    func card(radius: CGFloat = Theme.radiusMD) -> some View {
+        background(Theme.dataSurface, in: .rect(cornerRadius: radius))
             .clipShape(.rect(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.line))
+            .modifier(ElevationShadow(level: .rest))
     }
 
-    /// The strip along the bottom of a dialog with its buttons, the line over it.
+    /// Translucent Liquid Glass card with refractive rim, short top specular highlight, and raised shadow.
+    func glassCard(radius: CGFloat = Theme.radiusLG, tint: Color? = nil) -> some View {
+        background {
+            RoundedRectangle(cornerRadius: radius)
+                .fill(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(Theme.glassCardGradient))
+                .glassEffect(.regular, in: .rect(cornerRadius: radius))
+        }
+        .overlay(alignment: .topLeading) {
+            GeometryReader { proxy in
+                Capsule()
+                    .fill(Theme.specularHighlight)
+                    .frame(width: min(proxy.size.width * 0.28, 180), height: 1)
+                    .padding(.leading, radius)
+                    .allowsHitTesting(false)
+            }
+        }
+        .clipShape(.rect(cornerRadius: radius))
+        .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.rimBorder))
+        .modifier(ElevationShadow(level: .raised))
+    }
+
+    /// Footer action strip along the bottom edge of a modal dialog.
     func dialogFoot() -> some View {
         padding(.horizontal, 18)
             .padding(.vertical, 14)
             .overlay(alignment: .top) { Rule() }
     }
 
-    /// What floats over the content for a moment: a capsule of the surface
-    /// with the family's one shadow. A plain color, as materials and glass do
-    /// not stay behind what they are the background of beside an AppKit view.
+    /// Elevated capsule for transient activity progress over AppKit or SwiftUI views.
     func floatingCapsule() -> some View {
-        background(Theme.surface, in: .capsule)
-            .overlay(Capsule().strokeBorder(Theme.line))
-            .shadow(color: Theme.shadow.opacity(0.22), radius: 14, y: 5)
+        background(Theme.elevated, in: .capsule)
+            .overlay(Capsule().strokeBorder(Theme.rimBorder))
+            .modifier(ElevationShadow(level: .overlay))
     }
 }

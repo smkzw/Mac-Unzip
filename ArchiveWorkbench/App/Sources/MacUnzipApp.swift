@@ -20,6 +20,7 @@ struct MacUnzipApp: App {
                 .frame(minWidth: 840, minHeight: 480)
         }
         .defaultSize(width: 1120, height: 720)
+        .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -85,6 +86,10 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if ProcessInfo.processInfo.arguments.contains("-AppleInterfaceStyle"),
+           UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" {
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
         NSApp.servicesProvider = ArchiveServiceProvider()
         Scratch.prepare()
         DistributedNotificationCenter.default().addObserver(
@@ -216,10 +221,9 @@ struct RootView: View {
         @Bindable var model = model
         let current = model.current
         VStack(spacing: 0) {
-            Bar {
+            Bar(mergedTitleBar: true) {
                 Brand()
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { brandWidth = $0 }
-                // What is open, as the family's bar names what it shows beside the brand.
                 if let current, let format = current.info?.formatName {
                     Pill(text: format, accent: true)
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
@@ -244,11 +248,10 @@ struct RootView: View {
                 WelcomeView()
             }
         }
-        // Everything that does not say which ink it is in takes the main one,
-        // and a button with no style of its own is the family's other button.
+        .ignoresSafeArea(.container, edges: .top)
         .foregroundStyle(Theme.ink)
         .buttonStyle(SecondaryButtonStyle())
-        .paperWindow(washed: true)
+        .canvasWindow(mergedTitleBar: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .sheet(item: $model.prompt) { _ in PromptView(prompt: $model.prompt) }
         .overlay(alignment: .bottom) {
@@ -269,7 +272,7 @@ struct RootView: View {
     /// pill and its gap when there is one, the actions, and the gaps between
     /// them, and never more than a track of 560.
     private var tabsLimit: CGFloat {
-        max(0, min(560, windowWidth - 26 - brandWidth - actionsWidth - 48 - 38 - (pillWidth > 0 ? pillWidth + 16 : 0)))
+        max(0, min(560, windowWidth - (Theme.trafficLightInset + 14) - brandWidth - actionsWidth - 48 - 38 - (pillWidth > 0 ? pillWidth + 12 : 0)))
     }
 }
 
@@ -291,9 +294,9 @@ struct Tabs: View {
                     }
                 }
                 .padding(3)
-                .background(Theme.paper2, in: .rect(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
-                .clipShape(.rect(cornerRadius: 10))
+                .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusMD))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(Theme.line))
+                .clipShape(.rect(cornerRadius: Theme.radiusMD))
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { needed = $0 }
             }
             .scrollDisabled(needed <= limit)
@@ -366,8 +369,8 @@ struct TabChip: View {
         .padding(.trailing, 6)
         .padding(.vertical, 4)
         // The tab that is shown is a segment lifted out of the track, as the chosen one of a control is.
-        .background(selected ? Theme.surface : .clear, in: .rect(cornerRadius: 7))
-        .shadow(color: selected ? Theme.shadow.opacity(0.12) : .clear, radius: 1, y: 1)
+        .background(selected ? Theme.elevated : .clear, in: .rect(cornerRadius: Theme.radiusSM))
+        .shadow(color: selected ? Theme.shadow.opacity(0.12) : .clear, radius: 1.5, y: 1)
         .onHover { hovering = $0 }
     }
 }

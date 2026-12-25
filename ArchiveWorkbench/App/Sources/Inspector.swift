@@ -56,21 +56,27 @@ struct PreviewPane: View {
                         if let file {
                             preview(file)
                             if let pixels {
-                                Text(node.name)
-                                    .font(Theme.detailTitle)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .textSelection(.enabled)
-                                Text(L("%lld × %lld 像素", Int(pixels.width), Int(pixels.height)))
-                                    .font(Theme.caption)
-                                    .foregroundStyle(Theme.ink3)
-                                    .monospacedDigit()
+                                VStack(spacing: 3) {
+                                    Text(node.name)
+                                        .font(Theme.section)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .textSelection(.enabled)
+                                    Text(L("%lld × %lld 像素", Int(pixels.width), Int(pixels.height)))
+                                        .font(Theme.caption)
+                                        .foregroundStyle(Theme.ink3)
+                                        .monospacedDigit()
+                                }
+                                .padding(.horizontal, 12)
                             }
                         } else {
                             StateView(symbol: "eye", title: L("正在准备预览…"))
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .background(Theme.dataSurface)
+                    Rule()
+                    metadataStrip(node: node, entry: session.entry(id))
                     Rule()
                     HStack(spacing: 8) {
                         Button(L("快速查看")) {
@@ -81,13 +87,10 @@ struct PreviewPane: View {
                             session.unpack([id], for: .open) { files in files.forEach { _ = NSWorkspace.shared.open($0) } }
                         }
                         Spacer(minLength: 8)
-                        Text(Format.size(node.size))
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.ink3)
-                            .monospacedDigit()
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
+                    .background(Theme.dataSurface)
                 }
             } else {
                 StateView(symbol: "eye", title: L("选择一个项目来预览"), subtitle: L("按空格键也可以用 Quick Look 预览"))
@@ -105,6 +108,56 @@ struct PreviewPane: View {
                 guard id == self.id else { return }
                 pixels = Self.pixels(of: ready)
                 file = ready
+            }
+        }
+    }
+
+    /// Compact key metadata strip displayed below the previewed file.
+    private func metadataStrip(node: EntryTree.Node, entry: Entry?) -> some View {
+        let showPacked = entry.map { $0.packedSize > 0 && (!$0.isEncrypted || $0.packedSize != $0.size) } ?? false
+        let hasFlags = entry.map { $0.isEncrypted || $0.encodingRepaired || $0.isUnsafe } ?? false
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                MetaItem(label: L("原大小"), value: Format.size(node.size))
+                if let entry, showPacked {
+                    MetaItem(label: L("压缩后"), value: Format.size(entry.packedSize))
+                }
+                Spacer(minLength: 0)
+            }
+            if node.modified != nil || hasFlags {
+                HStack(spacing: 6) {
+                    if node.modified != nil {
+                        MetaItem(label: L("修改日期"), value: Format.date(node.modified))
+                    }
+                    Spacer(minLength: 4)
+                    if let entry {
+                        if entry.isEncrypted { Badge(L("已加密"), tone: .warn) }
+                        if entry.encodingRepaired { Badge(L("文件名编码已修正"), tone: .info) }
+                        if entry.isUnsafe { Badge(L("路径不安全"), tone: .risk) }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.dataSubtle)
+    }
+
+    private struct MetaItem: View {
+        let label: String
+        let value: String
+
+        var body: some View {
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(Theme.micro)
+                    .foregroundStyle(Theme.ink3)
+                Text(value)
+                    .font(Theme.micro.weight(.medium))
+                    .foregroundStyle(Theme.ink2)
+                    .monospacedDigit()
+                    .lineLimit(1)
             }
         }
     }
@@ -239,6 +292,8 @@ struct InfoPane: View {
                 Rule(vertical: true)
                 Stat(value: Format.size(info.version.size), label: L("压缩后大小"))
             }
+            .background(Theme.dataSubtle)
+            .overlay(alignment: .top) { Rule() }
             .overlay(alignment: .bottom) { Rule() }
 
             VStack(alignment: .leading, spacing: 0) {
@@ -411,8 +466,8 @@ struct GalleryCell: View {
             }
             .frame(height: 128)
             .frame(maxWidth: .infinity)
-            .background(Theme.surface2, in: .rect(cornerRadius: 10))
-            .clipShape(.rect(cornerRadius: 10))
+            .background(Theme.dataSubtle, in: .rect(cornerRadius: Theme.radiusSM))
+            .clipShape(.rect(cornerRadius: Theme.radiusSM))
             Text(row.name)
                 .font(Theme.caption)
                 .foregroundStyle(selected ? Theme.ink : Theme.ink3)
@@ -421,10 +476,9 @@ struct GalleryCell: View {
                 .frame(maxWidth: .infinity)
         }
         .padding(8)
-        // A card that is chosen says it the way a chip does: the accent, softly, with its line.
-        .background(selected ? Theme.accentSoft : Theme.surface, in: .rect(cornerRadius: Theme.cardRadius + 2))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius + 2).strokeBorder(selected ? Theme.accentLine : Theme.line, lineWidth: selected ? 1.5 : 1))
-        .contentShape(.rect(cornerRadius: Theme.cardRadius + 2))
+        .background(selected ? Theme.rowSelected : Theme.dataSurface, in: .rect(cornerRadius: Theme.radiusMD))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusMD).strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: selected ? 1.5 : 1))
+        .contentShape(.rect(cornerRadius: Theme.radiusMD))
         .onTapGesture(count: 2) {
             if row.isDirectory {
                 session.enter(row.id)

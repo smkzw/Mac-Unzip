@@ -551,6 +551,17 @@
         }
       }
     },
+    "分卷 (.001)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split (.001)"
+          }
+        }
+      }
+    },
     "列表": {
       "extractionState": "manual",
       "localizations": {
@@ -789,6 +800,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Highest compression: good for backups and large files."
+          }
+        }
+      }
+    },
+    "原大小": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original"
           }
         }
       }
@@ -1229,6 +1251,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reset All Settings…"
+          }
+        }
+      }
+    },
+    "恢复全部默认设置？": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset All Settings to Defaults?"
+          }
+        }
+      }
+    },
+    "恢复默认": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Defaults"
           }
         }
       }
@@ -2142,6 +2186,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extract"
+          }
+        }
+      }
+    },
+    "解压位置、默认格式、列表排序与预览面板开关将恢复为初始值。最近打开的压缩包和缓存不受影响。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extraction destination, default format, list sorting, and preview panel preferences will be restored to their defaults. Recent archives and cache are kept."
           }
         }
       }

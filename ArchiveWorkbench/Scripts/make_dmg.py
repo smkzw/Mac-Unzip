@@ -35,7 +35,7 @@ SECURITY_PANE = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.ex
 WINDOW, PICTURE, ICON = (752, 580), ".background/background.png", 80  # window content in points; what Finder draws there
 # 752 wide, not 780: a Finder set to open folders in tabs draws the picture in a tab, beside the sidebar of the window that hosts it.
 # A 920-point window with a 166-point sidebar leaves 754. A window of its own takes exactly this size.
-PAPER = (243, 240, 234)  # the warm paper of the pages: the picture's canvas and what Finder draws where a window reaches past it
+PAPER = (251, 252, 253)  # Visual KV v1.0 cold-white canvas (#FBFCFD)
 ICONS = {  # item: Finder position. Measured on macOS 27 at this icon size: the 80-point tile is centred on x and runs from y - 36 to y + 44
     "app": (100, 176), "Applications": (572, 176), GUIDE: (472, 395), UNBLOCK: (612, 395),
 }
