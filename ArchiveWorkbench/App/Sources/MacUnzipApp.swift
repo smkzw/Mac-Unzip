@@ -69,6 +69,7 @@ struct MacUnzipApp: App {
 @MainActor
 enum MainAppWindow {
     static var open: OpenWindowAction?
+    static weak var document: NSWindow?
 
     static func show() {
         if let window = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue != "macOS-settings" }) {
@@ -108,6 +109,7 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        DragExportSession.cleanUpOnTermination()
         Scratch.purge()
     }
 

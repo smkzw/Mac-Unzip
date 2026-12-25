@@ -27,42 +27,81 @@ extension AppPreferences {
 
 @MainActor
 enum ConflictPrompt {
+    private static var queue: [Box] = []
+
     @MainActor
     private final class Box {
+        let item: ConflictItem
+        weak var parent: NSWindow?
         weak var sheet: NSWindow?
         var continuation: CheckedContinuation<ConflictDecision, Never>?
+        var answer: ConflictDecision?
 
-        func finish(_ decision: ConflictDecision, dismissed: Bool = false) {
+        init(_ item: ConflictItem, parent: NSWindow) {
+            self.item = item
+            self.parent = parent
+        }
+
+        func close(_ decision: ConflictDecision) {
+            guard continuation != nil, answer == nil else { return }
+            answer = decision
+            if let sheet, let parent {
+                parent.endSheet(sheet)
+            } else {
+                // Cancelled while still queued.
+                dismissed()
+            }
+        }
+
+        func dismissed() {
             guard let continuation else { return }
             self.continuation = nil
-            let window = sheet
+            sheet?.contentViewController = nil
             sheet = nil
-            if let window, !dismissed { window.sheetParent?.endSheet(window) }
-            continuation.resume(returning: decision)
+            let wasFirst = queue.first === self
+            queue.removeAll { $0 === self }
+            continuation.resume(returning: answer ?? .cancel)
+            if wasFirst { presentNext() }
+        }
+    }
+
+    private static func presentNext() {
+        guard let box = queue.first, box.sheet == nil else { return }
+        guard let parent = box.parent else { box.dismissed(); return }
+        if parent.isMiniaturized { parent.deminiaturize(nil) }
+        parent.makeKeyAndOrderFront(nil)
+        let hosting = NSHostingController(rootView: ConflictSheetView(item: box.item) { [weak box] in
+            box?.close($0)
+        })
+        let sheet = NSWindow(contentViewController: hosting)
+        sheet.styleMask = [.titled]
+        sheet.titleVisibility = .hidden
+        sheet.isReleasedWhenClosed = false
+        box.sheet = sheet
+        // A batch extraction sheet can itself be waiting for this decision.
+        if parent.attachedSheet != nil {
+            parent.beginCriticalSheet(sheet) { _ in box.dismissed() }
+        } else {
+            parent.beginSheet(sheet) { _ in box.dismissed() }
         }
     }
 
     static func decide(_ item: ConflictItem, parent: NSWindow? = nil) async -> ConflictDecision {
-        guard !Task.isCancelled, let parent = parent ?? NSApp.keyWindow ?? NSApp.mainWindow else { return .cancel }
-        let box = Box()
+        guard !Task.isCancelled else { return .cancel }
+        let window = parent ?? MainAppWindow.document ?? NSApp.windows.first {
+            !$0.isSheet && $0.identifier?.rawValue != "macOS-settings" && $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized)
+        }
+        guard var host = window else { return .cancel }
+        while let owner = host.sheetParent { host = owner }
+        let box = Box(item, parent: host)
         let decision = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 box.continuation = continuation
-                let hosting = NSHostingController(rootView: ConflictSheetView(item: item) { [weak box] in
-                    box?.finish($0)
-                })
-                let sheet = NSWindow(contentViewController: hosting)
-                sheet.styleMask = [.titled]
-                sheet.titleVisibility = .hidden
-                sheet.isReleasedWhenClosed = false
-                box.sheet = sheet
-                parent.beginSheet(sheet) { [weak sheet] _ in
-                    sheet?.contentViewController = nil
-                    box.finish(.cancel, dismissed: true)
-                }
+                queue.append(box)
+                if queue.count == 1 { presentNext() }
             }
         } onCancel: {
-            Task { @MainActor in box.finish(.cancel) }
+            Task { @MainActor in box.close(.cancel) }
         }
         return Task.isCancelled ? .cancel : decision
     }

@@ -759,6 +759,8 @@ private final class ThumbnailRequest: @unchecked Sendable {
 enum Thumbnail {
     static func of(_ id: Int, in session: DocumentSession) async throws -> NSImage? {
         let file: URL
+        guard let entries = session.info?.entries, entries.indices.contains(id), entries[id].isRegularFile,
+              entries[id].size <= 64 << 20, Media.isMedia(entries[id].path) else { throw ThumbnailFailure.unsupported }
         do { file = try await session.scratchFile(for: id) }
         catch { throw ThumbnailFailure.classify(error) }
         guard Media.isMedia(file.path) else { throw ThumbnailFailure.unsupported }

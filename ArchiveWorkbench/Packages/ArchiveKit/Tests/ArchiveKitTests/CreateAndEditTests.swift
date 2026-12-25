@@ -188,6 +188,31 @@ final class CreateAndEditTests: EngineTestCase {
         XCTAssertEqual(try made(), ["vault.7z"])
     }
 
+    func testRenameAcceptsOnlyALeafAndKeepsOriginalParent() async throws {
+        let opened = try await editableArchive()
+        let item = id("docs/x.txt", in: opened)
+        for name in [" ", "\t", ".", " .. ", "a/b", "a:b", "a\u{7}b"] {
+            await assertThrows(.editRejected("invalid name")) {
+                _ = try await opened.apply(EditPlan([.rename(id: item, to: name)]))
+            }
+        }
+        let changed = try await opened.apply(EditPlan([.rename(id: item, to: " new.txt ")]))
+        XCTAssertTrue(changed.info.entries.contains { $0.path == "docs/new.txt" })
+    }
+
+    func testAddingCollidingFilesAndFoldersKeepsWholeBatch() async throws {
+        let opened = try await editableArchive()
+        let new = try Fixture.write(Data("new".utf8), named: "a.txt", in: root)
+        let extra = try Fixture.write(Data("extra".utf8), named: "extra", in: root)
+        let docs = try Fixture.folder("docs", in: root)
+        _ = try Fixture.write(Data("other".utf8), named: "x.txt", in: docs)
+        let changed = try await opened.apply(EditPlan([.add([new, extra, docs], to: "")]))
+        let result = try await extract(changed)
+        for (path, text) in [("a.txt", "A"), ("a 2.txt", "new"), ("extra", "extra"), ("docs/x.txt", "X"), ("docs 2/x.txt", "other")] {
+            XCTAssertEqual(try Fixture.text(at: result.destination.appendingPathComponent(path)), text)
+        }
+    }
+
     func testRejectedChangesLeaveTheArchiveUntouched() async throws {
         let opened = try await editableArchive()
         let archive = opened.url
@@ -200,7 +225,7 @@ final class CreateAndEditTests: EngineTestCase {
             _ = try await opened.apply(EditPlan([.rename(id: self.id("a.txt", in: opened), to: "b.txt")]))
         }
         await assertThrows(.editRejected("nothing to change")) { _ = try await opened.apply(EditPlan([])) }
-        await assertThrows(.editRejected("cannot move a folder into itself")) {
+        await assertThrows(.editRejected("invalid name")) {
             _ = try await opened.apply(EditPlan([.rename(id: self.id("docs", in: opened), to: "docs/inner")]))
         }
         XCTAssertEqual(try Data(contentsOf: archive), before)

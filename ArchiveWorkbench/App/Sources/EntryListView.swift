@@ -919,8 +919,13 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
 
     func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL) async throws {
         if let exportSession, let nodeID {
-            try await exportSession.write(id: nodeID, path: path, folder: folder, to: url)
-            return
+            do {
+                try await exportSession.write(id: nodeID, path: path, folder: folder, to: url)
+                return
+            } catch is DragExportSession.Abandoned {
+                // A receiver may request a promised item after batch cleanup.
+                // Use the same direct, ID-based path as an individual promise.
+            }
         }
         let destination = url
         guard folder else {
@@ -936,12 +941,10 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
             try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
             return
         }
-        let beside = destination.deletingLastPathComponent()
-            .appendingPathComponent(".macunzip-drag-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: beside) }
-        let outcome = try await archive.extract(to: .folder(beside), selection: ids)
+        let root = try DragExportSession.makeRoot(beside: destination)
+        defer { DragExportSession.remove(root) }
+        let outcome = try await archive.extract(to: .folder(root.appendingPathComponent("payload")), selection: ids)
         let unpacked = outcome.destination
-        defer { try? FileManager.default.removeItem(at: unpacked) }
         guard outcome.report.problems.isEmpty else { throw ArchiveError.corrupted("incomplete promised folder") }
         try Task.checkCancellation()
         try FileManager.default.moveItem(at: unpacked.appendingPathComponent(path), to: destination)

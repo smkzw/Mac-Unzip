@@ -323,16 +323,11 @@ public struct OpenArchive: Sendable {
         var cleanUp = true
         defer {
             if cleanUp {
-                // A folder swap may have left a regular file in its place.
-                if unlink(staging.path) != 0 { TreeRemoval.remove(staging) }
+                TreeRemoval.remove(staging)
             }
         }
-        if !report.problems.isEmpty {
-            switch options.conflictPolicy {
-            case .keepBoth, .skip: break
-            case .overwrite, .ask: throw ArchiveError.corrupted("incomplete extraction cannot replace existing items")
-            }
-        }
+        // Native writers abandon the failed member before recording its problem.
+        // Publish the surviving entries under the same conflict policy.
         let items = try TreeWalk.children(in: staging)
         guard !items.isEmpty else { throw ArchiveError.corrupted(report.problems.first?.reason ?? "nothing was extracted") }
         if layout.mode == .single, items.count != 1 {
@@ -496,15 +491,15 @@ public struct OpenArchive: Sendable {
         var placements: [ConflictResolver.Placement] = []
         for source in sources {
             let name = layout.mode == .loose ? source.lastPathComponent : layout.name
-            if let plan = try await resolver.plan(source, at: layout.parent.appendingPathComponent(name)) {
-                placements.append(plan)
-            }
+            try await resolver.plan(source, at: layout.parent.appendingPathComponent(name), into: &placements)
         }
         // After all prompts, commit without cancellation points. Swapped objects
         // stay in staging until the entire batch has been published.
         try Task.checkCancellation()
         let urls = try resolver.commit(placements, protecting: info)
-        return (layout.mode == .loose ? layout.parent : urls.first ?? layout.parent, resolver.skippedConflicts)
+        let target = layout.parent.appendingPathComponent(layout.name)
+        let destination = resolver.merged[target] == nil ? urls.first ?? layout.parent : target
+        return (layout.mode == .loose ? layout.parent : destination, resolver.skippedConflicts)
     }
 
     /// Moves `source` into `folder` under `name`. A file never replaces what is
@@ -653,12 +648,36 @@ public struct OpenArchive: Sendable {
         }
 
         let root = try ExtractionRoot(url: staging, quarantine: quarantine)
+        if !problems.isEmpty {
+            // 7zz may leave partial files on disk. An absent closing record alone
+            // does not invalidate earlier members with their full payload.
+            let earlier = Set(existing.map { Self.diskKey($0.path) })
+            let ordinary = written.filter { !$0.isDirectory && !soloIDs.contains($0.id) }
+            let sizes = Dictionary(uniqueKeysWithValues: ordinary.map { (Self.diskKey($0.path), $0.size) })
+            let failed = Set(problems.map(Self.subject).filter { !$0.isEmpty }.map(Self.diskKey))
+            let ambiguous = problems.count >= 50 || problems.contains {
+                $0 != "Unexpected end of archive" && sizes[Self.diskKey(Self.subject($0))] == nil
+            }
+            for item in TreeWalk.items(in: staging, removingLinks: true) where !item.isDirectory {
+                let key = Self.diskKey(item.path)
+                guard !earlier.contains(key), ambiguous || failed.contains(key) || sizes[key] != item.size else { continue }
+                guard unlink(staging.appendingPathComponent(item.path).path) == 0 else {
+                    throw ArchiveError.io("discard partial output")
+                }
+            }
+            // Unattributed or truncated diagnostics require per-entry verification.
+            if ambiguous { solo += ordinary }
+        }
         for entry in solo {
             do {
                 let file = try root.create(entry.path, stats: stats)
                 defer { file.abandon() }
                 try await SevenZip.stream(url, entry: toolName(entry), password: password) { chunk in
                     try file.writer.write(chunk)
+                }
+                var st = stat()
+                guard fstat(file.writer.descriptor, &st) == 0, st.st_size >= 0, UInt64(st.st_size) == entry.size else {
+                    throw ArchiveError.corrupted("size mismatch")
                 }
                 _ = try file.finish(modified: entry.modified, entryID: entry.id)
                 stats.addFile()
@@ -680,7 +699,7 @@ public struct OpenArchive: Sendable {
             bytes += item.size
         }
         // Fewer files than entries, with no error from 7-Zip: they overwrote each other.
-        if filesOnDisk < existing.count + files {
+        if filesOnDisk < existing.count + files, problems.isEmpty {
             stats.addProblem("", "\(existing.count + files - filesOnDisk) files are missing after extraction")
         }
         for link in links {
@@ -695,8 +714,10 @@ public struct OpenArchive: Sendable {
         var report = stats.snapshot
         report.files = filesOnDisk
         report.bytes = bytes
+        let reported = Set(report.problems.map(\.path))
         report.problems.insert(
-            contentsOf: problems.map { EntryProblem(path: Self.subject($0), reason: $0) }, at: 0
+            contentsOf: problems.filter { !reported.contains(Self.subject($0)) }
+                .map { EntryProblem(path: Self.subject($0), reason: $0) }, at: 0
         )
         return report
     }

@@ -24,6 +24,10 @@ public struct ConflictItem: Sendable {
     public let destinationSize: UInt64
     public let destinationModified: Date?
     public let isDirectory: Bool
+    public let sourceIsDirectory: Bool
+    /// Immediate children, when the corresponding side is a readable directory.
+    public let sourceItemCount: Int?
+    public let destinationItemCount: Int?
 }
 
 public struct ConflictDecision: Sendable {
@@ -97,6 +101,7 @@ struct ConflictResolver {
     let policy: ConflictPolicy
     var remaining: ConflictDecision.Action?
     private(set) var skippedConflicts = 0
+    private(set) var merged: [URL: FileVersion] = [:]
 
     static func fileCount(_ url: URL) throws -> Int {
         var info = stat()
@@ -116,18 +121,36 @@ struct ConflictResolver {
 
     @discardableResult
     mutating func place(_ source: URL, at destination: URL) async throws -> URL? {
-        guard let placement = try await plan(source, at: destination) else { return nil }
-        return try commit([placement]).first
+        var plans: [Placement] = []
+        try await plan(source, at: destination, into: &plans)
+        let results = try commit(plans)
+        return merged[destination] == nil ? results.first : destination
     }
 
-    mutating func plan(_ source: URL, at destination: URL) async throws -> Placement? {
+    mutating func plan(_ source: URL, at destination: URL, into plans: inout [Placement]) async throws {
         try Task.checkCancellation()
         var existing = stat()
         guard lstat(destination.path, &existing) == 0 else {
-            return Placement(source: source, target: destination, action: .keepBoth)
+            guard errno == ENOENT else { throw ArchiveError.io("inspect destination") }
+            plans.append(Placement(source: source, target: destination, action: .keepBoth))
+            return
         }
-        let sourceAttributes = try FileManager.default.attributesOfItem(atPath: source.path)
-        let targetAttributes = try FileManager.default.attributesOfItem(atPath: destination.path)
+        var incoming = stat()
+        guard lstat(source.path, &incoming) == 0 else { throw ArchiveError.io("inspect source") }
+        let sourceFolder = incoming.st_mode & S_IFMT == S_IFDIR
+        let targetFolder = existing.st_mode & S_IFMT == S_IFDIR
+        if sourceFolder && targetFolder {
+            switch policy {
+            case .ask, .overwrite:
+                // Resolve the entire tree before changing any destination.
+                merged[destination] = try FileVersion(destination)
+                for child in try TreeWalk.children(in: source).sorted(by: { $0.path < $1.path }) {
+                    try await plan(child, at: destination.appendingPathComponent(child.lastPathComponent), into: &plans)
+                }
+                return
+            case .keepBoth, .skip: break
+            }
+        }
         let decision: ConflictDecision.Action
         if let remaining { decision = remaining }
         else {
@@ -136,6 +159,8 @@ struct ConflictResolver {
             case .overwrite: decision = .overwrite
             case .skip: decision = .skip
             case let .ask(handler):
+                let sourceAttributes = try FileManager.default.attributesOfItem(atPath: source.path)
+                let targetAttributes = try FileManager.default.attributesOfItem(atPath: destination.path)
                 let answer = await handler(ConflictItem(
                     sourceName: destination.lastPathComponent,
                     sourceSize: (sourceAttributes[.size] as? NSNumber)?.uint64Value ?? 0,
@@ -143,7 +168,9 @@ struct ConflictResolver {
                     destination: destination,
                     destinationSize: (targetAttributes[.size] as? NSNumber)?.uint64Value ?? 0,
                     destinationModified: targetAttributes[.modificationDate] as? Date,
-                    isDirectory: existing.st_mode & S_IFMT == S_IFDIR
+                    isDirectory: targetFolder, sourceIsDirectory: sourceFolder,
+                    sourceItemCount: sourceFolder ? try? TreeWalk.children(in: source).count : nil,
+                    destinationItemCount: targetFolder ? try? TreeWalk.children(in: destination).count : nil
                 ))
                 decision = answer.action
                 if answer.applyToRemaining { remaining = decision }
@@ -154,9 +181,11 @@ struct ConflictResolver {
         case .cancel: throw ArchiveError.cancelled
         case .skip:
             skippedConflicts += try Self.fileCount(source)
-            return nil
         case .keepBoth, .overwrite:
-            return Placement(source: source, target: destination, action: decision)
+            // Never swap a directory for a file in either direction. A source
+            // directory might even be an empty parent left by a failed member.
+            let action: ConflictDecision.Action = sourceFolder || targetFolder ? .keepBoth : decision
+            plans.append(Placement(source: source, target: destination, action: action))
         }
     }
 
@@ -164,10 +193,22 @@ struct ConflictResolver {
 
     func commit(_ plans: [Placement], protecting archive: ArchiveInfo? = nil) throws -> [URL] {
         let protected = try plans.contains { $0.action == .overwrite } ? archive.map(ProtectedSources.init) : nil
+        // A prompt can stay up while a destination directory is moved or
+        // replaced. Never follow a new symlink into a different tree.
+        for (directory, version) in merged {
+            var st = stat()
+            guard lstat(directory.path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR,
+                  st.st_dev == version.device, st.st_ino == version.inode else { throw ArchiveError.outputExists }
+        }
+        try Task.checkCancellation()
         var moved: [Placement] = []
         do {
             for plan in plans {
                 if plan.action == .overwrite, protected?.contains(plan.target) != true {
+                    var target = stat()
+                    guard lstat(plan.target.path, &target) == 0, target.st_mode & S_IFMT != S_IFDIR else {
+                        throw ArchiveError.outputExists
+                    }
                     try swap(plan.source, plan.target)
                     moved.append(plan)
                 } else {

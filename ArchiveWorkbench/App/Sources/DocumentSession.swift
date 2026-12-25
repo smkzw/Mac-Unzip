@@ -459,6 +459,7 @@ final class DocumentSession {
             return !node.isUnsafe && !node.isSymlink
         })
         if dragExport?.version != archiveVersion || dragExport?.selection != chosen {
+            endDrag()
             dragExport = (archiveVersion, chosen, DragExportSession(archive: archive, selection: entryIDs(for: chosen), promises: tree?.normalizedSelection(chosen) ?? [], source: nestedSource))
         }
         if let export = dragExport?.session, !app.dragExports.contains(where: { $0.id == export.id }) {
@@ -475,7 +476,7 @@ final class DocumentSession {
     }
 
     func endDrag(cancelled: Bool = false) {
-        if cancelled, let export = dragExport?.session { Task { await export.cancel() } }
+        if let export = dragExport?.session { Task { await export.endDrag(cancelled: cancelled) } }
         dragExport = nil
     }
 
@@ -536,6 +537,12 @@ final class DocumentSession {
     }
 
     func cancel() {
+        if activity != nil { app.notify("xmark.circle", L("已取消")) }
+        stopOperation()
+    }
+
+    private func stopOperation() {
+        afterUnpack = nil
         operationID = UUID()
         task?.cancel()
         operation = nil
@@ -546,7 +553,7 @@ final class DocumentSession {
     }
 
     func close() {
-        cancel()
+        stopOperation()
         generation += 1
         archiveVersion += 1
         searchTask?.cancel()
@@ -555,7 +562,7 @@ final class DocumentSession {
         for child in children { child.cancel() }
         unpacking.removeAll()
         unpacked.removeAll()
-        dragExport = nil
+        endDrag()
         let root = Scratch.root.appendingPathComponent("session-\(id.uuidString)")
         Task {
             for child in children { _ = try? await child.value }
@@ -602,6 +609,7 @@ final class DocumentSession {
 
     /// Gives up waiting for a password.
     func dismissLock() {
+        afterUnpack = nil
         lock = nil
         wrongPasswords = 0
         operation = nil
@@ -680,8 +688,29 @@ final class DocumentSession {
 
     /// Unpacks entries into the scratch folder and hands the files to `use`.
     func unpack(_ ids: [Int], for purpose: Purpose, then use: @escaping ([URL]) -> Void) {
-        afterUnpack = use
-        start(.unpack(ids, for: purpose))
+        // Only a locked archive needs the operation/password retry path.
+        // Preview and open requests otherwise share scratch reads, never the
+        // task token, progress or cancellation of a foreground extraction.
+        if info?.needsPassword == true, !passwordVerified {
+            guard !busy, lock == nil else { return }
+            afterUnpack = use
+            start(.unpack(ids, for: purpose))
+            return
+        }
+        let version = archiveVersion
+        Task { [weak self] in
+            guard let self, version == archiveVersion else { return }
+            do {
+                var files: [URL] = []
+                for id in ids {
+                    files.append(try await scratchFile(for: id))
+                    guard version == archiveVersion else { return }
+                }
+                use(files)
+            } catch {
+                if version == archiveVersion { handle(error) }
+            }
+        }
     }
 
     private func unpack(_ ids: [Int], for purpose: Purpose) async {
@@ -702,7 +731,7 @@ final class DocumentSession {
         } catch {
             handle(error)
         }
-        if operationID == token { afterUnpack = nil }
+        if operationID == token, lock == nil { afterUnpack = nil }
     }
 
     /// The entry as a file on disk, unpacked once. Safe to ask for from
@@ -781,9 +810,11 @@ final class DocumentSession {
 
     func rename(_ id: Int, to name: String) {
         guard let node = tree?.node(id), !node.isImplied else { return }
-        let parent = tree?.parent(of: id)
-        let path = parent.flatMap { tree?.node($0)?.path }.map { $0 + "/" + name } ?? name
-        start(.edit(EditPlan([.rename(id: id, to: path)])))
+        guard let name = EditOperation.renameComponent(name) else {
+            handle(ArchiveError.editRejected("invalid name"))
+            return
+        }
+        start(.edit(EditPlan([.rename(id: id, to: name)])))
     }
 
     /// Puts files and folders inside `folder` (nil is the top level).

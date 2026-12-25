@@ -4,10 +4,16 @@ import Foundation
 public enum EditOperation: Sendable {
     /// Removes entries by id; a folder goes with its children.
     case delete(Set<Int>)
-    /// Gives an entry a new path; a folder takes its children along.
+    /// Changes one filename in place. Its parent is never supplied by the caller.
     case rename(id: Int, to: String)
     /// Puts files and folders at `path` inside the archive ("" is the top level).
     case add([URL], to: String)
+
+    public static func renameComponent(_ value: String) -> String? {
+        guard let name = ContainingFolderPolicy.validName(value), !name.contains(":"),
+              name.unicodeScalars.count <= 255 else { return nil }
+        return name
+    }
 }
 
 public struct EditPlan: Sendable {
@@ -75,13 +81,11 @@ enum EditPlanner {
                 names.subtract(doomed)
                 folders.subtract(doomed)
 
-            case let .rename(id, newPath):
+            case let .rename(id, input):
                 guard let entry = byID[id], !entry.isUnsafe else { throw ArchiveError.editRejected("entry is gone") }
-                try validateName(newPath)
+                guard let name = EditOperation.renameComponent(input) else { throw ArchiveError.editRejected("invalid name") }
+                let newPath = entry.parentPath.map { $0 + "/" + name } ?? name
                 guard newPath != entry.path else { continue }
-                guard !newPath.hasPrefix(entry.path + "/") else {
-                    throw ArchiveError.editRejected("cannot move a folder into itself")
-                }
                 let moving = Set(entries.map(\.path).filter { $0 == entry.path || $0.hasPrefix(entry.path + "/") })
                 try ensureFree(newPath, folder: entry.isDirectory, except: moving)
                 let moved = moving.sorted().map { ($0, newPath + String($0.dropFirst(entry.path.count))) }
@@ -95,8 +99,16 @@ enum EditPlanner {
             case let .add(items, basePath):
                 guard !items.isEmpty else { throw ArchiveError.editRejected("nothing to add") }
                 if !basePath.isEmpty { try validateName(basePath) }
+                let priorCount = result.additions.count
                 for item in items {
-                    let path = basePath.isEmpty ? item.lastPathComponent : basePath + "/" + item.lastPathComponent
+                    let prefix = basePath.isEmpty ? "" : basePath + "/"
+                    let original = item.lastPathComponent
+                    var path = prefix + original
+                    var attempt = 2
+                    while names.contains(path) || names.contains(where: { $0.hasPrefix(path + "/") }) {
+                        path = prefix + ExtractionRoot.uniquified(original, attempt: attempt)
+                        attempt += 1
+                    }
                     try validateName(path)
                     for (source, target, folder) in try inventory(of: item.standardizedFileURL, under: path) {
                         try ensureFree(target, folder: folder, except: [])
@@ -105,7 +117,7 @@ enum EditPlanner {
                         if folder { folders.insert(target) }
                     }
                 }
-                result.expectedCount += result.additions.count
+                result.expectedCount += result.additions.count - priorCount
             }
         }
         return result
@@ -179,7 +191,13 @@ enum EditApplier {
                 for (source, path) in edit.additions {
                     let target = staging.appendingPathComponent(path)
                     try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try clone(source, to: target)
+                    var st = stat()
+                    if lstat(source.path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR {
+                        // Inventory already includes the descendants individually.
+                        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+                    } else {
+                        try clone(source, to: target)
+                    }
                 }
                 try await SevenZip.add(temporary, from: staging, password: password, encrypting: encrypting)
             }

@@ -820,7 +820,7 @@ final class DocumentSessionTests: XCTestCase {
                 let sheet = try XCTUnwrap(parent.attachedSheet)
                 controllers.add(sheet.contentViewController)
                 if scenario == 0 {
-                    try XCTUnwrap(sheet.contentViewController as? NSHostingController<ConflictSheetView>).rootView.decide(.skip)
+                    try XCTUnwrap(sheet.contentViewController as? NSHostingController<ConflictSheetView>).rootView.decide(.init(.skip, applyToRemaining: true))
                 } else if scenario == 1 {
                     parent.endSheet(sheet)
                 } else { task.cancel() }
@@ -853,9 +853,19 @@ final class DocumentSessionTests: XCTestCase {
         try await settle("unified") { queue.doneCount == 2 }
         XCTAssertEqual(try names(in: folder), ["first", "second"])
         let locked = try await fixture("locked", password: "test123", format: .sevenZip)
-        let cancelled = ExtractionQueue(urls: [locked, first, second, first, second], in: app)
+        // Hold the next job at a real conflict so the final job is still
+        // waiting even when a tiny archive would finish in one polling tick.
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 340),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        let prior = MainAppWindow.document
+        MainAppWindow.document = parent
+        defer { MainAppWindow.document = prior; parent.close() }
+        AppPreferences.defaultConflictPolicy = .ask
+        let cancelled = ExtractionQueue(urls: [locked, first, second], in: app)
         cancelled.start()
-        try await settle("locked before remaining") { cancelled.needsAttention == [0] }
+        try await settle("locked before remaining", timeout: 5) { cancelled.needsAttention == [0] && parent.attachedSheet != nil }
+        XCTAssertEqual(cancelled.jobs.last?.state, .waiting)
         cancelled.cancel()
         cancelled.skip(0)
         cancelled.unlock(0, with: "test123")
@@ -890,6 +900,161 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(damaged.jobs[0].report?.problems.count, 1)
         XCTAssertEqual(damaged.jobs[0].report?.publishedFiles, 2)
         XCTAssertNil(app.toast)
+    }
+
+    func testConflictQueueUsesMinimizedDocumentAndSerializesDecisions() async throws {
+        let archive = try await app.engine.open(fixture("serial"))
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 340),
+                              styleMask: [.titled, .miniaturizable], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        let prior = MainAppWindow.document
+        MainAppWindow.document = parent
+        defer { MainAppWindow.document = prior; parent.close() }
+        parent.orderFront(nil)
+        parent.miniaturize(nil)
+        try await settle("minimized", timeout: 5) { parent.isMiniaturized }
+        var options = ExtractOptions()
+        var requests = 0
+        options.conflictPolicy = .ask { item in
+            await MainActor.run { requests += 1 }
+            return await ConflictPrompt.decide(item)
+        }
+        let first = Task { try await archive.extract(options: options) }
+        defer { first.cancel() }
+        try await settle("first sheet", timeout: 5) { parent.attachedSheet != nil }
+        XCTAssertFalse(parent.isMiniaturized)
+        let sheet = try XCTUnwrap(parent.attachedSheet)
+        let second = Task { try await archive.extract(options: options) }
+        defer { second.cancel() }
+        try await settle("second request", timeout: 5) { requests == 2 }
+        let waiting = Task { try await archive.extract(options: options) }
+        try await settle("third request", timeout: 5) { requests == 3 }
+        waiting.cancel()
+        do { _ = try await waiting.value; XCTFail("queued cancellation") }
+        catch { XCTAssertEqual(error as? ArchiveError, .cancelled) }
+        XCTAssertEqual(parent.sheets, [sheet])
+        let view = try XCTUnwrap(sheet.contentViewController as? NSHostingController<ConflictSheetView>).rootView
+        view.decide(.init(.skip, applyToRemaining: true))
+        view.decide(.cancel)
+        let result = try await first.value
+        XCTAssertEqual(result.report.skippedConflicts, 3)
+        try await settle("second sheet", timeout: 5) { parent.attachedSheet != nil && parent.attachedSheet !== sheet }
+        let next = try XCTUnwrap(parent.attachedSheet)
+        XCTAssertEqual(parent.sheets, [next])
+        parent.endSheet(next)
+        do { _ = try await second.value; XCTFail("dismissal must cancel") }
+        catch { XCTAssertEqual(error as? ArchiveError, .cancelled) }
+        try await settle("all sheets detached", timeout: 5) { parent.sheets.isEmpty }
+    }
+
+    func testPreviewAndOpenLeaveForegroundExtractionRunning() async throws {
+        let session = try await opened(fixture("background"))
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 340),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.orderFront(nil)
+        defer { session.close(); parent.close() }
+        let overrides = ExtractionOverrides(conflictPolicy: .ask { await ConflictPrompt.decide($0, parent: parent) },
+                                            revealAfterExtraction: false)
+        session.extract(to: .besideArchive, overrides: overrides)
+        try await settle("paused for conflict", timeout: 5) { parent.attachedSheet != nil }
+        let token = session.operationID
+        let ids = try XCTUnwrap(session.info).entries.filter(\.isRegularFile).map(\.id)
+        var preview = [URL](), opened = [URL]()
+        session.unpack(ids, for: .quickLook) { preview = $0 }
+        session.unpack([ids[0]], for: .open) { opened = $0 }
+        try await settle("scratch deliveries", timeout: 5) { preview.count == 3 && opened.count == 1 }
+        XCTAssertEqual(preview.first, opened.first)
+        XCTAssertEqual(session.operationID, token)
+        XCTAssertTrue(session.busy)
+        let controller = try XCTUnwrap(parent.attachedSheet?.contentViewController as? NSHostingController<ConflictSheetView>)
+        controller.rootView.decide(.init(.keepBoth, applyToRemaining: true))
+        try await settle { !session.busy }
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("background/README 2.md"), encoding: .utf8), "readme")
+        session.extract(to: .besideArchive, overrides: overrides)
+        try await settle("next extraction", timeout: 5) { parent.attachedSheet != nil }
+        session.cancel()
+        XCTAssertEqual(app.toast?.text, L("已取消"))
+        try await settle("cancelled", timeout: 5) { !session.busy && parent.attachedSheet == nil }
+    }
+
+    func testPartialDragCleansUpAndLatePromiseStillWorks() async throws {
+        let session = try await opened(fixture("subset"))
+        let entries = try XCTUnwrap(session.info).entries.filter(\.isRegularFile)
+        session.selection = [entries[0].id, entries[1].id]
+        let output = root.appendingPathComponent("received")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        for cancelled in [false, true] {
+            let providers = try entries.prefix(2).map { try XCTUnwrap(session.promise(for: $0.id)) }
+            let task = try XCTUnwrap(app.dragExports.last)
+            let delegate = try XCTUnwrap(providers[0].delegate as? EntryPromise)
+            let file = output.appendingPathComponent("first-\(cancelled)")
+            try await delegate.filePromiseProvider(NSFilePromiseProvider(fileType: providers[0].fileType, delegate: delegate), writePromiseTo: file)
+            XCTAssertTrue(try names(in: output).contains { $0.hasPrefix(".macunzip-drag-") })
+            session.endDrag(cancelled: cancelled)
+            try await settle("retired drag", timeout: 6) { !task.isCancellable && self.app.dragExports.isEmpty }
+            XCTAssertEqual(task.state, .cancelled)
+            XCTAssertFalse(try names(in: output).contains { $0.hasPrefix(".macunzip-drag-") })
+            XCTAssertEqual(try Data(contentsOf: file), try Data(contentsOf: root.appendingPathComponent(entries[0].path)))
+            if !cancelled {
+                let late = try XCTUnwrap(providers[1].delegate as? EntryPromise)
+                let next = output.appendingPathComponent("late")
+                try await late.filePromiseProvider(NSFilePromiseProvider(fileType: providers[1].fileType, delegate: late), writePromiseTo: next)
+                XCTAssertEqual(try Data(contentsOf: next), try Data(contentsOf: root.appendingPathComponent(entries[1].path)))
+            }
+        }
+    }
+
+    func testFailedPromiseRetiresWithoutRemovingReceiverFile() async throws {
+        let session = try await opened(fixture("delivery-failure"))
+        let id = try XCTUnwrap(session.info?.entries.first(where: \.isRegularFile)?.id)
+        let provider = try XCTUnwrap(session.promise(for: id))
+        let task = try XCTUnwrap(app.dragExports.last)
+        let delegate = try XCTUnwrap(provider.delegate as? EntryPromise)
+        let existing = root.appendingPathComponent("existing")
+        try Data("mine".utf8).write(to: existing)
+        do {
+            try await delegate.filePromiseProvider(NSFilePromiseProvider(fileType: provider.fileType, delegate: delegate), writePromiseTo: existing)
+            XCTFail("delivery cannot replace an existing file")
+        } catch {}
+        session.endDrag()
+        try await settle("failed drag") { !task.isCancellable && self.app.dragExports.isEmpty }
+        XCTAssertEqual(task.state, .failed)
+        XCTAssertEqual(try String(contentsOf: existing, encoding: .utf8), "mine")
+        XCTAssertFalse(try names(in: root).contains { $0.hasPrefix(".macunzip-drag-") })
+    }
+
+    func testRenameAndManualCreationName() async throws {
+        let session = try await opened(fixture("rename-check"))
+        let id = try XCTUnwrap(session.info?.entries.first(where: \.isRegularFile)?.id)
+        let token = session.operationID
+        for name in ["sub/name", "  ", ".", "..", "a:b", "a\nb"] {
+            session.rename(id, to: name)
+            XCTAssertEqual(session.operationID, token)
+            XCTAssertNotNil(app.prompt)
+            app.prompt = nil
+        }
+        let one = root.appendingPathComponent("one.txt"), two = root.appendingPathComponent("two.txt")
+        let model = CreateModel(inputs: [one, two], in: app)
+        model.remove(two)
+        XCTAssertEqual(model.name, "one")
+        model.add([two])
+        model.name = "one"
+        model.remove(one)
+        XCTAssertEqual(model.name, "one")
+    }
+
+    func testOversizeThumbnailSkipsScratch() async throws {
+        let input = root.appendingPathComponent("large.mp4")
+        try Data().write(to: input)
+        let file = try FileHandle(forWritingTo: input)
+        try file.truncate(atOffset: (64 << 20) + 1)
+        try file.close()
+        let zip = try await app.engine.create(CreationRequest(folder: root, name: "large", format: .zip, inputs: [input])).archives[0]
+        let session = try await opened(zip)
+        do { _ = try await Thumbnail.of(0, in: session); XCTFail("oversize thumbnail") }
+        catch { XCTAssertEqual(error as? ThumbnailFailure, .unsupported) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: Scratch.root.appendingPathComponent("session-\(session.id.uuidString)").path))
     }
 
     // MARK: The queue

@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 final class CreateModel: Identifiable {
     let id = UUID()
     var inputs: [URL]
-    var name: String
+    private(set) var nameEdited = false
+    var name: String { didSet { nameEdited = true } }
     var folder: URL
     var format: CreationRequest.Format {
         didSet {
@@ -110,8 +111,14 @@ final class CreateModel: Identifiable {
 
     func remove(_ url: URL) {
         inputs.removeAll { $0.standardizedFileURL.path == url.standardizedFileURL.path }
-        if name == Self.suggestedName(for: [url]) { name = Self.suggestedName(for: inputs) }
+        updateSuggestedName()
         measureInputs()
+    }
+
+    private func updateSuggestedName() {
+        guard !nameEdited else { return }
+        name = Self.suggestedName(for: inputs)
+        nameEdited = false
     }
 
     func add(_ urls: [URL]) {
@@ -119,6 +126,7 @@ final class CreateModel: Identifiable {
             inputs.append(url)
         }
         inputs.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        updateSuggestedName()
         measureInputs()
     }
 

@@ -314,7 +314,9 @@ final class AppModel {
     private(set) var dragExports: [DragExportTaskView] = []
     func trackDragExport(_ session: DragExportSession, title: String, isEstimated: Bool) {
         dragExports.removeAll { !$0.isCancellable }
-        dragExports.append(DragExportTaskView(title: title, session: session, isEstimated: isEstimated))
+        dragExports.append(DragExportTaskView(title: title, session: session, isEstimated: isEstimated) { [weak self] id in
+            self?.dismissDragExport(id)
+        })
     }
     func dismissDragExport(_ id: UUID) {
         dragExports.removeAll { $0.id == id && !$0.isCancellable }

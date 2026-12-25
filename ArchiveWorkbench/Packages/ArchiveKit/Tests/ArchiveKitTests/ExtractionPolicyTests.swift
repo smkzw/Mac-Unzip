@@ -88,7 +88,7 @@ final class ExtractionPolicyTests: XCTestCase {
         }
     }
 
-    func testIncompleteOverwriteDoesNotPublish() async throws {
+    func testPartialDamagePublishesOnlyHealthyMembersUnderAskAndOverwrite() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -99,11 +99,117 @@ final class ExtractionPolicyTests: XCTestCase {
         let zip = root.appendingPathComponent("bad.zip")
         try data.write(to: zip)
         let archive = try await ArchiveEngine(configuration: .ephemeral).open(zip)
-        let destination = root.appendingPathComponent("output")
-        var options = ExtractOptions(); options.conflictPolicy = .overwrite
-        do { _ = try await archive.extract(to: .folder(destination), options: options); XCTFail("incomplete overwrite") }
-        catch { XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path)) }
+        for (i, policy) in [ConflictPolicy.overwrite, .ask { item in
+            XCTAssertEqual(item.sourceName, "b.txt")
+            return .overwrite
+        }].enumerated() {
+            let destination = try Fixture.folder("output\(i)", in: root)
+            for name in ["a.txt", "b.txt"] { try Data("old".utf8).write(to: destination.appendingPathComponent(name)) }
+            var options = ExtractOptions()
+            options.conflictPolicy = policy
+            let result = try await archive.extract(to: .folder(destination), options: options)
+            XCTAssertEqual(result.report.problems.map(\.path), ["a.txt"])
+            XCTAssertEqual(result.report.publishedFiles, 1)
+            XCTAssertEqual(try Fixture.text(at: destination.appendingPathComponent("a.txt")), "old")
+            XCTAssertEqual(try Fixture.text(at: destination.appendingPathComponent("b.txt")), "second")
+        }
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: root.path).contains { $0.contains("macunzip-partial") })
+    }
+
+    func testSevenZipCRCFailureCannotReplaceAnExistingFile() async throws {
+        try Fixture.requireSevenZip()
+        let (root, engine) = try Fixture.workspace()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let payload = Data("corrupt-this-payload".utf8)
+        let bad = try Fixture.write(payload, named: "bad", in: root)
+        let good = try Fixture.write(Data("healthy".utf8), named: "good", in: root)
+        var request = CreationRequest(folder: root, name: "damaged", format: .sevenZip, inputs: [bad, good])
+        request.level = 0
+        let archive = try await engine.create(request).archives[0]
+        var bytes = try Data(contentsOf: archive)
+        let offset = try XCTUnwrap(bytes.range(of: payload)).lowerBound
+        bytes[offset] ^= 1 // Same length, wrong CRC. 7zz leaves these bytes on disk.
+        try bytes.write(to: archive)
+        try Data("private".utf8).write(to: bad)
+        try Data("old".utf8).write(to: good)
+        var options = ExtractOptions()
+        options.folderPolicy = .extractLoose
+        options.conflictPolicy = .ask {
+            XCTAssertEqual($0.sourceName, "good")
+            return .overwrite
+        }
+        let result = try await engine.open(archive).extract(options: options)
+        XCTAssertEqual(result.report.problems.map(\.path), ["bad"])
+        XCTAssertEqual(result.report.publishedFiles, 1)
+        XCTAssertEqual(try Fixture.text(at: bad), "private")
+        XCTAssertEqual(try Fixture.text(at: good), "healthy")
+    }
+
+    func testRecursiveOverwriteKeepsPrivateFilesAndPromptsOnlyForLeaves() async throws {
+        let (root, engine) = try Fixture.workspace()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let zip = try Fixture.write(Fixture.zip([.text("docs/sub/shared", "new"), .text("docs/fresh", "fresh")]), named: "docs.zip", in: root)
+        let opened = try await engine.open(zip)
+        for (i, policy) in [ConflictPolicy.overwrite, .ask { item in
+            XCTAssertEqual(item.sourceName, "shared")
+            XCTAssertFalse(item.sourceIsDirectory)
+            XCTAssertFalse(item.isDirectory)
+            return .overwrite
+        }].enumerated() {
+            let dest = try Fixture.folder("dest\(i)", in: root)
+            let docs = try Fixture.folder("docs", in: dest)
+            let sub = try Fixture.folder("sub", in: docs)
+            for folder in [docs, sub] { try Data("private".utf8).write(to: folder.appendingPathComponent("private")) }
+            try Data("old".utf8).write(to: sub.appendingPathComponent("shared"))
+            let inode = Fixture.inode(of: docs)
+            var options = ExtractOptions()
+            options.conflictPolicy = policy
+            options.folderPolicy = .extractLoose
+            let result = try await opened.extract(to: .into(dest), options: options)
+            XCTAssertEqual(result.report.publishedFiles, 2)
+            XCTAssertEqual(Fixture.inode(of: docs), inode)
+            XCTAssertEqual(try Fixture.text(at: sub.appendingPathComponent("shared")), "new")
+            XCTAssertEqual(try Fixture.text(at: docs.appendingPathComponent("fresh")), "fresh")
+            for folder in [docs, sub] { XCTAssertEqual(try Fixture.text(at: folder.appendingPathComponent("private")), "private") }
+        }
+    }
+
+    func testFileConflictCannotErasePrivateDirectory() async throws {
+        let (root, engine) = try Fixture.workspace()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let zip = try Fixture.write(Fixture.zip([.text("docs", "data")]), named: "archive.zip", in: root)
+        let docs = try Fixture.folder("docs", in: root)
+        let personal = try Fixture.write(Data("mine".utf8), named: "private", in: docs)
+        var options = ExtractOptions()
+        options.conflictPolicy = .ask {
+            XCTAssertFalse($0.sourceIsDirectory)
+            XCTAssertNil($0.sourceItemCount)
+            XCTAssertTrue($0.isDirectory)
+            XCTAssertEqual($0.destinationItemCount, 1)
+            return .overwrite
+        }
+        let result = try await engine.open(zip).extract(options: options)
+        XCTAssertEqual(try Fixture.text(at: personal), "mine")
+        XCTAssertEqual(try Fixture.text(at: result.destination), "data")
+    }
+
+    func testIncomingDirectoryDoesNotSwapOutAFile() async throws {
+        let (root, engine) = try Fixture.workspace()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let zip = try Fixture.write(Fixture.zip([.text("folder/item", "new")]), named: "folder.zip", in: root)
+        let existing = try Fixture.write(Data("mine".utf8), named: "folder", in: root)
+        var options = ExtractOptions()
+        options.folderPolicy = .extractLoose
+        options.conflictPolicy = .ask {
+            XCTAssertTrue($0.sourceIsDirectory)
+            XCTAssertEqual($0.sourceItemCount, 1)
+            XCTAssertFalse($0.isDirectory)
+            XCTAssertNil($0.destinationItemCount)
+            return .overwrite
+        }
+        _ = try await engine.open(zip).extract(options: options)
+        XCTAssertEqual(try Fixture.text(at: existing), "mine")
+        XCTAssertEqual(try Fixture.text(at: root.appendingPathComponent("folder 2/item")), "new")
     }
 
     func testLibarchiveProgressIncludesCurrentEntry() async throws {

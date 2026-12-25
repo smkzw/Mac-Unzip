@@ -11,6 +11,9 @@ struct ConflictDisplay: Sendable {
     let destinationSize: UInt64
     let destinationModified: Date?
     let isDirectory: Bool
+    let sourceIsDirectory: Bool
+    let sourceItemCount: Int?
+    let destinationItemCount: Int?
 
     init(
         sourceName: String,
@@ -19,7 +22,10 @@ struct ConflictDisplay: Sendable {
         destination: URL,
         destinationSize: UInt64,
         destinationModified: Date?,
-        isDirectory: Bool
+        isDirectory: Bool,
+        sourceIsDirectory: Bool? = nil,
+        sourceItemCount: Int? = nil,
+        destinationItemCount: Int? = nil
     ) {
         self.sourceName = sourceName
         self.sourceSize = sourceSize
@@ -28,6 +34,9 @@ struct ConflictDisplay: Sendable {
         self.destinationSize = destinationSize
         self.destinationModified = destinationModified
         self.isDirectory = isDirectory
+        self.sourceIsDirectory = sourceIsDirectory ?? isDirectory
+        self.sourceItemCount = sourceItemCount
+        self.destinationItemCount = destinationItemCount
     }
 
     init(_ item: ConflictItem) {
@@ -38,7 +47,10 @@ struct ConflictDisplay: Sendable {
             destination: item.destination,
             destinationSize: item.destinationSize,
             destinationModified: item.destinationModified,
-            isDirectory: item.isDirectory
+            isDirectory: item.isDirectory,
+            sourceIsDirectory: item.sourceIsDirectory,
+            sourceItemCount: item.sourceItemCount,
+            destinationItemCount: item.destinationItemCount
         )
     }
 }
@@ -95,13 +107,13 @@ struct ConflictSheetView: View {
                 HStack(spacing: 12) {
                     compareCard(
                         heading: item.isDirectory ? L("目标中已有文件夹") : L("目标中已有文件"),
-                        size: item.destinationSize,
+                        isDirectory: item.isDirectory, size: item.destinationSize,
                         modified: item.destinationModified,
                         isNewer: destinationIsNewer
                     )
                     compareCard(
                         heading: L("压缩包中即将解压"),
-                        size: item.sourceSize,
+                        isDirectory: item.sourceIsDirectory, size: item.sourceSize,
                         modified: item.sourceModified,
                         isNewer: sourceIsNewer
                     )
@@ -141,10 +153,10 @@ struct ConflictSheetView: View {
         .dialogSheet()
     }
 
-    private func compareCard(heading: String, size: UInt64, modified: Date?, isNewer: Bool) -> some View {
+    private func compareCard(heading: String, isDirectory: Bool, size: UInt64, modified: Date?, isNewer: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous)
         let ext = item.sourceName.pathExtensionLowercased
-        let icon = Icons.icon(item.isDirectory ? "folder" : ext)
+        let icon = Icons.icon(isDirectory ? "folder" : ext)
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
@@ -163,7 +175,7 @@ struct ConflictSheetView: View {
                     .resizable()
                     .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.isDirectory ? L("文件夹") : Format.size(size))
+                    Text(isDirectory ? L("文件夹") : Format.size(size))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.ink)
                         .monospacedDigit()

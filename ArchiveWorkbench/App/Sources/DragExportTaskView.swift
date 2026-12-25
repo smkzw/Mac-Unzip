@@ -21,7 +21,7 @@ final class DragExportTaskView: Identifiable {
     @ObservationIgnored private var monitor: Task<Void, Never>?
     @ObservationIgnored private var metrics = TransferMetrics()
 
-    init(title: String, session: DragExportSession, isEstimated: Bool) {
+    init(title: String, session: DragExportSession, isEstimated: Bool, finished: @escaping @MainActor (UUID) -> Void) {
         batchID = session.id
         self.title = title
         self.session = session
@@ -43,6 +43,7 @@ final class DragExportTaskView: Identifiable {
                     if self.state == .completed { self.fraction = 1 }
                     self.bytesPerSecond = nil
                     self.remainingSeconds = nil
+                    finished(self.id)
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(100))
