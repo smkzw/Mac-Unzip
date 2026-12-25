@@ -196,13 +196,18 @@ final class ZipTests: EngineTestCase {
 
         let members = [
             Fixture.ZipMember.text("doc.txt", "body"), Fixture.ZipMember(name: Array("__MACOSX/._doc.txt".utf8), data: sidecar),
-            // Metadata of a hidden file the archive does not carry is junk and goes.
-            Fixture.ZipMember(name: Array("__MACOSX/._.DS_Store".utf8), data: Data(repeating: 1, count: 4)),
+            // Even a genuine sidecar must survive if its host is missing.
+            Fixture.ZipMember(name: Array("__MACOSX/._.DS_Store".utf8), data: sidecar),
+            .text(".hidden", "host"), .text("._.hidden", "ordinary"), .text("._.missing", "orphan"),
         ]
         let outcome = try await extract(try await open(Fixture.zip(members), "mac.zip"))
-        XCTAssertEqual(Fixture.contents(outcome.destination), ["doc.txt"])
+        XCTAssertEqual(try Data(contentsOf: outcome.destination.appendingPathComponent("__MACOSX/._.DS_Store")), sidecar)
+        for (name, text) in [(".hidden", "host"), ("._.hidden", "ordinary"), ("._.missing", "orphan")] {
+            XCTAssertEqual(try Fixture.text(at: outcome.destination.appendingPathComponent(name)), text)
+        }
+        XCTAssertFalse(Fixture.exists(outcome.destination.appendingPathComponent("__MACOSX/._doc.txt")))
         XCTAssertEqual(Fixture.attribute("com.apple.test.tag", at: outcome.destination.appendingPathComponent("doc.txt")), tag)
-        XCTAssertGreaterThanOrEqual(outcome.report.unpackedMetadata, 1)
+        XCTAssertEqual(outcome.report.unpackedMetadata, 1)
 
         // Taken out on its own, the file keeps what Finder kept for it.
         let opened = try await open(Fixture.zip(members), "one.zip")

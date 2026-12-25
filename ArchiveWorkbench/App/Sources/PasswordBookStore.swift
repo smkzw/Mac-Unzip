@@ -28,12 +28,30 @@ struct PasswordCandidate: Sendable, Redacted {
     let password: String
 }
 
+enum PasswordBookLoadStatus: Equatable, Sendable {
+    case loaded
+    case partial(corruptedEntryCount: Int)
+    case unavailable
+}
+
+struct PasswordBookSnapshot: Sendable {
+    let entries: [PasswordBookEntry]
+    let status: PasswordBookLoadStatus
+}
+
 protocol PasswordStorageBackend: Sendable {
+    func load() throws -> PasswordBookSnapshot
     func entries() throws -> [PasswordBookEntry]
     func password(for id: UUID) throws -> String?
     mutating func add(_ entry: PasswordBookEntry, password: String) throws
     mutating func update(_ entry: PasswordBookEntry) throws
     mutating func delete(id: UUID) throws
+}
+
+extension PasswordStorageBackend {
+    func load() throws -> PasswordBookSnapshot {
+        PasswordBookSnapshot(entries: try entries(), status: .loaded)
+    }
 }
 
 struct InMemoryPasswordStorageBackend: PasswordStorageBackend, Redacted {
@@ -75,24 +93,31 @@ struct KeychainStorageBackend: PasswordStorageBackend {
         guard status == errSecSuccess else { throw PasswordBookError.keychain(status) }
     }
 
-    func entries() throws -> [PasswordBookEntry] {
+    func entries() throws -> [PasswordBookEntry] { try load().entries }
+
+    func load() throws -> PasswordBookSnapshot {
         var request = query()
         request[kSecMatchLimit] = kSecMatchLimitAll
         request[kSecReturnAttributes] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
-        if status == errSecItemNotFound { return [] }
+        if status == errSecItemNotFound { return PasswordBookSnapshot(entries: [], status: .loaded) }
         try check(status)
         guard let rows = result as? [[CFString: Any]] else { throw PasswordBookError.invalidData }
-        return try rows.map { row in
+        return Self.decode(rows)
+    }
+
+    static func decode(_ rows: [[CFString: Any]]) -> PasswordBookSnapshot {
+        let decoder = JSONDecoder()
+        let entries = rows.compactMap { row -> PasswordBookEntry? in
             guard let rawID = row[kSecAttrAccount] as? String, let id = UUID(uuidString: rawID),
                   let data = row[kSecAttrGeneric] as? Data,
-                  let dates = try? JSONDecoder().decode(Dates.self, from: data) else {
-                throw PasswordBookError.invalidData
-            }
+                  let dates = try? decoder.decode(Dates.self, from: data) else { return nil }
             return PasswordBookEntry(id: id, label: row[kSecAttrLabel] as? String ?? "",
                                      createdAt: dates.createdAt, lastHitAt: dates.lastHitAt)
         }
+        let skipped = rows.count - entries.count
+        return PasswordBookSnapshot(entries: entries, status: skipped == 0 ? .loaded : .partial(corruptedEntryCount: skipped))
     }
 
     func password(for id: UUID) throws -> String? {
@@ -152,20 +177,24 @@ final class PasswordBookStore: Sendable, Observable, Redacted {
         self.timeBudget = max(0, timeBudget)
     }
 
-    private var sortedEntries: [PasswordBookEntry] {
-        registrar.access(self, keyPath: \.sortedEntries)
-        let rows = backend.withLock { (try? $0.entries()) ?? [] }
-        return rows.sorted {
+    /// Entries and status always describe the same Keychain read.
+    var snapshot: PasswordBookSnapshot {
+        registrar.access(self, keyPath: \.snapshot)
+        let loaded: PasswordBookSnapshot
+        do { loaded = try backend.withLock { try $0.load() } }
+        catch { return PasswordBookSnapshot(entries: [], status: .unavailable) }
+        let sorted = loaded.entries.sorted {
             if $0.lastHitAt != $1.lastHitAt { return ($0.lastHitAt ?? .distantPast) > ($1.lastHitAt ?? .distantPast) }
             if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
             return $0.id.uuidString < $1.id.uuidString
         }
+        return PasswordBookSnapshot(entries: sorted, status: loaded.status)
     }
 
-    func entries() -> [PasswordBookEntry] { sortedEntries }
+    func entries() -> [PasswordBookEntry] { snapshot.entries }
 
     private func mutate<T>(_ body: (inout any PasswordStorageBackend) throws -> T) rethrows -> T {
-        try registrar.withMutation(of: self, keyPath: \.sortedEntries) {
+        try registrar.withMutation(of: self, keyPath: \.snapshot) {
             let value = try backend.withLock { try body(&$0) }
             changes.withLock { $0 &+= 1 }
             return value
@@ -217,17 +246,17 @@ extension PasswordBookStore {
     /// password immediately. Both the queue and a tab use this same decision.
     @concurrent
     func open(_ url: URL, engine: ArchiveEngine, password: SecurePassword?,
-              encoding: LegacyEncodingPreference = .automatic) async throws -> (archive: OpenArchive, label: String?) {
+              encoding: LegacyEncodingPreference = .automatic, selection: Set<Int>? = nil) async throws -> (archive: OpenArchive, label: String?) {
         let visible: OpenArchive?
         do {
             let archive = try await engine.open(url, password: password, encoding: encoding)
-            if password != nil { try await archive.validatePassword() }
+            if password != nil { try await archive.validatePassword(selection: selection) }
             if password != nil || !archive.info.needsPassword { return (archive, nil) }
             visible = archive
         } catch ArchiveError.passwordRequired where password == nil {
             visible = nil
         }
-        if let hit = try await tryBook(url, engine: engine, encoding: encoding) {
+        if let hit = try await tryBook(url, engine: engine, encoding: encoding, selection: selection) {
             if let visible, visible.info.version != hit.archive.info.version { throw ArchiveError.sourceChanged }
             try Task.checkCancellation()
             try? recordHit(id: hit.entry.id)
@@ -238,22 +267,27 @@ extension PasswordBookStore {
         return (visible, nil)
     }
 
-    private func tryBook(_ url: URL, engine: ArchiveEngine, encoding: LegacyEncodingPreference) async throws -> Hit? {
+    private func tryBook(_ url: URL, engine: ArchiveEngine, encoding: LegacyEncodingPreference,
+                         selection: Set<Int>?) async throws -> Hit? {
         guard timeBudget > 0, maxCandidates > 0 else { return nil }
         let deadline = ContinuousClock.now.advanced(by: .seconds(timeBudget))
         return try await withThrowingTaskGroup(of: Hit?.self) { group in
             group.addTask { [self] in
                 try Task.checkCancellation()
-                for entry in entries().prefix(maxCandidates) {
+                var attempts = 0
+                for entry in entries() {
+                    guard attempts < maxCandidates else { return nil }
                     try Task.checkCancellation()
                     guard ContinuousClock.now < deadline else { return nil }
-                    guard let text = try? password(for: entry.id) else { continue }
+                    guard let text = try? password(for: entry.id),
+                          text.utf8.count <= SecurePassword.maximumSevenZipBytes else { continue }
+                    attempts += 1
                     try Task.checkCancellation()
                     guard ContinuousClock.now < deadline else { return nil }
                     do {
                         let archive = try await engine.open(url, password: SecurePassword(text), encoding: encoding)
                         guard archive.info.needsPassword else { throw ArchiveError.sourceChanged }
-                        try await archive.validatePassword()
+                        try await archive.validatePassword(selection: selection)
                         try Task.checkCancellation()
                         return ContinuousClock.now < deadline ? (archive, entry) : nil
                     } catch ArchiveError.wrongPassword { continue }

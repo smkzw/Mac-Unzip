@@ -11,6 +11,8 @@ private let securePasswordLog = Logger(subsystem: "com.archiveworkbench.ArchiveK
 /// - Never stored in UserDefaults, logs, or diagnostics
 /// - Conforms to Sendable for safe actor crossing
 public final class SecurePassword: @unchecked Sendable {
+    public static let maximumSevenZipBytes = SevenZip.maximumPasswordBytes
+
     private let _bytes: UnsafeMutableRawBufferPointer
     private let _count: Int
 

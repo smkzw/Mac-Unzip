@@ -19,6 +19,30 @@ final class CreateAndEditTests: EngineTestCase {
 
     // MARK: Creating
 
+    func testBareDotUnderscoreIsContentAndExcludedOnlyInputsFail() async throws {
+        _ = try Fixture.folder("made", in: root)
+        let data = Data("two chars".utf8)
+        let bare = try Fixture.write(data, named: "._", in: root)
+        let sidecar = try Fixture.write(data, named: "._x", in: root)
+        let normal = try Fixture.write(data, named: "keep.txt", in: root)
+        let literal = try Fixture.write(data, named: "keep?.txt", in: root)
+        for format: CreationRequest.Format in [.zip, .sevenZip, .tar] {
+            let before = try made()
+            await assertThrows(.createRejected("all inputs excluded")) {
+                _ = try await self.makeArchive(format, inputs: [sidecar])
+            }
+            XCTAssertEqual(try made(), before)
+            for inputs in [[bare], [bare, normal, sidecar], [bare, literal, sidecar]] {
+                let url = try await makeArchive(format, inputs: inputs).archives[0]
+                let archive = try await engine.open(url)
+                XCTAssertEqual(archive.info.entries.map(\.path).sorted(), inputs.filter { $0 != sidecar }.map(\.lastPathComponent).sorted())
+                let entry = try XCTUnwrap(archive.info.entries.first { $0.path == "._" })
+                let bytes = try await archive.read(entry)
+                XCTAssertEqual(bytes, data)
+            }
+        }
+    }
+
     func testEveryFormatRoundTripsWhatMatters() async throws {
         try Fixture.requireSevenZip()
         for format in CreationRequest.Format.allCases {

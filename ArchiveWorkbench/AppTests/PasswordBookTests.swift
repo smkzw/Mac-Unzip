@@ -1,5 +1,6 @@
 import ArchiveKit
 import Observation
+import Security
 import Synchronization
 import XCTest
 @testable import MacUnzip
@@ -36,6 +37,59 @@ final class PasswordBookTests: XCTestCase {
         XCTAssertNil(try book.password(for: a.id))
         XCTAssertThrowsError(try book.updateLabel(id: a.id, label: "deleted"))
         XCTAssertEqual(book.entries(), [b])
+    }
+
+    private struct FaultBackend: PasswordStorageBackend {
+        var memory = InMemoryPasswordStorageBackend()
+        var denied = false
+
+        func load() throws -> PasswordBookSnapshot {
+            if denied { throw PasswordBookError.keychain(errSecInteractionNotAllowed) }
+            var rows: [[CFString: Any]] = memory.entries().map {
+                [kSecAttrAccount: $0.id.uuidString, kSecAttrLabel: $0.label, kSecAttrGeneric: Data(#"{"createdAt":0}"#.utf8)]
+            }
+            rows.append([kSecAttrAccount: UUID().uuidString, kSecAttrGeneric: Data("bad date".utf8)])
+            return KeychainStorageBackend.decode(rows)
+        }
+
+        func entries() throws -> [PasswordBookEntry] { try load().entries }
+        func password(for id: UUID) -> String? { memory.password(for: id) }
+        mutating func add(_ entry: PasswordBookEntry, password: String) { memory.add(entry, password: password) }
+        mutating func update(_ entry: PasswordBookEntry) throws { try memory.update(entry) }
+        mutating func delete(id: UUID) throws { try memory.delete(id: id) }
+    }
+
+    func testDamagedMetadataDoesNotBlockHealthyRecordsOrMasqueradeAsEmpty() throws {
+        let good = PasswordBookEntry(id: UUID(), label: "original", createdAt: Date())
+        let secret = UUID().uuidString
+        var backend = FaultBackend()
+        backend.add(good, password: secret)
+        let book = PasswordBookStore(backend: backend)
+        let snapshot = book.snapshot
+        XCTAssertEqual(snapshot.status, .partial(corruptedEntryCount: 1))
+        XCTAssertEqual(snapshot.entries.map(\.id), [good.id])
+        XCTAssertTrue(try book.password(for: good.id) == secret)
+        let added = try book.save(password: UUID().uuidString, label: "added")
+        try book.updateLabel(id: good.id, label: "edited")
+        XCTAssertEqual(book.entries().first { $0.id == good.id }?.label, "edited")
+        XCTAssertEqual(try book.save(password: secret, label: "merged").id, good.id)
+        XCTAssertEqual(book.entries().count, 2)
+        try book.delete(id: added.id)
+        try book.delete(id: good.id)
+        XCTAssertTrue(book.snapshot.entries.isEmpty)
+        XCTAssertEqual(book.snapshot.status, .partial(corruptedEntryCount: 1))
+
+        let badID = KeychainStorageBackend.decode([[kSecAttrAccount: "invalid", kSecAttrGeneric: Data(#"{"createdAt":0}"#.utf8)]])
+        XCTAssertEqual(badID.status, .partial(corruptedEntryCount: 1))
+        XCTAssertTrue(badID.entries.isEmpty)
+        let empty = PasswordBookStore(backend: InMemoryPasswordStorageBackend()).snapshot
+        XCTAssertEqual(empty.status, .loaded)
+        XCTAssertTrue(empty.entries.isEmpty)
+        let inaccessible = PasswordBookStore(backend: FaultBackend(denied: true))
+        XCTAssertEqual(inaccessible.snapshot.status, .unavailable)
+        XCTAssertThrowsError(try inaccessible.save(password: secret, label: "")) { error in
+            guard case PasswordBookError.keychain(errSecInteractionNotAllowed) = error else { return XCTFail() }
+        }
     }
 
     /// Counts actual reads without ever retaining a test secret in diagnostics.

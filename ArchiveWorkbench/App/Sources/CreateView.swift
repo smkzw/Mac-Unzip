@@ -306,7 +306,7 @@ struct CreateView: View {
                 }
                 Button(L("取消")) { model.cancel() }
             } else {
-                Button(L("取消")) { close() }
+                Button(L("取消")) { model.cancel(); close() }
                     .keyboardShortcut(.cancelAction)
                 Button(L("创建")) { model.start() }
                     .buttonStyle(PrimaryButtonStyle())
@@ -474,6 +474,7 @@ struct QueueView: View, Redacted {
                 Spacer()
                 if !queue.canClose {
                     Button(L("停止")) {
+                        passwords.removeAll()
                         queue.cancel()
                     }
                 }
@@ -705,7 +706,7 @@ struct QueueView: View, Redacted {
                     Button(L("解锁"), action: { unlock(index) })
                         .buttonStyle(SecondaryButtonStyle(small: true))
                         .disabled((passwords[index] ?? "").isEmpty)
-                    Button(L("跳过")) { queue.skip(index) }
+                    Button(L("跳过")) { passwords[index] = nil; queue.skip(index) }
                         .buttonStyle(SecondaryButtonStyle(small: true))
                 }
             }

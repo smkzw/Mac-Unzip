@@ -961,6 +961,9 @@ final class DocumentSessionTests: XCTestCase {
         let token = session.operationID
         let ids = try XCTUnwrap(session.info).entries.filter(\.isRegularFile).map(\.id)
         var preview = [URL](), opened = [URL]()
+        var inspected: URL?
+        await session.previewFile(for: ids[0]) { inspected = $0 }
+        XCTAssertNotNil(inspected)
         session.unpack(ids, for: .quickLook) { preview = $0 }
         session.unpack([ids[0]], for: .open) { opened = $0 }
         try await settle("scratch deliveries", timeout: 5) { preview.count == 3 && opened.count == 1 }

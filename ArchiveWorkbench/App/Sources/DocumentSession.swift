@@ -176,6 +176,7 @@ final class DocumentSession: Redacted {
     /// Counted up with every password given; the archive's own count tells
     /// whether it was read with the one given now.
     @ObservationIgnored private var triedBookRevision = 0
+    @ObservationIgnored private var triedBookSelection: Set<Int>?
     @ObservationIgnored private var passwordVersion = 0
     @ObservationIgnored private var archivePasswordVersion = 0
     @ObservationIgnored private var afterUnpack: (([URL]) -> Void)?
@@ -268,7 +269,8 @@ final class DocumentSession: Redacted {
     }
 
     /// Register the read with the same cancellation controls as extraction.
-    private func openWithBook(encoding: LegacyEncodingPreference, expected: FileVersion? = nil) async throws -> OpenArchive {
+    private func openWithBook(encoding: LegacyEncodingPreference, expected: FileVersion? = nil,
+                              selection: Set<Int>? = nil) async throws -> OpenArchive {
         let token = operationID
         activity = Activity(label: L("正在读取…"), progress: nil)
         activityStartedAt = .now
@@ -276,9 +278,15 @@ final class DocumentSession: Redacted {
             if operationID == token { activity = nil; activityStartedAt = nil }
         }
         triedBookRevision = app.passwordBook.revision
-        let (opened, label) = try await app.passwordBook.open(url, engine: app.engine, password: password, encoding: encoding)
+        triedBookSelection = selection
+        let (opened, label) = try await app.passwordBook.open(url, engine: app.engine, password: expected == nil ? password : nil,
+                                                             encoding: encoding, selection: selection)
         guard operationID == token, !Task.isCancelled else { throw ArchiveError.cancelled }
-        if let expected, expected != opened.info.version { throw ArchiveError.sourceChanged }
+        if let expected {
+            guard expected == opened.info.version else { throw ArchiveError.sourceChanged }
+            // A book miss must not discard a working session password (e.g. after deletion).
+            if opened.password == nil, passwordVerified, let archive { return archive }
+        }
         password = opened.password
         autoUnlockedLabel = label
         return opened
@@ -554,7 +562,8 @@ final class DocumentSession: Redacted {
 
     // MARK: Operations
 
-    private func start(_ next: Operation) {
+    private func start(_ next: Operation, afterUnpack: (([URL]) -> Void)? = nil) {
+        self.afterUnpack = afterUnpack
         operation = next
         run()
     }
@@ -572,12 +581,13 @@ final class DocumentSession: Redacted {
         let token = operationID
         task = Task { [self] in
             guard operationID == token, !Task.isCancelled else { return }
-            // The user may have saved a password in another tab since this
-            // visible listing opened. Never repeat an unchanged failed batch.
+            defer { if operationID == token { task = nil } }
+            let targets = info?.needsPassword == true ? passwordTargets(for: operation) : nil
+            // A saved password can arrive after listing, or belong to a different member.
             if !Self.reads(operation), let current = archive, current.info.needsPassword,
-               password == nil, triedBookRevision != app.passwordBook.revision {
+               shouldTryBook(for: targets, in: current.info) {
                 do {
-                    let opened = try await openWithBook(encoding: encoding, expected: current.info.version)
+                    let opened = try await openWithBook(encoding: encoding, expected: current.info.version, selection: targets)
                     guard operationID == token, !Task.isCancelled else { return }
                     archive = opened
                     passwordVerified = password != nil
@@ -594,7 +604,7 @@ final class DocumentSession: Redacted {
                     let reopened = try await current.reopened(password: password)
                     guard operationID == token, !Task.isCancelled else { return }
                     guard reopened.info.version == current.info.version else { throw ArchiveError.sourceChanged }
-                    try await reopened.validatePassword()
+                    try await reopened.validatePassword(selection: targets)
                     guard operationID == token, !Task.isCancelled else { return }
                     await saveIfRequested(reopened, label: saveLabel)
                     guard operationID == token, !Task.isCancelled else { return }
@@ -621,6 +631,20 @@ final class DocumentSession: Redacted {
         }
     }
 
+    private func passwordTargets(for operation: Operation) -> Set<Int>? {
+        switch operation {
+        case let .unpack(ids, _): Set(ids)
+        case let .extract(selection, _, _, _) where !selection.isEmpty: entryIDs(for: selection)
+        default: nil
+        }
+    }
+
+    private func shouldTryBook(for targets: Set<Int>?, in info: ArchiveInfo) -> Bool {
+        if password == nil, triedBookRevision != app.passwordBook.revision { return true }
+        guard info.format == .zip, info.encryptedCount > 1, targets != triedBookSelection else { return false }
+        return password == nil || (targets != nil && autoUnlockedLabel != nil)
+    }
+
     /// Whether an operation reads the archive itself, and so brings the password.
     private static func reads(_ operation: Operation) -> Bool {
         if case .load = operation { return true }
@@ -640,6 +664,7 @@ final class DocumentSession: Redacted {
         afterUnpack = nil
         operationID = UUID()
         task?.cancel()
+        task = nil
         operation = nil
         activity = nil
         activeDestination = nil
@@ -649,6 +674,11 @@ final class DocumentSession: Redacted {
 
     func close() {
         stopOperation()
+        archive = nil
+        password = nil
+        passwordVerified = false
+        autoUnlockedLabel = nil
+        lock = nil
         generation += 1
         archiveVersion += 1
         searchTask?.cancel()
@@ -670,13 +700,11 @@ final class DocumentSession: Redacted {
     private func handle(_ error: Error) -> Bool {
         guard !Task.isCancelled else { return false }
         switch error as? ArchiveError {
-        case .passwordRequired:
-            lock = Lock(attempts: wrongPasswords)
-            return true
-        case .wrongPassword:
+        case .passwordRequired, .wrongPassword:
+            autoUnlockedLabel = nil
             passwordVerified = false
             password = nil
-            wrongPasswords += 1
+            if case ArchiveError.wrongPassword = error { wrongPasswords += 1 }
             lock = Lock(attempts: wrongPasswords)
             return true
         default:
@@ -799,15 +827,20 @@ final class DocumentSession: Redacted {
 
     // MARK: Unpacking for a moment
 
+    // One accepted ZIP password does not guarantee access to another member.
+    private var needsResumableUnpack: Bool {
+        guard let info, info.needsPassword else { return false }
+        return !passwordVerified || (info.format == .zip && info.encryptedCount > 1)
+    }
+
     /// Unpacks entries into the scratch folder and hands the files to `use`.
     func unpack(_ ids: [Int], for purpose: Purpose, then use: @escaping ([URL]) -> Void) {
-        // Only a locked archive needs the operation/password retry path.
-        // Preview and open requests otherwise share scratch reads, never the
-        // task token, progress or cancellation of a foreground extraction.
-        if info?.needsPassword == true, !passwordVerified {
-            guard !busy, lock == nil else { return }
-            afterUnpack = use
-            start(.unpack(ids, for: purpose))
+        if needsResumableUnpack {
+            guard lock == nil else { return }
+            if task != nil, let operation {
+                guard case .unpack(_, .preview) = operation else { return }
+            }
+            start(.unpack(ids, for: purpose), afterUnpack: use)
             return
         }
         let version = archiveVersion
@@ -877,6 +910,18 @@ final class DocumentSession: Redacted {
         guard let node = tree?.node(id), !node.isDirectory, !node.isSymlink, !node.isUnsafe else { return }
         if let file = unpacked[id], FileManager.default.fileExists(atPath: file.path) {
             onReady(file)
+            return
+        }
+        if needsResumableUnpack {
+            let version = archiveVersion
+            let requestedSelection = selection
+            let previous = operationID
+            unpack([id], for: .preview) { [weak self] files in
+                guard let self, archiveVersion == version, selection == requestedSelection,
+                      let file = files.first else { return }
+                onReady(file)
+            }
+            if previous != operationID { await task?.value }
             return
         }
         do {

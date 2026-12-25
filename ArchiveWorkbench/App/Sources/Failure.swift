@@ -80,6 +80,8 @@ struct Failure: Identifiable, Sendable, Equatable {
                 return Failure(title: L("压缩包里有不安全的路径"), message: L("这些项目不会被解压。"), severity: .warning, details: [detail])
             case let .entryFailed(detail):
                 return Failure(title: L("有项目无法写入"), message: L("其余项目已经解压。"), severity: .warning, details: [detail])
+            case .createRejected("all inputs excluded"):
+                return Failure(title: L("无法创建压缩包"), message: L("所选项目均为已排除的系统文件，请选择其他文件。"))
             case let .createRejected(detail):
                 return Failure(title: L("无法创建压缩包"), message: L("没有留下任何文件。"), details: [Self.worded(detail)])
             case let .editRejected(detail):

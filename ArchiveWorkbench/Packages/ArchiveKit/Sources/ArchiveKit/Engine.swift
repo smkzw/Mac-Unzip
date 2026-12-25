@@ -128,14 +128,22 @@ public struct OpenArchive: Sendable {
     /// A visible listing alone proves nothing about the content password.
     /// Encrypted headers, in contrast, have already been decrypted during open.
     @concurrent
-    public func validatePassword() async throws {
+    public func validatePassword(selection: Set<Int>? = nil) async throws {
         guard info.needsPassword else { return }
         guard password != nil else { throw ArchiveError.passwordRequired }
         if info.hasEncryptedHeaders { return }
-        if case .zip = source { return try await validateZIPPassword() }
-        guard let entry = info.entries.lazy.filter({ $0.isEncrypted && $0.isRegularFile })
-            .min(by: { $0.size < $1.size }) else { throw ArchiveError.passwordRequired }
-        try await validateThroughSevenZip(entry)
+        if case .zip = source { return try await validateZIPPassword(selection: selection) }
+        try await validateThroughSevenZip(passwordProbe(selection))
+    }
+
+    /// A ZIP may use different passwords for different members.
+    private func passwordProbe(_ selection: Set<Int>?) throws -> Entry {
+        let safe = info.entries.lazy.filter { $0.isEncrypted && $0.isRegularFile && !$0.isUnsafe }
+        if let selection, let chosen = safe.filter({ selection.contains($0.id) }).min(by: { $0.size < $1.size }) {
+            return chosen
+        }
+        guard let entry = safe.min(by: { $0.size < $1.size }) else { throw ArchiveError.passwordRequired }
+        return entry
     }
 
     private func validateThroughSevenZip(_ entry: Entry) async throws {
@@ -148,10 +156,9 @@ public struct OpenArchive: Sendable {
 
     /// ZIP central directories can be listed even with a wrong password.
     @concurrent
-    public func validateZIPPassword() async throws {
+    public func validateZIPPassword(selection: Set<Int>? = nil) async throws {
         guard case let .zip(zip) = source, info.needsPassword else { return }
-        guard let entry = info.entries.filter({ $0.isEncrypted && $0.isRegularFile && !$0.isUnsafe })
-            .min(by: { $0.size < $1.size }) else { throw ArchiveError.passwordRequired }
+        let entry = try passwordProbe(selection)
         do {
             try ZipReader.stream(zip, index: entry.id, password: password) { _ in try Task.checkCancellation() }
         } catch let error as ArchiveError where error == .unsupportedMethod || error == .unsupportedEncryption {
@@ -358,7 +365,14 @@ public struct OpenArchive: Sendable {
         // Native writers abandon the failed member before recording its problem.
         // Publish the surviving entries under the same conflict policy.
         let items = try TreeWalk.children(in: staging)
-        guard !items.isEmpty else { throw ArchiveError.corrupted(report.problems.first?.reason ?? "nothing was extracted") }
+        report.skippedSystemJunkCount = skipped
+        if items.isEmpty {
+            // Junk was filtered before extraction, so only the remaining entries count here.
+            guard report.isComplete, !entries.isEmpty, report.skippedUnsafe + report.skippedLinks == entries.count else {
+                throw ArchiveError.corrupted(report.problems.first?.reason ?? "nothing was extracted")
+            }
+            return ExtractionOutcome(destination: layout.parent, report: report)
+        }
         if layout.mode == .single, items.count != 1 {
             layout.mode = .folder
             layout.name = Naming.stem(of: info.fileName)
@@ -371,7 +385,6 @@ public struct OpenArchive: Sendable {
             cleanUp = false // Never discard an original that could not be restored.
             throw ArchiveError.io("recover original items in \(staging.path)")
         }
-        report.skippedSystemJunkCount = skipped
         report.skippedConflicts = final.skipped
         report.publishedFiles = count - final.skipped
         return ExtractionOutcome(destination: final.destination, report: report)

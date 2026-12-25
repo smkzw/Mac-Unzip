@@ -14,7 +14,8 @@ final class UserLifelineTests: XCTestCase {
         root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         for key in ["recent.archives", "extraction.conflict", "extraction.container", "extraction.recent",
-                    AppPreferences.Key.skipSystemJunk, AppPreferences.Key.revealAfterExtraction] {
+                    AppPreferences.Key.skipSystemJunk, AppPreferences.Key.revealAfterExtraction,
+                    AppPreferences.Key.createFormat, AppPreferences.Key.createLevel, AppPreferences.Key.createEncryptNames] {
             saved.updateValue(UserDefaults.standard.object(forKey: key), forKey: key)
             UserDefaults.standard.removeObject(forKey: key)
         }
@@ -140,6 +141,208 @@ final class UserLifelineTests: XCTestCase {
             app.close(again)
             try book.delete(id: XCTUnwrap(book.entries().first?.id))
         }
+    }
+
+    func testInspectorUsesLatePasswordOrResumesAfterManualSave() async throws {
+        for mode in ["classic", "aes", "visible7z"] {
+            let secret = UUID().uuidString
+            var request = CreationRequest(folder: root, name: mode, format: mode == "visible7z" ? .sevenZip : .zip,
+                                          inputs: [try file(mode + ".txt")])
+            request.password = SecurePassword(secret)
+            request.encryption = mode == "classic" ? .zipCrypto : .aes256
+            request.encryptFileNames = false
+            let url = try await app.engine.create(request).archives[0]
+            for automatic in [true, false] {
+                let session = try await opened(url)
+                let id = try XCTUnwrap(session.rows.first?.id)
+                session.selection = [id]
+                XCTAssertFalse(session.canDragOut)
+                if automatic { try app.passwordBook.save(password: secret, label: "") }
+                var files: [URL] = []
+                await session.previewFile(for: id) { files.append($0) }
+                if automatic {
+                    XCTAssertEqual(session.autoUnlockedLabel, "")
+                } else {
+                    XCTAssertNotNil(session.lock)
+                    XCTAssertTrue(files.isEmpty)
+                    session.unlock(password: UUID().uuidString, saveToPasswordBook: true, label: "bad")
+                    try await waitFor { session.lock?.attempts == 1 }
+                    XCTAssertTrue(app.passwordBook.entries().isEmpty)
+                    session.unlock(password: secret, saveToPasswordBook: true, label: "saved")
+                    try await waitFor { !files.isEmpty || session.lock != nil }
+                }
+                XCTAssertNil(session.lock)
+                XCTAssertTrue(session.canDragOut)
+                XCTAssertEqual(files.count, 1)
+                XCTAssertEqual(try Data(contentsOf: XCTUnwrap(files.first)), Data("document".utf8))
+                let record = try XCTUnwrap(app.passwordBook.entries().first)
+                XCTAssertEqual(record.label, automatic ? "" : "saved")
+                XCTAssertTrue(try app.passwordBook.password(for: record.id) == secret)
+                app.close(session)
+                try app.passwordBook.delete(id: record.id)
+            }
+        }
+    }
+
+    func testSelectedZIPMemberUsesItsOwnPasswordForExtractionOpenAndPreview() async throws {
+        let one = UUID().uuidString, two = UUID().uuidString
+        let url = try await archive("dual", [file("one.txt", "x")], password: one)
+        let second = try file("two.txt", "other document")
+        let process = Process()
+        process.executableURL = try XCTUnwrap(Bundle.main.url(forResource: "7zz", withExtension: nil, subdirectory: "Binaries"))
+        process.currentDirectoryURL = root
+        process.arguments = ["a", "-p", "-mem=AES256", url.path, second.lastPathComponent]
+        let input = Pipe()
+        process.standardInput = input
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        input.fileHandleForWriting.write(Data((two + "\n" + two + "\n").utf8))
+        try input.fileHandleForWriting.close()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+
+        let record = try app.passwordBook.save(password: one, label: "first")
+        for action in ["extract", "open", "preview", "lateSecond", "automatic"] {
+            let session = try await opened(url)
+            let id = try XCTUnwrap(session.info?.entries.first { $0.name == "two.txt" }?.id)
+            session.selection = [id]
+            let out = try folder(action)
+            var delivered: URL?
+            if action == "lateSecond" || action == "automatic" {
+                if action == "lateSecond" {
+                    XCTAssertEqual(session.autoUnlockedLabel, "first")
+                    try app.passwordBook.save(password: two, label: "second")
+                } else {
+                    XCTAssertNil(session.autoUnlockedLabel)
+                }
+                await session.previewFile(for: id) { delivered = $0 }
+                XCTAssertEqual(session.autoUnlockedLabel, "second")
+            } else {
+                XCTAssertEqual(session.autoUnlockedLabel, "first")
+                switch action {
+                case "extract": session.extract(selection: [id], to: .folder(out))
+                case "open": session.unpack([id], for: .open) { delivered = $0.first }
+                default: await session.previewFile(for: id) { delivered = $0 }
+                }
+                try await waitFor { session.lock != nil }
+                XCTAssertNil(session.autoUnlockedLabel)
+                session.unlock(password: two)
+                try await waitFor { session.lock != nil || delivered != nil || session.lastExtractionReport != nil }
+                if action == "extract" {
+                    XCTAssertEqual(session.lastExtractionReport?.publishedFiles, 1)
+                    delivered = out.appendingPathComponent("two.txt")
+                }
+            }
+            XCTAssertNil(session.lock)
+            XCTAssertEqual(try Data(contentsOf: XCTUnwrap(delivered)), Data("other document".utf8))
+            app.close(session)
+            if action == "lateSecond" { try app.passwordBook.delete(id: record.id) }
+        }
+    }
+
+    func testOversizedBookCandidatesAllowLaterHitsAndManualFallback() async throws {
+        let secret = UUID().uuidString
+        let url = try await archive("hidden", [file("a")], format: .sevenZip, password: secret, hidden: true)
+        let book = PasswordBookStore(backend: InMemoryPasswordStorageBackend(), maxCandidates: 1)
+        let right = try book.save(password: secret, label: "correct")
+        for text in [String(repeating: "x", count: 4097), String(repeating: "字", count: 1366)] {
+            let long = try book.save(password: text, label: "long")
+            try book.recordHit(id: long.id)
+            XCTAssertEqual(book.entries().first?.id, long.id)
+            let (_, label) = try await book.open(url, engine: app.engine, password: nil)
+            XCTAssertEqual(label, "correct")
+        }
+        try book.delete(id: right.id)
+        let model = AppModel(engine: app.engine, passwordBook: book)
+        model.open(url)
+        let session = try XCTUnwrap(model.current)
+        defer { model.close(session) }
+        try await waitFor { session.lock != nil }
+        session.unlock(password: secret)
+        try await waitFor { session.isReady }
+        XCTAssertTrue(session.canDragOut)
+
+        var config = EngineConfiguration.ephemeral
+        config.budget = ResourceBudget(maxExpandedBytes: 1, maxEntries: 10, maxDepth: 10, maxRatio: 100, overrideAllowed: false)
+        try book.save(password: secret, label: "correct")
+        let (limited, _) = try await book.open(url, engine: ArchiveEngine(configuration: config), password: nil)
+        do {
+            _ = try await limited.extract(to: .into(root))
+            XCTFail("A real archive size limit must still stop extraction")
+        } catch ArchiveError.resourceLimit("totalBytes") {}
+    }
+
+    func testQueueCancellationReleasesSubmittedPasswordBeforeWorkerRuns() async throws {
+        let secret = UUID().uuidString
+        let url = try await archive("locked", [file("file")], password: secret)
+        let queue = ExtractionQueue(urls: [url, url], in: app, destination: .into(try folder("cancel")))
+        queue.start()
+        try await waitFor { !queue.isRunning }
+        XCTAssertEqual(queue.lockedCount, 2)
+        queue.unlock(1, with: secret)
+        XCTAssertNotNil(queue.jobs[1].password)
+        queue.cancel()
+        XCTAssertTrue(queue.jobs.allSatisfy { $0.password == nil })
+        XCTAssertEqual(queue.cancelledCount, 2)
+        try await waitFor { !queue.isRunning }
+    }
+
+    func testCreationAndClosedTabReleaseSecretsWhilePromiseRemainsUsable() async throws {
+        let secret = UUID().uuidString
+        let model = CreateModel(inputs: [try file("safe.txt")], in: app, format: .zip)
+        for action in ["disable", "cancel", "create"] {
+            model.encrypt = true
+            model.password = secret
+            model.confirmation = secret
+            switch action {
+            case "disable": model.encrypt = false
+            case "cancel": model.cancel()
+            default:
+                model.start()
+                try await waitFor { !model.isRunning }
+            }
+            XCTAssertTrue(model.password.isEmpty && model.confirmation.isEmpty)
+        }
+        try app.passwordBook.save(password: secret, label: "")
+        let session = try await opened(XCTUnwrap(model.result?.archives.first))
+        XCTAssertTrue(session.canDragOut)
+        let provider = try XCTUnwrap(session.promise(for: XCTUnwrap(session.rows.first?.id)))
+        app.close(session)
+        XCTAssertNil(session.archive)
+        XCTAssertNil(session.password)
+        XCTAssertFalse(session.canDragOut)
+        let output = try folder("drop").appendingPathComponent("safe.txt")
+        try await writePromise(provider, to: output)
+        XCTAssertEqual(try Data(contentsOf: output), Data("document".utf8))
+    }
+
+    private func writePromise(_ provider: NSFilePromiseProvider, to output: URL) async throws {
+        let promise = try XCTUnwrap(provider.delegate as? EntryPromise)
+        try await promise.filePromiseProvider(NSFilePromiseProvider(fileType: provider.fileType, delegate: promise),
+                                              writePromiseTo: output)
+    }
+
+    func testExplicitSidecarNamedFilePromisePreservesBytes() async throws {
+        var request = CreationRequest(folder: root, name: "sidecar", format: .zip, inputs: [try file("._.hidden")])
+        request.excludeMetadata = false
+        let session = try await opened(app.engine.create(request).archives[0])
+        let provider = try XCTUnwrap(session.promise(for: XCTUnwrap(session.rows.first?.id)))
+        let output = try folder("drop").appendingPathComponent("._.hidden")
+        try await writePromise(provider, to: output)
+        session.endDrag()
+        XCTAssertEqual(try Data(contentsOf: output), Data("document".utf8))
+    }
+
+    func testOnlyPolicySkipsDoNotOfferToRevealAnOutput() {
+        var report = ExtractionReport()
+        report.skippedUnsafe = 1
+        report.skippedSystemJunkCount = 1
+        let toast = AppModel.extractionToast(for: report, destination: root)
+        XCTAssertFalse(toast.showsReveal)
+        XCTAssertEqual(toast.symbol, "info.circle")
+        XCTAssertTrue(toast.text.contains(L("没有可安全解压的项目")))
+        XCTAssertTrue(toast.text.contains(L("已跳过 %lld 个系统文件", 1)))
     }
 
     func testNestedExtractionSurvivesParentScratchCleanup() async throws {

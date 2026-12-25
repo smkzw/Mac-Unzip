@@ -743,8 +743,10 @@ final class AppModel {
         if report.isComplete, report.publishedFiles == 0, report.skippedConflicts > 0 {
             return ("info.circle", L("已跳过全部同名文件") + junkSuffix, false)
         }
-        if report.isComplete, report.publishedFiles == 0, report.skippedSystemJunkCount > 0,
-           report.skippedUnsafe + report.skippedLinks == 0 {
+        if report.isComplete, report.publishedFiles == 0, report.skippedUnsafe + report.skippedLinks > 0 {
+            return ("info.circle", L("没有可安全解压的项目") + junkSuffix, false)
+        }
+        if report.isComplete, report.publishedFiles == 0, report.skippedSystemJunkCount > 0 {
             return ("info.circle", L("已跳过 %lld 个系统文件", report.skippedSystemJunkCount), false)
         }
         if report.isComplete {

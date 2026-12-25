@@ -131,7 +131,10 @@ actor DragExportSession {
             state = .extracting
             preparation = Task { [weak self] in
                 guard !selection.isEmpty else { return (root, [:]) }
-                let outcome = try await archive.extract(to: .folder(root.appendingPathComponent("payload")), selection: selection) { [weak self] progress in
+                var options = ExtractOptions()
+                options.restoreMacMetadata = false
+                let outcome = try await archive.extract(to: .folder(root.appendingPathComponent("payload")),
+                                                        selection: selection, options: options) { [weak self] progress in
                     Task { await self?.update(progress) }
                 }
                 guard outcome.report.problems.isEmpty else { throw ArchiveError.corrupted("incomplete drag export") }

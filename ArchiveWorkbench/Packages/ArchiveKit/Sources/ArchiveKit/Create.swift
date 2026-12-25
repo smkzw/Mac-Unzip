@@ -104,6 +104,9 @@ enum ArchiveCreator {
                 throw ArchiveError.createRejected("missing input \(input.lastPathComponent)")
             }
         }
+        if request.excludeMetadata, request.inputs.allSatisfy({ isMetadataName($0.lastPathComponent) }) {
+            throw ArchiveError.createRejected("all inputs excluded")
+        }
         if let password = request.password {
             if password.count > SevenZip.maximumPasswordBytes {
                 throw ArchiveError.createRejected("password too long")
@@ -156,13 +159,17 @@ enum ArchiveCreator {
 
     // MARK: ZIP / 7z through 7-Zip
 
+    static func isMetadataName(_ name: String) -> Bool {
+        name == ".DS_Store" || name == "__MACOSX" || SystemJunkFilter.isSidecarName(name)
+    }
+
     private static func sidecarNames(_ inputs: [URL]) -> Set<String> {
         var sidecars = Set<String>()
         for input in inputs {
-            if input.lastPathComponent.hasPrefix("._") { sidecars.insert(input.lastPathComponent) }
+            if SystemJunkFilter.isSidecarName(input.lastPathComponent) { sidecars.insert(input.lastPathComponent) }
             for item in TreeWalk.items(in: input) {
                 let name = (item.path as NSString).lastPathComponent
-                if name.hasPrefix("._") { sidecars.insert(name) }
+                if SystemJunkFilter.isSidecarName(name) { sidecars.insert(name) }
             }
         }
         return sidecars
@@ -198,7 +205,7 @@ enum ArchiveCreator {
                 // -spd also disables wildcards in exclusion rules. Supply the
                 // actual sidecar names for this uncommon case.
                 arguments += sidecarNames(request.inputs).map { "-xr!" + $0 }
-            } else { arguments.append("-xr!._*") }
+            } else { arguments.append("-xr!._?*") }
         }
         arguments += ["--", temporary.path] + names
 
@@ -431,6 +438,6 @@ enum TarWriter {
         guard let name = archive_entry_pathname(entry) else { return false }
         let path = String(cString: name)
         guard let last = path.split(separator: "/").last else { return false }
-        return last == ".DS_Store" || last == "__MACOSX" || (last.hasPrefix("._") && last.count > 2)
+        return ArchiveCreator.isMetadataName(String(last))
     }
 }

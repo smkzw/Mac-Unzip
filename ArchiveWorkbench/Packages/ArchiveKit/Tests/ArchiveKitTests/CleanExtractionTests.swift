@@ -27,6 +27,32 @@ final class CleanExtractionTests: EngineTestCase {
         XCTAssertEqual(summary.symlinkCount, 1)
     }
 
+    func testOnlyUnsafeAndJunkReportsPolicySkipsWithoutOutput() async throws {
+        let archive = try await open(Fixture.zip([.text("../bad", "unsafe"), .text(".DS_Store", "junk")]), "mix.zip")
+        for selection: Set<Int>? in [nil, [0]] {
+            let outcome = try await archive.extract(to: .folder(file("out")), selection: selection, options: clean)
+            XCTAssertTrue(outcome.report.isComplete)
+            XCTAssertEqual(outcome.report.skippedUnsafe, 1)
+            XCTAssertEqual(outcome.report.skippedSystemJunkCount, selection == nil ? 1 : 0)
+            XCTAssertEqual(outcome.report.publishedFiles, 0)
+            XCTAssertFalse(Fixture.exists(file("out")))
+            XCTAssertFalse(Fixture.exists(file("bad")))
+            XCTAssertEqual(leftovers(), [])
+        }
+    }
+
+    func testDamagedContentAlongsidePolicySkipsStillFails() async throws {
+        var zip = Fixture.zip([.text("a.txt", "bad"), .text("../bad", "unsafe"), .text(".DS_Store", "junk")])
+        zip[35] ^= 0xff // damage the first payload, leaving the directory intact
+        let archive = try await open(zip, "broken.zip")
+        do {
+            _ = try await archive.extract(to: .folder(file("out")), options: clean)
+            XCTFail("Policy skips cannot explain a failed member")
+        } catch ArchiveError.corrupted {}
+        XCTAssertFalse(Fixture.exists(file("out")))
+        XCTAssertEqual(leftovers(), [])
+    }
+
     func testJunkOnlyAndSelectedJunkNeverPromptOrPublish() async throws {
         let archive = try await open(Fixture.zip([.text(".DS_Store", ""), .text("Thumbs.db", "")]), "all.zip")
         var options = clean

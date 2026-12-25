@@ -986,7 +986,10 @@ final class EntryPromise: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
         }
         let root = try DragExportSession.makeRoot(beside: destination)
         defer { DragExportSession.remove(root) }
-        let outcome = try await archive.extract(to: .folder(root.appendingPathComponent("payload")), selection: ids)
+        var options = ExtractOptions()
+        options.restoreMacMetadata = false
+        let outcome = try await archive.extract(to: .folder(root.appendingPathComponent("payload")),
+                                                selection: ids, options: options)
         let unpacked = outcome.destination
         guard outcome.report.problems.isEmpty else { throw ArchiveError.corrupted("incomplete promised folder") }
         try Task.checkCancellation()

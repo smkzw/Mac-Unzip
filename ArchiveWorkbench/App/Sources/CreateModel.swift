@@ -16,12 +16,14 @@ final class CreateModel: Identifiable, Redacted {
     var folder: URL { didSet { folderEdited = true } }
     var format: CreationRequest.Format {
         didSet {
-            if !format.supportsPassword { encrypt = false; password = ""; confirmation = "" }
+            if !format.supportsPassword { encrypt = false }
             if !format.supportsVolumes { split = false }
         }
     }
     var level: Int
-    var encrypt = false
+    var encrypt = false {
+        didSet { if !encrypt { clearPassword() } }
+    }
     var password = ""
     var confirmation = ""
     var encryption: CreationRequest.Encryption = .aes256
@@ -157,6 +159,7 @@ final class CreateModel: Identifiable, Redacted {
                 let result = try await app.engine.create(request) { update in
                     Task { @MainActor [weak self] in self?.progress = update.fraction }
                 }
+                clearPassword()
                 self.result = result
                 RecentArchives.note(result.archives[0])
             } catch {
@@ -168,7 +171,13 @@ final class CreateModel: Identifiable, Redacted {
         }
     }
 
+    private func clearPassword() {
+        password = ""
+        confirmation = ""
+    }
+
     func cancel() {
+        clearPassword()
         task?.cancel()
     }
 }

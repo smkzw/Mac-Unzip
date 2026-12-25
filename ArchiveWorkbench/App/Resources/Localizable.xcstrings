@@ -1882,6 +1882,28 @@
         }
       }
     },
+    "没有可安全解压的项目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No items can be safely extracted"
+          }
+        }
+      }
+    },
+    "所选项目均为已排除的系统文件，请选择其他文件。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All selected items are excluded system files. Choose other files."
+          }
+        }
+      }
+    },
     "已跳过全部同名文件": {
       "extractionState": "manual",
       "localizations": {

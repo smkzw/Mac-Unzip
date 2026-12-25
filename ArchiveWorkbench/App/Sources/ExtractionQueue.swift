@@ -159,6 +159,7 @@ final class ExtractionQueue: Identifiable {
             jobs[index].finish(outcome)
         } catch {
             if isCancelled { jobs[index].state = .cancelled; return }
+            jobs[index].autoUnlockedLabel = nil
             switch error as? ArchiveError {
             case .passwordRequired:
                 jobs[index].state = .locked(attempts: 0)
@@ -199,6 +200,7 @@ final class ExtractionQueue: Identifiable {
     func cancel() {
         isCancelled = true
         for index in jobs.indices {
+            jobs[index].password = nil
             switch jobs[index].state {
             case .waiting, .locked: jobs[index].state = .cancelled
             default: break

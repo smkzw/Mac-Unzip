@@ -93,7 +93,7 @@ public struct Entry: Hashable, Sendable, Identifiable, Codable {
     /// Finder's AppleDouble sidecar (`__MACOSX/._Name`, `__MACOSX/Dir/._name` or `dir/._name`).
     public var isMacMetadataSidecar: Bool {
         guard let last = path.split(separator: "/").last else { return false }
-        return last.hasPrefix("._") && last.count > 2
+        return SystemJunkFilter.isSidecarName(last)
     }
 
     /// Finder's metadata as an archive holds it: a sidecar, or the `__MACOSX`

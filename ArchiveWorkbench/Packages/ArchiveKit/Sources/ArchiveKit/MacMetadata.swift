@@ -24,13 +24,10 @@ enum MacMetadata {
             let sidecar = root.appendingPathComponent(entry.path).path
             let destination = root.appendingPathComponent(target).path
             var st = stat()
-            let exists = lstat(destination, &st) == 0
-            if exists, st.st_mode & S_IFMT == S_IFLNK { continue }
-            if !exists {
-                // Metadata for a hidden file the archive does not carry (`.DS_Store`) is junk.
-                if target.split(separator: "/").last?.hasPrefix(".") == true, unlink(sidecar) == 0 { applied += 1 }
-                continue
-            }
+            let leaf = (target as NSString).lastPathComponent
+            guard leaf != ".", leaf != "..",
+                  lstat(destination, &st) == 0, st.st_mode & S_IFMT != S_IFLNK,
+                  hasAppleDoubleMagic(sidecar) else { continue }
             guard copyfile(sidecar, destination, nil, copyfile_flags_t(COPYFILE_UNPACK)) == 0 else { continue }
             unlink(sidecar)
             // A sidecar is attacker-controlled: the quarantine of the download wins.
@@ -38,9 +35,19 @@ enum MacMetadata {
             applied += 1
         }
         for folder in folders.sorted(by: { $0.count > $1.count }) {
-            _ = rmdir(root.appendingPathComponent(folder).path)
+            // Darwin may remove an otherwise empty directory along with its ._ files.
+            let directory = root.appendingPathComponent(folder)
+            if (try? TreeWalk.children(in: directory).isEmpty) == true { _ = rmdir(directory.path) }
         }
         return applied
+    }
+
+    private static func hasAppleDoubleMagic(_ path: String) -> Bool {
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var magic: UInt32 = 0
+        return read(fd, &magic, 4) == 4 && magic.bigEndian == 0x00051607
     }
 }
 

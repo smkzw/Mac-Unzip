@@ -1,10 +1,14 @@
 /// Paths have already been normalized by the listing reader.
 public enum SystemJunkFilter {
+    static func isSidecarName(_ name: some StringProtocol) -> Bool {
+        name.hasPrefix("._") && name.count > 2
+    }
+
     public static func matches(_ entry: Entry) -> Bool {
         if entry.path.split(separator: "/").contains("__MACOSX") { return true }
         guard !entry.isDirectory else { return false }
         let name = entry.name
-        if name == ".DS_Store" || (name.hasPrefix("._") && name.count > 2) { return true }
+        if name == ".DS_Store" || isSidecarName(name) { return true }
         switch name.lowercased() {
         case "thumbs.db", "desktop.ini": return true
         default: return false
