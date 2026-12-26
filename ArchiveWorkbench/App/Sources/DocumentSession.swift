@@ -406,6 +406,7 @@ final class DocumentSession: Redacted {
     var canOperate: Bool { isReady && archive != nil && !busy && lock == nil }
     var canEdit: Bool { canOperate && isEditable }
     var protectsClose: Bool {
+        if isVerifyingPassword { return true }
         guard busy else { return false }
         switch operation {
         case .extract, .edit, .rebuildProtection: return true
@@ -468,7 +469,7 @@ final class DocumentSession: Redacted {
 
     /// The same archive again, read with another encoding for its names.
     func reopen(encoding: LegacyEncodingPreference) {
-        guard lock == nil else { return }
+        guard lock == nil, !isVerifyingPassword else { return }
         if busy {
             guard case .load = operation else { return }
             stopOperation()
@@ -516,12 +517,14 @@ final class DocumentSession: Redacted {
     @ObservationIgnored var adoptionDidFinish: (@MainActor (UUID) -> Void)?
     #endif
 
-    private func adopt(_ opened: OpenArchive, after plan: EditPlan? = nil) async {
+    private func adopt(_ opened: OpenArchive, after plan: EditPlan? = nil,
+                       verifying proof: PasswordVerification? = nil) async {
         let token = operationID
         #if DEBUG
         defer { adoptionDidFinish?(token) }
         await beforeAdoption?(token)
         #endif
+        if let proof, (try? checkVerification(proof)) == nil { return }
         let entries = opened.info.entries
         // Edits can renumber entries and rename a selected folder or its ancestor.
         func updatedPath(_ id: Int) -> String? {
@@ -573,6 +576,7 @@ final class DocumentSession: Redacted {
             return (built, folder, restoreSelection(), safety)
         }.value
         guard operationID == token, !Task.isCancelled else { return }
+        if let proof, (try? checkVerification(proof)) == nil { return }
         archiveVersion += 1
         isRiskPopoverPresented = false
         previewRequest = UUID()
@@ -597,6 +601,14 @@ final class DocumentSession: Redacted {
         lock = nil
         wrongPasswords = 0
         archivePasswordVersion = passwordVersion
+        if proof != nil {
+            // A local unlock commits the password and its tree in one actor turn.
+            adoptCredential(opened, label: nil)
+            operation = nil
+            phase = .ready
+            rebuild()
+            return
+        }
         // Waited for: what comes after, the notice that a change is through and the end of the progress, says so once the list shows it.
         await relist()
         guard operationID == token, !Task.isCancelled else { return }
@@ -926,6 +938,7 @@ final class DocumentSession: Redacted {
     }
 
     func cancel() {
+        if isVerifyingPassword { cancelPasswordVerification(); return }
         lock = nil
         if case .unpack(_, .preview) = operation { previewState = .cancelled }
         if phase == .loading {
@@ -951,6 +964,7 @@ final class DocumentSession: Redacted {
     }
 
     func close() {
+        cancelPasswordVerification()
         previewRequest = UUID()
         previewState = .cancelled
         stopOperation()
@@ -1006,7 +1020,7 @@ final class DocumentSession: Redacted {
     func unlock(with text: String) { unlock(password: text) }
 
     func unlock(password text: String, saveToPasswordBook: Bool = false, label: String = "") {
-        guard !text.isEmpty, lock != nil else { return }
+        guard !text.isEmpty, lock != nil, !isVerifyingPassword else { return }
         passwordSaveFailed = false
         autoUnlockedLabel = nil
         passwordVerified = false
@@ -1026,6 +1040,7 @@ final class DocumentSession: Redacted {
 
     /// Gives up waiting for a password.
     func dismissLock() {
+        if isVerifyingPassword { cancelPasswordVerification(); return }
         guard lock != nil else { return }
         if case .unpack(_, .preview) = operation { previewState = .cancelled }
         afterUnpack = nil
@@ -1295,35 +1310,114 @@ final class DocumentSession: Redacted {
         return L("另存为加密压缩包…")
     }
 
-    func verifyAndAdoptPassword(_ key: SecurePassword) async throws {
-        guard let current = archive else { throw ArchiveError.sourceChanged }
-        let reopened = try await current.reopened(password: key)
-        guard reopened.info.version == current.info.version else { throw ArchiveError.sourceChanged }
-        try await reopened.validatePassword(selection: nil)
-        archive = reopened
-        password = key
-        passwordVersion += 1
-        passwordVerified = true
-        archivePasswordVersion = passwordVersion
+    struct PasswordVerification {
+        fileprivate let sessionID: UUID
+        fileprivate let generation: UUID
+        let archiveVersion: Int
+        let fileVersion: FileVersion
     }
 
-    func tryUnlockCurrentWithBook() async -> Bool {
-        guard let current = archive else { return false }
-        guard let (opened, label) = try? await app.passwordBook.open(url, engine: app.engine, password: nil, encoding: encoding),
-              opened.info.version == current.info.version,
-              let key = opened.password else { return false }
+    @ObservationIgnored private var verificationGeneration = UUID()
+    private var verificationTask: Task<PasswordVerification, Error>?
+    var isVerifyingPassword: Bool { verificationTask != nil }
+    #if DEBUG
+    @ObservationIgnored var beforePasswordAdoption: (@MainActor () async -> Void)?
+    #endif
+
+    func cancelPasswordVerification() {
+        verificationGeneration = UUID()
+        verificationTask?.cancel()
+    }
+
+    private func checkVerification(_ proof: PasswordVerification) throws {
+        try Task.checkCancellation()
+        guard proof.generation == verificationGeneration else { throw CancellationError() }
+        guard proof.sessionID == id, proof.archiveVersion == archiveVersion,
+              app.sessions.contains(where: { $0 === self }),
+              (try? FileVersion(url)) == proof.fileVersion else { throw ArchiveError.sourceChanged }
+    }
+
+    private func adoptCredential(_ opened: OpenArchive, label: String?) {
         archive = opened
-        password = key
+        password = opened.password
         passwordVersion += 1
         passwordVerified = true
         archivePasswordVersion = passwordVersion
         autoUnlockedLabel = label
-        return true
     }
 
-    func rebuildProtection(_ request: ProtectionRequest, saveToPasswordBook: Bool = false, label: String = "") {
-        guard canOperate else { return }
-        if case .replaceOriginal = request.destination, isNested { return }
+    /// A nil key requests the password book. Neither path publishes a credential
+    /// until the caller, session, on-disk version and verification are still live.
+    @discardableResult
+    func verifyAndAdoptPassword(_ key: SecurePassword?, expectedVersion: FileVersion? = nil) async throws -> PasswordVerification {
+        try Task.checkCancellation()
+        let unlocking = archive == nil && lock != nil && key != nil
+        guard !busy, canOperate || unlocking, let version = expectedVersion ?? info?.version,
+              unlocking || version == info?.version else { throw ArchiveError.sourceChanged }
+        verificationGeneration = UUID()
+        let proof = PasswordVerification(sessionID: id, generation: verificationGeneration,
+                                         archiveVersion: archiveVersion, fileVersion: version)
+        try checkVerification(proof)
+        let worker = Task { [self] in
+            try checkVerification(proof)
+            let opened: OpenArchive
+            let label: String?
+            if let key {
+                opened = try await app.engine.open(url, password: key, encoding: encoding)
+                try checkVerification(proof)
+                guard opened.info.version == version else { throw ArchiveError.sourceChanged }
+                try await opened.validatePassword()
+                label = nil
+            } else {
+                (opened, label) = try await app.passwordBook.open(url, engine: app.engine, password: nil, encoding: encoding)
+            }
+            try checkVerification(proof)
+            guard opened.info.version == version else { throw ArchiveError.sourceChanged }
+            guard opened.info.needsPassword, opened.password != nil else { throw ArchiveError.passwordRequired }
+            #if DEBUG
+            await beforePasswordAdoption?()
+            try checkVerification(proof)
+            #endif
+            if unlocking {
+                await adopt(opened, verifying: proof)
+                let unlocked = PasswordVerification(sessionID: id, generation: proof.generation,
+                                                    archiveVersion: proof.archiveVersion + 1, fileVersion: version)
+                try checkVerification(unlocked)
+                return unlocked
+            }
+            adoptCredential(opened, label: label)
+            return proof
+        }
+        verificationTask = worker
+        operationID = proof.generation
+        operationUpdate = nil
+        activityStartedAt = .now
+        activity = Activity(label: L("正在校验…"))
+        defer {
+            verificationTask = nil
+            activity = nil
+            activityStartedAt = nil
+        }
+        let verified = try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: { worker.cancel() }
+        try checkVerification(verified)
+        return verified
+    }
+
+    func tryUnlockCurrentWithBook() async -> Bool {
+        (try? await verifyAndAdoptPassword(nil)) != nil
+    }
+
+    func rebuildProtection(_ request: ProtectionRequest, expectedArchiveVersion: Int,
+                           verification: PasswordVerification? = nil,
+                           saveToPasswordBook: Bool = false, label: String = "") throws {
+        try Task.checkCancellation()
+        if let verification { try checkVerification(verification) }
+        guard canOperate, archiveVersion == expectedArchiveVersion, let info,
+              app.sessions.contains(where: { $0 === self }),
+              (try? FileVersion(url)) == info.version else { throw ArchiveError.sourceChanged }
+        if case .replaceOriginal = request.destination, isNested { throw ArchiveError.editRejected("replacement unavailable") }
         passwordSaveFailed = false
         start(.rebuildProtection(request, saveLabel: saveToPasswordBook ? label : nil))
     }

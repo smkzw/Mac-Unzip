@@ -120,6 +120,84 @@ final class V34WorkspaceUITests: XCTestCase {
 
     // MARK: 1. Sidebar Toggle, Narrow Auto-Collapse & Traffic-Light Alignment
 
+    private func keyEvent(_ key: String, code: UInt16, flags: NSEvent.ModifierFlags, in window: NSWindow) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+    }
+
+    func testSidebarShortcutAndMenuShareOneWindowCommand() async throws {
+        let model = AppModel.shared
+        let window = try XCTUnwrap(MainAppWindow.document)
+        window.setContentSize(NSSize(width: 1120, height: 720))
+        MainAppWindow.show()
+        try await Task.sleep(for: .milliseconds(350))
+        let flags: NSEvent.ModifierFlags = [.command, .option]
+        func commands(_ menu: NSMenu) -> [NSMenuItem] {
+            menu.items.flatMap { item -> [NSMenuItem] in
+                if let submenu = item.submenu { return commands(submenu) }
+                return item.keyEquivalent.lowercased() == "s" && item.keyEquivalentModifierMask == flags ? [item] : []
+            }
+        }
+        for _ in 0..<2 {
+            XCTAssertTrue(model.sidebar.userVisible)
+            NSApp.postEvent(try keyEvent("s", code: 1, flags: flags, in: window), atStart: true)
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertFalse(model.sidebar.userVisible)
+            XCTAssertFalse(model.sidebar.isVisible)
+            let items = commands(try XCTUnwrap(NSApp.mainMenu))
+            XCTAssertEqual(items.count, 1, items.map(\.title).description)
+            let item = try XCTUnwrap(items.first)
+            let menu = try XCTUnwrap(item.menu)
+            menu.performActionForItem(at: menu.index(of: item))
+            pumpLayout(window)
+            XCTAssertTrue(model.sidebar.userVisible)
+            XCTAssertTrue(model.sidebar.isVisible)
+        }
+    }
+
+    func testBothTabShortcutsLeaveSearchFieldEditorAlone() async throws {
+        let model = AppModel.shared
+        let window = try XCTUnwrap(MainAppWindow.document)
+        let original = model.selectedID
+        model.openFolderInWorkspace(root, forceNewTab: true)
+        let second = model.selectedID
+        defer { model.close(id: second) }
+        MainAppWindow.show()
+        try await Task.sleep(for: .milliseconds(350))
+        let flags: NSEvent.ModifierFlags = [.command, .shift]
+        NotificationCenter.default.post(name: .macUnzipFocusSearch, object: nil)
+        try await Task.sleep(for: .milliseconds(350))
+        func field(in view: NSView?) -> NSTextField? {
+            guard let view else { return nil }
+            if let text = view as? NSTextField, text.isEditable { return text }
+            return view.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        let search = try XCTUnwrap(field(in: window.contentView?.superview) ??
+            window.toolbar?.items.lazy.compactMap { field(in: $0.view) }.first)
+        XCTAssertTrue(window.makeFirstResponder(search))
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        XCTAssertTrue(editor.isFieldEditor)
+        XCTAssertTrue(window.firstResponder === editor)
+        let left = try keyEvent("[", code: 33, flags: flags, in: window)
+        let right = try keyEvent("]", code: 30, flags: flags, in: window)
+        for (delta, event) in [(-1, left), (1, right)] {
+            NSApp.postEvent(event, atStart: true)
+            try await Task.sleep(for: .milliseconds(120))
+            XCTAssertEqual(model.selectedID, second)
+            // Inactive XCTest scenes can disable the menu. Exercise its action
+            // with the same event as well, both with and without the field editor.
+            model.stepFromCommand(delta, event: event)
+            XCTAssertEqual(model.selectedID, second)
+            XCTAssertTrue(window.firstResponder === editor)
+        }
+        window.makeFirstResponder(nil)
+        model.stepFromCommand(-1, event: left)
+        XCTAssertEqual(model.selectedID, original)
+        model.stepFromCommand(1, event: right)
+        XCTAssertEqual(model.selectedID, second)
+    }
+
     func testSidebarBidirectionalToggleAndNarrowWindowPreservesPreference() async throws {
         let model = AppModel.shared
         let archive = try await makeFixtureArchive(name: "SidebarCheck")

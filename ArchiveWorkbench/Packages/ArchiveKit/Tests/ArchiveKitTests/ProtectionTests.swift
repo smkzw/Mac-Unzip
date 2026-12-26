@@ -2,6 +2,94 @@ import XCTest
 @testable import ArchiveKit
 
 final class ProtectionTests: EngineTestCase {
+    func testNestedPrefixIsAnOrdinaryUserDirectory() async throws {
+        let dir = try Fixture.folder("nested-project", in: root)
+        let file = try await sample(.zip)
+        let url = dir.appendingPathComponent("demo.zip")
+        try FileManager.default.moveItem(at: file, to: url)
+        let archive = try await engine.open(url)
+        XCTAssertTrue(archive.info.isEditable)
+        XCTAssertEqual(archive.protectionCapability, .inPlace(format: .zip, currentlyEncrypted: false, hasEncryptedHeaders: false))
+        let result = try await archive.rebuildProtection(.init(newPassword: SecurePassword("new")))
+        XCTAssertTrue(result.replacedOriginal)
+    }
+
+    func testPythonWritestrPreservesPermissionsOnCopyAndReplacement() async throws {
+        let url = root.appendingPathComponent("python.zip")
+        let python = Process()
+        python.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        python.arguments = ["-c", "import sys,zipfile; zipfile.ZipFile(sys.argv[1], 'w').writestr('a.txt', 'text')", url.path]
+        try python.run()
+        python.waitUntilExit()
+        XCTAssertEqual(python.terminationStatus, 0)
+        XCTAssertEqual(try ZipArchive(url: url).rawEntries.first?.unixMode, 0o600)
+        let archive = try await engine.open(url)
+        XCTAssertEqual(archive.protectionCapability, .inPlace(format: .zip, currentlyEncrypted: false, hasEncryptedHeaders: false))
+        let key = SecurePassword("new")
+        for destination: ProtectionRequest.Destination in [
+            .saveAs(destinationFolder: root, outputName: "copy", targetFormat: .zip), .replaceOriginal
+        ] {
+            let result = try await archive.rebuildProtection(.init(newPassword: key, destination: destination))
+            let output = try await engine.open(result.url, password: key)
+            try await output.validatePassword()
+            let data = try await output.read(XCTUnwrap(output.info.entries.first))
+            XCTAssertEqual(data, Data("text".utf8))
+            XCTAssertEqual(try ZipArchive(url: result.url).rawEntries.first?.unixMode, 0o100600)
+        }
+    }
+
+    func testSpecialAndConflictingZIPModesAreUnavailable() async throws {
+        for mode: UInt32 in [0o010600, 0o004600, 0o100000, 0o104600] {
+            var file = Fixture.ZipMember.text("file", "data")
+            file.mode = mode
+            let archive = try await open(Fixture.zip([file]), "special-\(mode).zip")
+            XCTAssertEqual(archive.protectionCapability, .unavailable(reason: .unsafeMembers))
+        }
+    }
+
+    func testEmptyFolderZIPAndZeroOnlySevenAreUnavailableBeforeWriting() async throws {
+        let zero = try Fixture.write(Data(), named: "zero", in: root)
+        let seven = try await makeArchive(.sevenZip, inputs: [zero]).archives[0]
+        let zip = try Fixture.write(Fixture.zip([.folder("empty")]), named: "empty.zip", in: root)
+        for url in [zip, seven] {
+            let archive = try await engine.open(url)
+            XCTAssertEqual(archive.protectionCapability, .unavailable(reason: .empty))
+            for destination: ProtectionRequest.Destination in [
+                .saveAs(destinationFolder: root, outputName: "copy", targetFormat: .zip), .replaceOriginal
+            ] {
+                await assertThrows(.editRejected("no protected content")) {
+                    try await archive.rebuildProtection(.init(newPassword: SecurePassword("new"), destination: destination))
+                }
+            }
+            XCTAssertEqual(try FileVersion(url), archive.info.version)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("copy.zip").path))
+        }
+    }
+
+    func testOnlyEmptyEncryptedMemberIsNotPasswordEvidence() async throws {
+        let file = try Fixture.write(Data(), named: "empty", in: root)
+        let zip = try await makeArchive(.zip, inputs: [file], password: "old", encryption: .zipCrypto).archives[0]
+        for key in ["wrong", "old"] {
+            let archive = try await engine.open(zip, password: SecurePassword(key))
+            await assertThrows(.editRejected("no protected content")) { try await archive.validatePassword() }
+        }
+    }
+
+    func testEmptySelectionRequiresNonemptyPasswordEvidence() async throws {
+        let file = try Fixture.write(Data("中文".utf8), named: "text", in: root)
+        let zero = try Fixture.write(Data(), named: "zero", in: root)
+        let directory = try Fixture.folder("empty", in: root)
+        for cipher: FixtureCipher in [.zipCrypto, .aes256] {
+            let zip = try await makeArchive(.zip, name: String(describing: cipher), inputs: [zero, directory, file],
+                password: "old", encryption: cipher, level: 0).archives[0]
+            let wrong = try await engine.open(zip, password: SecurePassword("wrong"))
+            let empty = try XCTUnwrap(wrong.info.entries.first { $0.size == 0 && $0.isEncrypted })
+            await assertThrows(.wrongPassword) { try await wrong.validatePassword(selection: [empty.id]) }
+            let valid = try await wrong.reopened(password: SecurePassword("old"))
+            try await valid.validatePassword(selection: [empty.id])
+        }
+    }
+
     private func sample(_ format: CreationRequest.Format, secret: String? = nil, hide: Bool = true) async throws -> URL {
         let dir = try Fixture.folder("items", in: root)
         _ = try Fixture.folder("empty", in: dir)

@@ -87,7 +87,7 @@ final class WorkspaceTests: XCTestCase {
         app.open(first)
         let session = try XCTUnwrap(app.current)
         try await wait { session.canOperate }
-        session.rebuildProtection(.init(newPassword: SecurePassword("secret")))
+        try session.rebuildProtection(.init(newPassword: SecurePassword("secret")), expectedArchiveVersion: session.archiveVersion)
         XCTAssertTrue(session.protectsClose)
         app.close(id: session.id)
         XCTAssertTrue(app.receive(DropInput(batchID: "drop", urls: [root, other], target: .tabBar)))
@@ -218,7 +218,7 @@ final class WorkspaceTests: XCTestCase {
         session.enter(try XCTUnwrap(session.rows.first?.id))
         try await wait { session.rows.first?.name == "a.txt" }
         session.select(try XCTUnwrap(session.rows.first?.id))
-        session.rebuildProtection(.init(newPassword: SecurePassword("one")))
+        try session.rebuildProtection(.init(newPassword: SecurePassword("one")), expectedArchiveVersion: session.archiveVersion)
         try await wait { !session.busy }
         XCTAssertTrue(app.current === session)
         XCTAssertTrue(session.info?.hasEncryptedHeaders == true)
@@ -227,10 +227,10 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertNotNil(session.folder)
         XCTAssertTrue(app.passwordBook.entries().isEmpty)
         let original = try app.passwordBook.save(password: "one", label: "old")
-        session.rebuildProtection(.init(newPassword: SecurePassword("two")), saveToPasswordBook: true, label: "new")
+        try session.rebuildProtection(.init(newPassword: SecurePassword("two")), expectedArchiveVersion: session.archiveVersion, saveToPasswordBook: true, label: "new")
         try await wait { !session.busy }
         XCTAssertEqual(app.passwordBook.entries().count, 2)
-        session.rebuildProtection(.init(newPassword: nil))
+        try session.rebuildProtection(.init(newPassword: nil), expectedArchiveVersion: session.archiveVersion)
         try await wait { !session.busy }
         XCTAssertEqual(session.info?.needsPassword, false)
         XCTAssertNil(session.password)
@@ -239,12 +239,252 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(session.selection.count, 1)
     }
 
+    private func protectedArchive(_ name: String, legacy: Bool = false, hidden: Bool = false) throws -> URL {
+        let dir = try folder(name)
+        try Data("中文内容".utf8).write(to: dir.appendingPathComponent("中文.txt"))
+        try Data().write(to: dir.appendingPathComponent("zero"))
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("empty"), withIntermediateDirectories: false)
+        let url = root.appendingPathComponent(name + (hidden ? ".7z" : ".zip"))
+        let tool = Process()
+        tool.executableURL = try XCTUnwrap(Bundle.main.url(forResource: "7zz", withExtension: nil, subdirectory: "Binaries"))
+        tool.currentDirectoryURL = root
+        tool.arguments = ["a", "-p", hidden ? "-mhe=on" : (legacy ? "-mem=ZipCrypto" : "-mem=AES256"), "--", url.path, name]
+        let input = Pipe()
+        tool.standardInput = input
+        tool.standardOutput = FileHandle.nullDevice
+        tool.standardError = FileHandle.nullDevice
+        try tool.run()
+        try input.fileHandleForWriting.write(contentsOf: Data("original\noriginal\n".utf8))
+        try input.fileHandleForWriting.close()
+        tool.waitUntilExit()
+        XCTAssertEqual(tool.terminationStatus, 0)
+        return url
+    }
+
+    func testWrongPasswordDoesNotVerifyOrUpdateBookForLegacyAndAES() async throws {
+        for legacy in [true, false] {
+            let url = try protectedArchive(legacy ? "classic" : "aes", legacy: legacy)
+            app.open(url)
+            let session = try XCTUnwrap(app.current)
+            try await wait { session.canOperate }
+            XCTAssertTrue(session.info?.entries.contains { $0.size == 0 && $0.isEncrypted } == true)
+            let revision = app.passwordBook.revision
+            do {
+                try await session.verifyAndAdoptPassword(SecurePassword("wrong"))
+                XCTFail("Wrong password passed validation")
+            } catch ArchiveError.wrongPassword {}
+            XCTAssertFalse(session.isPasswordVerifiedForProtection)
+            XCTAssertNil(session.password)
+            XCTAssertFalse(session.busy)
+            XCTAssertEqual(app.passwordBook.revision, revision)
+            try await session.verifyAndAdoptPassword(SecurePassword("original"))
+            XCTAssertTrue(session.isPasswordVerifiedForProtection)
+            XCTAssertEqual(app.passwordBook.revision, revision)
+            XCTAssertTrue(app.passwordBook.entries().isEmpty)
+        }
+    }
+
+    func testVerificationCancelCallerAndQuitDrainWithoutAdoptionOrWrite() async throws {
+        let url = try protectedArchive("cancel")
+        let original = try Data(contentsOf: url)
+        app.open(url)
+        let session = try XCTUnwrap(app.current)
+        try await wait { session.canOperate }
+        let version = session.archiveVersion
+        for action in ["sheet", "caller", "quit"] {
+            var reached = false
+            session.beforePasswordAdoption = {
+                reached = true
+                try? await Task.sleep(for: .seconds(10))
+            }
+            let attempt = Task {
+                let proof = try await session.verifyAndAdoptPassword(SecurePassword("original"))
+                try session.rebuildProtection(.init(newPassword: nil), expectedArchiveVersion: version, verification: proof)
+            }
+            try await wait { reached }
+            XCTAssertTrue(session.isVerifyingPassword && session.protectsClose && app.hasActiveTasks)
+            XCTAssertTrue(app.activeSessionTasks.contains { $0 === session })
+            app.close(session)
+            XCTAssertTrue(app.current === session)
+            switch action {
+            case "sheet": session.cancelPasswordVerification()
+            case "caller": attempt.cancel()
+            default:
+                let drained = await app.cancelAndWaitForActiveTasks(timeout: .seconds(1))
+                XCTAssertTrue(drained)
+            }
+            do { try await attempt.value; XCTFail("Cancelled verification returned a credential") }
+            catch is CancellationError {}
+            XCTAssertFalse(session.isPasswordVerifiedForProtection || app.hasActiveTasks)
+            XCTAssertNil(session.password)
+            XCTAssertEqual(try Data(contentsOf: url), original)
+            XCTAssertEqual(session.archiveVersion, version)
+        }
+    }
+
+    func testQuitDuringLockedSevenAdoptionKeepsLockAndSource() async throws {
+        let url = try protectedArchive("locked", hidden: true)
+        app.open(url)
+        let session = try XCTUnwrap(app.current)
+        try await wait { session.lock != nil && !session.busy }
+        let key = SecurePassword("original")
+        let probe = try await app.probeProtection(url, password: key)
+        var reached = false
+        session.beforeAdoption = { _ in
+            reached = true
+            try? await Task.sleep(for: .seconds(10))
+        }
+        let attempt = Task {
+            try await self.app.rebuildLocalProtection(probe, currentPassword: key, request: .init(newPassword: nil))
+        }
+        try await wait { reached }
+        let drained = await app.cancelAndWaitForActiveTasks(timeout: .seconds(1))
+        XCTAssertTrue(drained)
+        do { try await attempt.value; XCTFail("Late unlock resumed a rebuild") }
+        catch is CancellationError {}
+        XCTAssertNotNil(session.lock)
+        XCTAssertNil(session.archive)
+        XCTAssertNil(session.password)
+        XCTAssertFalse(session.isPasswordVerifiedForProtection)
+        XCTAssertEqual(try FileVersion(url), probe.fileVersion)
+    }
+
+    func testBookVerificationCanBeCancelledBeforeAdoption() async throws {
+        let url = try protectedArchive("book")
+        app.open(url)
+        let session = try XCTUnwrap(app.current)
+        try await wait { session.canOperate }
+        _ = try app.passwordBook.save(password: "original", label: "existing")
+        var reached = false
+        session.beforePasswordAdoption = {
+            reached = true
+            try? await Task.sleep(for: .seconds(10))
+        }
+        let attempt = Task { await session.tryUnlockCurrentWithBook() }
+        try await wait { reached }
+        session.cancelPasswordVerification()
+        let accepted = await attempt.value
+        XCTAssertFalse(accepted)
+        XCTAssertNil(session.password)
+        XCTAssertFalse(session.isPasswordVerifiedForProtection)
+        session.beforePasswordAdoption = nil
+        let retried = await session.tryUnlockCurrentWithBook()
+        XCTAssertTrue(retried && session.isPasswordVerifiedForProtection)
+    }
+
+    func testVerificationReceiptCannotSurviveCancellationOrVersionChange() async throws {
+        let url = try protectedArchive("receipt")
+        app.open(url)
+        let session = try XCTUnwrap(app.current)
+        try await wait { session.canOperate }
+        let proof = try await session.verifyAndAdoptPassword(SecurePassword("original"))
+        let request = ProtectionRequest(newPassword: nil)
+        session.cancelPasswordVerification()
+        XCTAssertThrowsError(try session.rebuildProtection(request, expectedArchiveVersion: proof.archiveVersion,
+                                                           verification: proof)) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertThrowsError(try session.rebuildProtection(request, expectedArchiveVersion: proof.archiveVersion + 1)) {
+            XCTAssertEqual($0 as? ArchiveError, .sourceChanged)
+        }
+        XCTAssertFalse(session.busy)
+    }
+
+    func testProbeRejectsReplacedZIPForBothDestinations() async throws {
+        let a = try await make("a"), b = try await make("b")
+        let probe = try await app.probeProtection(a)
+        XCTAssertEqual(probe.firstVolumeURL, a.standardizedFileURL)
+        XCTAssertEqual(probe.fileVersion, try FileVersion(a))
+        let replacement = try Data(contentsOf: b)
+        XCTAssertEqual(rename(b.path, a.path), 0)
+        let version = try FileVersion(a)
+        XCTAssertNotEqual(version, probe.fileVersion)
+        for destination: ProtectionRequest.Destination in [
+            .replaceOriginal, .saveAs(destinationFolder: root, outputName: "export", targetFormat: .zip)
+        ] {
+            do {
+                try await app.rebuildLocalProtection(probe, request: .init(newPassword: SecurePassword("new"), destination: destination))
+                XCTFail("Replacement accepted")
+            } catch ArchiveError.sourceChanged {}
+            XCTAssertEqual(try Data(contentsOf: a), replacement)
+            XCTAssertEqual(try FileVersion(a), version)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("export.zip").path))
+            XCTAssertFalse(app.hasActiveTasks)
+        }
+    }
+
+    func testSwapDuringVerificationRejectsAdoptionAndLocalExport() async throws {
+        let a = try protectedArchive("before"), b = try await make("after")
+        let replacement = try Data(contentsOf: b)
+        app.open(a)
+        let session = try XCTUnwrap(app.current)
+        try await wait { session.canOperate }
+        let probe = try await app.probeProtection(a)
+        session.beforePasswordAdoption = { XCTAssertEqual(rename(b.path, a.path), 0) }
+        do {
+            try await app.rebuildLocalProtection(probe, currentPassword: SecurePassword("original"),
+                request: .init(newPassword: SecurePassword("new"),
+                               destination: .saveAs(destinationFolder: root, outputName: "export", targetFormat: .zip)))
+            XCTFail("Source changed during verification")
+        } catch ArchiveError.sourceChanged {}
+        XCTAssertNil(session.password)
+        XCTAssertFalse(session.isPasswordVerifiedForProtection)
+        XCTAssertEqual(try Data(contentsOf: a), replacement)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("export.zip").path))
+    }
+
+    func testLocalProtectionReusesLockedSevenAndUnverifiedZIP() async throws {
+        for hidden in [true, false] {
+            let url = try protectedArchive(hidden ? "hidden" : "visible", hidden: hidden)
+            app.open(url)
+            let session = try XCTUnwrap(app.current)
+            try await wait { !session.busy }
+            XCTAssertEqual(session.lock != nil, hidden)
+            XCTAssertFalse(session.isPasswordVerifiedForProtection)
+            app.newHomeTab()
+            let key = SecurePassword("original")
+            let probe = try await app.probeProtection(url, password: key)
+            let count = app.tabs.count
+            let replacement = SecurePassword("new")
+            try await app.rebuildLocalProtection(probe, currentPassword: key, request: .init(newPassword: replacement))
+            XCTAssertTrue(app.current === session && session.busy)
+            try await wait { !session.busy }
+            XCTAssertNil(session.lock)
+            XCTAssertTrue(session.canOperate && session.isPasswordVerifiedForProtection)
+            XCTAssertNotEqual(try FileVersion(url), probe.fileVersion)
+            XCTAssertEqual(count, app.tabs.count)
+            let updated = try await app.engine.open(url, password: replacement)
+            try await updated.validatePassword()
+        }
+    }
+
+    func testCancelLocalProtectionWhileTabIsLoading() async throws {
+        let url = try await make("loading")
+        let probe = try await app.probeProtection(url)
+        app.open(url)
+        let session = try XCTUnwrap(app.current)
+        var paused = false
+        session.beforeAdoption = { _ in
+            paused = true
+            try? await Task.sleep(for: .seconds(10))
+        }
+        try await wait { paused }
+        let request = ProtectionRequest(newPassword: SecurePassword("new"))
+        let attempt = Task { try await self.app.rebuildLocalProtection(probe, request: request) }
+        try await Task.sleep(for: .milliseconds(40))
+        let started = ContinuousClock.now
+        attempt.cancel()
+        do { try await attempt.value; XCTFail("cancelled wait started a rebuild") }
+        catch is CancellationError {}
+        XCTAssertLessThan(started.duration(to: .now), .seconds(1))
+        session.cancel()
+        XCTAssertEqual(try FileVersion(url), probe.fileVersion)
+    }
+
     func testLocalProbeAndEncryptedCopyOpenNewTab() async throws {
         let url = try await make("source", .tar)
-        let capability = try await app.probeProtection(url)
-        XCTAssertEqual(capability, .saveAsCopyOnly(reason: .format))
+        let probe = try await app.probeProtection(url)
+        XCTAssertEqual(probe.capability, .saveAsCopyOnly(reason: .format))
         let entry = try app.passwordBook.save(password: "key", label: "existing")
-        await app.rebuildLocalProtection(url, request: .init(newPassword: SecurePassword("key"),
+        try await app.rebuildLocalProtection(probe, request: .init(newPassword: SecurePassword("key"),
             destination: .saveAs(destinationFolder: root, outputName: "copy", targetFormat: .zip)),
             saveToPasswordBook: true, label: "do not replace")
         try await wait { self.app.sessions.count == 2 && self.app.current?.canOperate == true }

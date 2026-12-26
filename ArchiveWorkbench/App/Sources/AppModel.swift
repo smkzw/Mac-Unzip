@@ -579,6 +579,34 @@ final class OpenPanelAccessoryController: NSObject, NSOpenSavePanelDelegate, NST
     }
 }
 
+struct LocalProtectionProbe: Sendable {
+    let firstVolumeURL: URL
+    let fileVersion: FileVersion
+    let capability: ArchiveProtectionCapability
+
+    func checkSource() throws {
+        try Task.checkCancellation()
+        guard (try? FileVersion(firstVolumeURL)) == fileVersion else { throw ArchiveError.sourceChanged }
+    }
+
+    @concurrent
+    fileprivate static func read(_ url: URL, password: SecurePassword?) async throws -> Self {
+        try Task.checkCancellation()
+        guard let first = ArchiveFileTypes.firstVolume(of: url)?.standardizedFileURL else { throw ArchiveError.unsupportedFormat }
+        let version = try FileVersion(first)
+        let opened = try await ArchiveEngine(configuration: .ephemeral).open(first, password: password)
+        try Task.checkCancellation()
+        guard opened.info.version == version else { throw ArchiveError.sourceChanged }
+        let probe = Self(firstVolumeURL: first, fileVersion: version, capability: opened.protectionCapability)
+        if opened.info.needsPassword {
+            if password != nil { try await opened.validatePassword() }
+            else if case .saveAsCopyOnly = probe.capability { throw ArchiveError.passwordRequired }
+        }
+        try probe.checkSource()
+        return probe
+    }
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -629,6 +657,7 @@ final class AppModel {
         }
     }
     private var openSequence: Task<Void, Never>?
+    private var protectionProbes: [UUID: Task<LocalProtectionProbe, Error>] = [:]
     private var fileIDs: [UUID: FileVersion] = [:]
     /// The most recently active open session, falling back to the last tab.
     var mostRecentSession: DocumentSession? {
@@ -832,7 +861,11 @@ final class AppModel {
         guard let i = tabs.firstIndex(where: { $0.id == selectedID }) else { return }
         selectTab(at: (i + delta % tabs.count + tabs.count) % tabs.count)
     }
-    func step(_ direction: Int) { stepTab(delta: direction) }
+    func stepFromCommand(_ direction: Int, event: NSEvent? = NSApp.currentEvent) {
+        let responder = (event?.window ?? NSApp.keyWindow ?? MainAppWindow.document)?.firstResponder
+        guard !Self.shouldSuppressArchiveShortcut(firstResponder: responder, event: event) else { return }
+        stepTab(delta: direction)
+    }
     func moveTab(fromOffsets indices: IndexSet, toOffset destination: Int) {
         guard indices.allSatisfy(tabs.indices.contains), (0...tabs.count).contains(destination) else { return }
         tabs.move(fromOffsets: indices, toOffset: destination)
@@ -909,7 +942,7 @@ final class AppModel {
     }
 
     var hasActiveTasks: Bool {
-        if zipTask != nil || sessions.contains(where: \.busy) { return true }
+        if zipTask != nil || !protectionProbes.isEmpty || sessions.contains(where: \.busy) { return true }
         if dragExports.contains(where: \.isCancellable) { return true }
         switch prompt {
         case let .queue(queue): return queue.isRunning
@@ -919,6 +952,7 @@ final class AppModel {
     }
 
     func cancelAllActiveTasks() {
+        for probe in protectionProbes.values { probe.cancel() }
         for job in zipJobs { job.worker.cancel() }
         for session in sessions where session.busy {
             session.cancel()
@@ -1224,6 +1258,7 @@ final class AppModel {
     }
 
     func toggleSidebar(windowWidth: CGFloat = 1120) {
+        sidebar.updateWindowWidth(windowWidth)
         sidebar.toggle()
         if sidebar.isVisible && windowWidth < 960 {
             current?.closeInspector()
@@ -1490,22 +1525,50 @@ extension AppModel {
         }
     }
 
-    func probeProtection(_ url: URL, password: SecurePassword? = nil) async throws -> ArchiveProtectionCapability {
-        try await Task.detached {
-            guard let first = ArchiveFileTypes.firstVolume(of: url) else { throw ArchiveError.unsupportedFormat }
-            let opened = try await ArchiveEngine(configuration: .ephemeral).open(first, password: password)
-            return opened.protectionCapability
-        }.value
+    func probeProtection(_ url: URL, password: SecurePassword? = nil) async throws -> LocalProtectionProbe {
+        try Task.checkCancellation()
+        let id = UUID()
+        let task = Task { try await LocalProtectionProbe.read(url, password: password) }
+        protectionProbes[id] = task
+        defer { protectionProbes[id] = nil }
+        let probe = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+        if task.isCancelled { throw CancellationError() }
+        try probe.checkSource()
+        return probe
     }
 
-    func rebuildLocalProtection(_ url: URL, currentPassword: SecurePassword? = nil, request: ProtectionRequest,
-                                saveToPasswordBook: Bool = false, label: String = "") async {
-        guard let first = ArchiveFileTypes.firstVolume(of: url) else { return }
-        open(first, password: currentPassword, retryFailed: true)
-        guard let session = current else { return }
-        await waitForSession(session)
-        guard sessions.contains(where: { $0 === session }), session.canOperate else { return }
-        session.rebuildProtection(request, saveToPasswordBook: saveToPasswordBook, label: label)
+    func rebuildLocalProtection(_ probe: LocalProtectionProbe, currentPassword: SecurePassword? = nil,
+                                request: ProtectionRequest, saveToPasswordBook: Bool = false, label: String = "") async throws {
+        try probe.checkSource()
+        if case .unavailable = probe.capability { throw ArchiveError.editRejected("replacement unavailable") }
+        if case .replaceOriginal = request.destination, case .saveAsCopyOnly = probe.capability {
+            throw ArchiveError.editRejected("replacement unavailable")
+        }
+        // Never re-resolve a volume from the user's original path on submit.
+        openResolved(probe.firstVolumeURL, identity: probe.fileVersion, password: nil, retryFailed: true)
+        guard let session = current, !session.isNested,
+              (session.info?.version ?? fileIDs[session.id]) == probe.fileVersion else { throw ArchiveError.sourceChanged }
+        // A hidden-header archive stops at a lock. Waiting for lock == nil here
+        // would require a second password prompt, even with a verified key.
+        let operation = session.operationID
+        if session.busy {
+            for await idle in Observations({ !session.busy }) where idle { break }
+        }
+        try probe.checkSource()
+        guard sessions.contains(where: { $0 === session }), session.operationID == operation,
+              (session.info?.version ?? fileIDs[session.id]) == probe.fileVersion else { throw ArchiveError.sourceChanged }
+        var verification: DocumentSession.PasswordVerification?
+        if session.lock != nil || (session.info?.needsPassword == true &&
+            (currentPassword != nil || !session.isPasswordVerifiedForProtection)) {
+            guard let currentPassword else { throw ArchiveError.passwordRequired }
+            verification = try await session.verifyAndAdoptPassword(currentPassword, expectedVersion: probe.fileVersion)
+        }
+        try probe.checkSource()
+        guard session.info?.version == probe.fileVersion else { throw ArchiveError.sourceChanged }
+        try session.rebuildProtection(request, expectedArchiveVersion: session.archiveVersion, verification: verification,
+                                      saveToPasswordBook: saveToPasswordBook, label: label)
     }
 
     func chooseLocalFolder() {

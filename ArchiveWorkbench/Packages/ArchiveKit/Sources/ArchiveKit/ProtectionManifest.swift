@@ -40,16 +40,18 @@ struct ProtectionManifest {
         let nanos: Int
         var digest: SHA256.Digest?
 
-        init(_ entry: Entry, fields: [String:String], mode explicit: mode_t? = nil) throws {
+        init(_ entry: Entry, fields: [String:String], mode explicit: mode_t? = nil, zipMode: mode_t? = nil) throws {
             self.entry = entry
             let attributes = fields["Mode"] ?? fields["Attributes"] ?? ""
             if let permissions = attributes.split(separator: " ").first(where: { $0.count == 10 }) {
-                guard permissions.first == (entry.isDirectory ? "d" : "-") else { throw invalid }
+                let typeless = permissions.first == "0" && entry.isRegularFile && zipMode != nil
+                guard typeless || permissions.first == (entry.isDirectory ? "d" : "-") else { throw invalid }
                 var bits: mode_t = 0
                 for (i, c) in permissions.dropFirst().enumerated() {
                     guard c == "-" || c == Array("rwx")[i % 3] else { throw invalid }
                     if c != "-" { bits |= 1 << (8 - i) }
                 }
+                if typeless && zipMode != bits { throw invalid }
                 mode = bits
             } else { mode = explicit }
             if let mode {
@@ -126,6 +128,7 @@ struct ProtectionManifest {
             items = try list.entries.map { try Member($0, fields: [:], mode: list.modes[$0.id]) }
         default:
             library = nil
+            if case let .zip(zip) = source.source, !zip.hasSafeProtectionModes { throw invalid }
             let strict = try await StrictListing.load(url, key: source.password)
             guard strict.listing.entries.count == source.info.entries.count,
                   strict.listing.format == source.info.format, strict.listing.volumeCount == source.info.volumeCount else { throw invalid }
@@ -133,7 +136,11 @@ struct ProtectionManifest {
             items = try strict.listing.entries.map { e in
                 let other = source.info.entries[e.id]
                 guard e.path == other.path, e.isDirectory == other.isDirectory, e.size == other.size else { throw invalid }
-                return try Member(e, fields: strict.fields[e.id])
+                let zipMode: mode_t?
+                if case let .zip(zip) = source.source {
+                    zipMode = zip.rawEntries[e.id].unixMode
+                } else { zipMode = nil }
+                return try Member(e, fields: strict.fields[e.id], zipMode: zipMode)
             }
             try await test(url, key: source.password)
         }

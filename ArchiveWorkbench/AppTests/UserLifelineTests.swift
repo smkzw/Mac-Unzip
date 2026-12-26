@@ -389,6 +389,10 @@ final class UserLifelineTests: XCTestCase {
         try await waitFor { !self.fm.fileExists(atPath: scratch.path) }
         XCTAssertEqual(try Data(contentsOf: notes), Data("user edits".utf8))
         XCTAssertTrue(fm.fileExists(atPath: session.url.path))
+        XCTAssertEqual(session.protectionCapability, .saveAsCopyOnly(reason: .nested))
+        XCTAssertFalse(session.isEditable)
+        XCTAssertThrowsError(try session.rebuildProtection(.init(newPassword: SecurePassword("new")),
+                                                           expectedArchiveVersion: session.archiveVersion))
     }
 
     @MainActor

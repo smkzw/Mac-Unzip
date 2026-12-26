@@ -440,6 +440,22 @@ enum PathNormalizer {
 }
 
 extension ZipArchive {
+    /// Some writers (notably Python writestr) store just rwx without S_IFREG.
+    /// A directory marker, special bits or an incompatible type must not be
+    /// reinterpreted as an ordinary file when rebuilding.
+    var hasSafeProtectionModes: Bool {
+        rawEntries.allSatisfy { raw in
+            let mode = raw.unixMode
+            let directoryName = raw.nameLength > 0 && directory[raw.nameOffset + raw.nameLength - 1] == 47
+            let folder = raw.isDirectory || directoryName
+            let required: mode_t = folder ? 0o500 : 0o400
+            if mode == 0 { return true } // DOS attributes only
+            let kind = mode & S_IFMT
+            guard mode & 0o7000 == 0, mode & required == required else { return false }
+            return folder ? kind == S_IFDIR : kind == S_IFREG || kind == 0
+        }
+    }
+
     func safeForReplacement() throws -> Bool {
         let tail = try Self.read(fd, 22, at: Int64(version.size) - 22)
         guard tail.u32(0) == 0x06054B50, tail.u16(4) == 0, tail.u16(6) == 0,
@@ -466,9 +482,7 @@ extension ZipArchive {
                   knownFields(fields, start: 0, length: fields.count),
                   knownFields(directory, start: e.nameOffset + e.nameLength, length: Int(directory.u16(header + 30)))
             else { return false }
-            let kind = e.unixMode & S_IFMT
-            guard directory.u16(header + 32) == 0, directory.u16(header + 34) == 0,
-                  kind == 0 || kind == S_IFDIR || kind == S_IFREG else { return false }
+            guard directory.u16(header + 32) == 0, directory.u16(header + 34) == 0 else { return false }
         }
         return true
     }

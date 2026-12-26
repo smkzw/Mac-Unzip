@@ -133,7 +133,7 @@ enum ProtectionValidator {
         case .unsafeMembers:
             return L("压缩包包含不安全路径或无法安全重建的特殊成员（如软链接或重名项），出于安全考虑已禁止转换。")
         case .empty:
-            return L("此压缩包为空，无需设置或修改密码。")
+            return Failure.noProtectedContent
         default:
             return L("当前压缩包暂不支持修改加密保护。")
         }
@@ -184,6 +184,7 @@ struct ArchivePasswordSheet: View, Redacted {
     }
 
     @State private var loadState: LoadState = .probing
+    @State private var localProbe: LocalProtectionProbe?
     @State private var draft = ProtectionDraft()
     @State private var inlineError: String?
     @State private var submitting = false
@@ -277,7 +278,9 @@ struct ArchivePasswordSheet: View, Redacted {
 
     private func probeLocal(_ url: URL, with key: SecurePassword?, attempts: Int) async {
         do {
-            let cap = try await app.probeProtection(url, password: key)
+            let probe = try await app.probeProtection(url, password: key)
+            localProbe = probe
+            let cap = probe.capability
             let ext = url.pathExtension.uppercased()
             if case let .inPlace(format, currentlyEncrypted, hasEncryptedHeaders) = cap {
                 draft.targetFormat = format == .sevenZip ? .sevenZip : .zip
@@ -429,10 +432,7 @@ struct ArchivePasswordSheet: View, Redacted {
         let isSaveAs = draft.mode == .change && draft.destinationMode == .saveAsCopy
         let targetIsZIP = isSaveAs ? (draft.targetFormat == .zip) : !isSevenZip
         let requiresNewPassword = !(currentlyEncrypted && draft.mode == .remove)
-        let needsCurrentPrompt = currentlyEncrypted && !verified && {
-            if case .session = target { return true }
-            return false
-        }()
+        let needsCurrentPrompt = currentlyEncrypted && !verified
         let validation = ProtectionValidator.validate(
             newPassword: draft.newPassword,
             confirmPassword: draft.confirmPassword,
@@ -955,36 +955,42 @@ struct ArchivePasswordSheet: View, Redacted {
                 submitting = true
                 Task {
                     do {
-                        try await session.verifyAndAdoptPassword(currentPW)
+                        let proof = try await session.verifyAndAdoptPassword(currentPW)
+                        try session.rebuildProtection(request, expectedArchiveVersion: expectedVersion, verification: proof,
+                                                      saveToPasswordBook: shouldSave, label: label)
                         draft.clearAll()
                         close()
-                        session.rebuildProtection(request, saveToPasswordBook: shouldSave, label: label)
                     } catch {
                         submitting = false
-                        inlineError = L("当前密码不正确，请重试。")
+                        inlineError = Failure.from(error)?.title ?? L("当前密码不正确，请重试。")
                     }
                 }
             } else {
-                draft.clearAll()
-                close()
-                session.rebuildProtection(request, saveToPasswordBook: shouldSave, label: label)
+                do {
+                    try session.rebuildProtection(request, expectedArchiveVersion: expectedVersion,
+                                                  saveToPasswordBook: shouldSave, label: label)
+                    draft.clearAll()
+                    close()
+                } catch { inlineError = Failure.from(error)?.title }
             }
 
-        case let .localURL(url):
+        case .localURL:
+            guard let localProbe else { return }
             let knownKey: SecurePassword? = {
                 if case let .ready(_, _, _, _, _, key) = loadState { return key }
                 return nil
             }()
-            draft.clearAll()
-            close()
+            submitting = true
             Task {
-                await app.rebuildLocalProtection(
-                    url,
-                    currentPassword: currentPW ?? knownKey,
-                    request: request,
-                    saveToPasswordBook: shouldSave,
-                    label: label
-                )
+                do {
+                    try await app.rebuildLocalProtection(localProbe, currentPassword: currentPW ?? knownKey,
+                                                         request: request, saveToPasswordBook: shouldSave, label: label)
+                    draft.clearAll()
+                    close()
+                } catch {
+                    submitting = false
+                    inlineError = Failure.from(error)?.title ?? L("当前密码不正确，请重试。")
+                }
             }
         }
     }

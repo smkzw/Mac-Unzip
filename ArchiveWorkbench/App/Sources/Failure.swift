@@ -86,6 +86,8 @@ struct Failure: Identifiable, Sendable, Equatable {
                 return Failure(title: L("无法创建压缩包"), message: L("所选项目均为已排除的系统文件，请选择其他文件。"))
             case let .createRejected(detail):
                 return Failure(title: L("无法创建压缩包"), message: L("没有留下任何文件。"), details: [Self.worded(detail)])
+            case .editRejected("no protected content"):
+                return Failure(title: L("无法修改压缩包"), message: Self.noProtectedContent)
             case let .editRejected(detail):
                 return Failure(title: L("无法修改压缩包"), message: L("压缩包保持原样。"), details: [Self.worded(detail)])
             }
@@ -130,6 +132,10 @@ struct Failure: Identifiable, Sendable, Equatable {
         case "cannot move a folder into itself": L("不能把文件夹移动到它自己里面。")
         default: detail
         }
+    }
+
+    static var noProtectedContent: String {
+        L("压缩包中没有可用于验证密码的非空文件，无法设置或修改密码。")
     }
 
     private static let limits = ResourceBudget.extractionDefault

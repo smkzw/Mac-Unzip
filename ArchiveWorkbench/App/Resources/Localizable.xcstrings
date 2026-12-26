@@ -1508,6 +1508,17 @@
         }
       }
     },
+    "压缩包中没有可用于验证密码的非空文件，无法设置或修改密码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This archive has no nonempty files to verify a password against. You can’t set or change its password."
+          }
+        }
+      }
+    },
     "压缩包中的文件": {
       "extractionState": "manual",
       "localizations": {
@@ -4793,17 +4804,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "This archive cannot be edited."
-          }
-        }
-      }
-    },
-    "此压缩包为空，无需设置或修改密码。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive is empty, so there is nothing to protect."
           }
         }
       }

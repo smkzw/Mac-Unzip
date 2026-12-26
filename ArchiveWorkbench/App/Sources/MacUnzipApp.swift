@@ -103,16 +103,17 @@ private struct MacUnzipCommands: Commands {
             .keyboardShortcut("f", modifiers: .command)
             .disabled(model.current?.isReady != true && model.currentBrowser == nil)
         }
-        CommandGroup(after: .toolbar) {
-            Button("切换浅色与深色外观") { model.toggleAppearance() }
-            Button("跟随系统外观") { model.setAppearance(.system) }
-            Divider()
+        CommandGroup(replacing: .sidebar) {
             Button(model.sidebar.isVisible ? L("隐藏边栏") : L("显示边栏")) {
-                guard !AppModel.shouldSuppressArchiveShortcut() else { return }
                 let width = MainAppWindow.document?.contentLayoutRect.width ?? 1120
                 withAnimation(.snappy(duration: 0.2)) { model.toggleSidebar(windowWidth: width) }
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
+        }
+        CommandGroup(after: .toolbar) {
+            Button("切换浅色与深色外观") { model.toggleAppearance() }
+            Button("跟随系统外观") { model.setAppearance(.system) }
+            Divider()
             Button(model.alwaysShowTabBar ? L("隐藏标签栏") : L("显示标签栏")) {
                 guard !AppModel.shouldSuppressArchiveShortcut() else { return }
                 model.alwaysShowTabBar.toggle()
@@ -154,10 +155,10 @@ private struct MacUnzipCommands: Commands {
             .keyboardShortcut("]", modifiers: .command)
             .disabled(model.current?.canGoForward != true && model.currentBrowser?.canGoForward != true)
             Divider()
-            Button("下一个标签页") { model.step(1) }
+            Button("下一个标签页") { model.stepFromCommand(1) }
                 .keyboardShortcut("]", modifiers: [.command, .shift])
                 .disabled(model.tabs.count < 2)
-            Button("上一个标签页") { model.step(-1) }
+            Button("上一个标签页") { model.stepFromCommand(-1) }
                 .keyboardShortcut("[", modifiers: [.command, .shift])
                 .disabled(model.tabs.count < 2)
             ForEach(1..<10, id: \.self) { index in

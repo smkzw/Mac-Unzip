@@ -50,10 +50,13 @@ extension SecurePassword {
 }
 
 extension ArchiveInfo {
+    fileprivate var hasProtectableContent: Bool {
+        entries.contains { $0.isRegularFile && $0.size > 0 }
+    }
+
     var replacementRestriction: ArchiveProtectionCapability.Reason? {
         guard format.isEditable else { return .format }
         let parent = url.deletingLastPathComponent()
-        if parent.lastPathComponent.hasPrefix("nested-") { return .nested }
         let ext = url.pathExtension.lowercased()
         guard volumeCount == 1, compressedSize == version.size, Int(ext) == nil,
               !["z01","Z01"].contains(where: { format == .zip && access(url.deletingPathExtension().appendingPathExtension($0).path, F_OK) == 0 }),
@@ -73,6 +76,7 @@ extension ArchiveInfo {
         if warning != nil { return .unavailable(reason: .damaged) }
         if entries.isEmpty { return .unavailable(reason: .empty) }
         guard (try? ProtectionManifest.validate(entries)) != nil else { return .unavailable(reason: .unsafeMembers) }
+        guard hasProtectableContent else { return .unavailable(reason: .empty) }
         if let restriction = replacementRestriction { return .saveAsCopyOnly(reason: restriction) }
         if url.pathExtension.lowercased() == "7z" {
             guard let fd = try? FileHandle(forReadingFrom: url) else { return .saveAsCopyOnly(reason: .readOnly) }
@@ -83,8 +87,10 @@ extension ArchiveInfo {
             guard bytes.u64(12) <= version.size - 32,
                   bytes.u64(20) == version.size - 32 - bytes.u64(12) else { return .saveAsCopyOnly(reason: .metadata) }
         }
-        if format == .zip, (try? ZipArchive(url: url).safeForReplacement()) != true {
-            return .saveAsCopyOnly(reason: .metadata)
+        if format == .zip {
+            guard let zip = try? ZipArchive(url: url) else { return .saveAsCopyOnly(reason: .metadata) }
+            guard zip.hasSafeProtectionModes else { return .unavailable(reason: .unsafeMembers) }
+            guard (try? zip.safeForReplacement()) == true else { return .saveAsCopyOnly(reason: .metadata) }
         }
         return .inPlace(format: format, currentlyEncrypted: needsPassword, hasEncryptedHeaders: hasEncryptedHeaders)
     }
@@ -111,6 +117,7 @@ extension OpenArchive {
         progress?(.checking)
         try Task.checkCancellation()
         guard (try? FileVersion(url)) == info.version else { throw ArchiveError.sourceChanged }
+        guard info.hasProtectableContent else { throw ArchiveError.editRejected("no protected content") }
         let format: CreationRequest.Format, parent: URL, name: String, replace: Bool
         let key = request.newPassword
         switch request.destination {

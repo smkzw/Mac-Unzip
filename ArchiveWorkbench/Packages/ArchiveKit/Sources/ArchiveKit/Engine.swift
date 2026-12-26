@@ -127,23 +127,27 @@ public struct OpenArchive: Sendable {
     // MARK: Reading
 
     /// A visible listing alone proves nothing about the content password.
-    /// Encrypted headers, in contrast, have already been decrypted during open.
+    /// Even if the header was encrypted, validate a real payload before adoption.
     @concurrent
     public func validatePassword(selection: Set<Int>? = nil) async throws {
         guard info.needsPassword else { return }
         guard password != nil else { throw ArchiveError.passwordRequired }
-        if info.hasEncryptedHeaders { return }
         if case .zip = source { return try await validateZIPPassword(selection: selection) }
         try await validateThroughSevenZip(passwordProbe(selection))
     }
 
     /// A ZIP may use different passwords for different members.
     private func passwordProbe(_ selection: Set<Int>?) throws -> Entry {
-        let safe = info.entries.lazy.filter { $0.isEncrypted && $0.isRegularFile && !$0.isUnsafe }
+        // Empty stored ZipCrypto members have no payload to authenticate: their
+        // empty CRC matches even when the password is wrong. Prefer a complete
+        // selected stream, otherwise use another nonempty encrypted member.
+        let safe = info.entries.lazy.filter { $0.isEncrypted && $0.isRegularFile && $0.size > 0 }
         if let selection, let chosen = safe.filter({ selection.contains($0.id) }).min(by: { $0.size < $1.size }) {
             return chosen
         }
-        guard let entry = safe.min(by: { $0.size < $1.size }) else { throw ArchiveError.passwordRequired }
+        guard let entry = safe.min(by: { $0.size < $1.size }) else {
+            throw ArchiveError.editRejected("no protected content")
+        }
         return entry
     }
 
