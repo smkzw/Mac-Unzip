@@ -149,9 +149,26 @@ final class UserLifelineTests: XCTestCase {
             var request = CreationRequest(folder: root, name: mode, format: mode == "visible7z" ? .sevenZip : .zip,
                                           inputs: [try file(mode + ".txt")])
             request.password = SecurePassword(secret)
-            request.encryption = mode == "classic" ? .zipCrypto : .aes256
             request.encryptFileNames = false
-            let url = try await app.engine.create(request).archives[0]
+            let url: URL
+            if mode == "classic" {
+                url = root.appendingPathComponent("classic.zip")
+                let process = Process()
+                process.executableURL = try XCTUnwrap(Bundle.main.url(forResource: "7zz", withExtension: nil, subdirectory: "Binaries"))
+                process.currentDirectoryURL = root
+                process.arguments = ["a", "-p", "-mem=ZipCrypto", url.path, request.inputs[0].lastPathComponent]
+                let input = Pipe()
+                process.standardInput = input
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+                try process.run()
+                input.fileHandleForWriting.write(Data((secret + "\n" + secret + "\n").utf8))
+                try input.fileHandleForWriting.close()
+                process.waitUntilExit()
+                XCTAssertEqual(process.terminationStatus, 0)
+            } else {
+                url = try await app.engine.create(request).archives[0]
+            }
             for automatic in [true, false] {
                 let session = try await opened(url)
                 let id = try XCTUnwrap(session.rows.first?.id)

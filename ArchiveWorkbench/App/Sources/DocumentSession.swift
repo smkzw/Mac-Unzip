@@ -63,6 +63,7 @@ final class DocumentSession: Redacted {
         case unpack([Int], for: Purpose)
         case verify
         case edit(EditPlan)
+        case rebuildProtection(ProtectionRequest, saveLabel: String?)
     }
 
     let id = UUID()
@@ -407,7 +408,7 @@ final class DocumentSession: Redacted {
     var protectsClose: Bool {
         guard busy else { return false }
         switch operation {
-        case .extract, .edit: return true
+        case .extract, .edit, .rebuildProtection: return true
         default: return false
         }
     }
@@ -454,7 +455,7 @@ final class DocumentSession: Redacted {
     var canGoBack: Bool { !history.back.isEmpty }
     /// Nothing leaves a locked archive until it is opened.
     private var passwordVerified = false
-    var canDragOut: Bool { archive != nil && lock == nil && (info?.needsPassword != true || passwordVerified) }
+    var canDragOut: Bool { !isEditing && archive != nil && lock == nil && (info?.needsPassword != true || passwordVerified) }
     var canGoForward: Bool { !history.forward.isEmpty }
     var currentEncoding: LegacyEncodingPreference { encoding }
 
@@ -826,6 +827,7 @@ final class DocumentSession: Redacted {
         let label: String
         switch operation {
         case .load: label = L("正在读取…")
+        case .rebuildProtection: label = L("正在检查压缩包…")
         case .edit: label = L("正在修改压缩包…")
         case .verify: label = L("正在校验…")
         case .extract: label = L("正在解压…")
@@ -833,6 +835,7 @@ final class DocumentSession: Redacted {
         }
         activity = Activity(label: label)
         if case .edit = operation { isEditing = true }
+        if case .rebuildProtection = operation { isEditing = true }
         transferMetrics = TransferMetrics()
         operationUpdate = nil
         let token = operationID
@@ -843,6 +846,7 @@ final class DocumentSession: Redacted {
                     activity = nil
                     activityStartedAt = nil
                     isEditing = false
+                    if case .rebuildProtection = operation, lock == nil { self.operation = nil }
                     activeDestination = nil
                     if case .unpack(_, .preview) = operation, previewState == .loading {
                         previewState = lock == nil ? .failed : .waitingForUnlock
@@ -893,6 +897,8 @@ final class DocumentSession: Redacted {
                 await unpack(ids, for: purpose)
             case .verify:
                 await verify()
+            case let .rebuildProtection(request, label):
+                await rebuild(request, saveLabel: label)
             case let .edit(plan):
                 await apply(plan)
             }
@@ -925,6 +931,7 @@ final class DocumentSession: Redacted {
         if phase == .loading {
             phase = archive == nil ? .failed(Failure(title: L("已取消"), message: name)) : .ready
         }
+        if case .rebuildProtection = operation, let task { task.cancel(); return }
         if activity != nil { app.notify("xmark.circle", L("已取消")) }
         // Keep the write slot until the engine has finished cancellation and rollback.
         if protectsClose, let task { task.cancel(); return }
@@ -1007,7 +1014,8 @@ final class DocumentSession: Redacted {
         passwordVersion += 1
         lock = nil
         if case .unpack(_, .preview) = operation { previewState = .loading }
-        run(saveLabel: saveToPasswordBook ? label : nil)
+        if case .rebuildProtection = operation { run() }
+        else { run(saveLabel: saveToPasswordBook ? label : nil) }
     }
 
     private func saveIfRequested(_ opened: OpenArchive, label: String?) async {
@@ -1271,6 +1279,85 @@ final class DocumentSession: Redacted {
         }
         let path = folder.flatMap { tree?.node($0)?.path } ?? ""
         start(.edit(EditPlan([.add(urls, to: path)])))
+    }
+
+    var protectionCapability: ArchiveProtectionCapability? {
+        if isNested { return .saveAsCopyOnly(reason: .nested) }
+        return archive?.protectionCapability
+    }
+
+    func rebuildProtection(_ request: ProtectionRequest, saveToPasswordBook: Bool = false, label: String = "") {
+        guard canOperate else { return }
+        if case .replaceOriginal = request.destination, isNested { return }
+        passwordSaveFailed = false
+        start(.rebuildProtection(request, saveLabel: saveToPasswordBook ? label : nil))
+    }
+
+    private func rebuild(_ request: ProtectionRequest, saveLabel: String?) async {
+        guard let archive else { return }
+        let token = operationID
+        do {
+            let result = try await archive.rebuildProtection(request) { [weak self] stage in
+                Task { @MainActor in
+                    guard let self, self.operationID == token, self.activity != nil else { return }
+                    let label: String = switch stage {
+                    case .checking: L("正在检查压缩包…")
+                    case .reading: L("正在读取…")
+                    case .rebuilding: L("正在重建压缩包…")
+                    case .verifying: L("正在校验…")
+                    case .committing: L("正在提交更改…")
+                    case .cleaning: L("正在清理临时文件…")
+                    }
+                    self.activity = Activity(label: label, progress: Double(stage.rawValue) / 5)
+                }
+            }
+            // Publication is final. A late cancel must not interrupt adoption or report a failed write.
+            await Task { @MainActor in
+                await self.didPublish(result, key: request.newPassword, saveLabel: saveLabel)
+            }.value
+        } catch {
+            if Task.isCancelled || error is CancellationError || error as? ArchiveError == .cancelled {
+                app.notify("xmark.circle", L("已取消"))
+            } else { handle(error) }
+        }
+    }
+
+    private func didPublish(_ result: ProtectionResult, key: SecurePassword?, saveLabel: String?) async {
+        if let key, let saveLabel {
+            let book = app.passwordBook
+            do {
+                try await Task.detached {
+                    _ = try key.withBytes { try book.save(password: String(decoding: $0, as: UTF8.self),
+                                                         label: saveLabel, preserveExisting: true) }
+                }.value
+            } catch { passwordSaveFailed = true }
+        }
+        if result.replacedOriginal {
+            password = key
+            passwordVersion += 1
+            passwordVerified = false
+            autoUnlockedLabel = nil
+            triedBookSelection = nil
+            triedBookRevision = app.passwordBook.revision
+            dragExport = nil
+            do {
+                var config = app.engine.configuration
+                config.cacheDirectory = nil
+                let updated = try await ArchiveEngine(configuration: config).open(url, password: key)
+                guard updated.info.version == result.version else { throw ArchiveError.sourceChanged }
+                await adopt(updated, after: EditPlan([]))
+            } catch {
+                archive = nil
+                tree = nil
+                rows = []
+                phase = .failed(Failure(title: L("压缩包已更新"), message: L("重新载入失败，请重新打开压缩包。")))
+                return
+            }
+        } else {
+            app.open(result.url, password: key)
+        }
+        if passwordSaveFailed { app.notify("info.circle", L("压缩包已更新，但密码未能保存到密码本。")) }
+        else { app.notify("checkmark.circle.fill", L("压缩包已更新")) }
     }
 
     private func apply(_ plan: EditPlan) async {

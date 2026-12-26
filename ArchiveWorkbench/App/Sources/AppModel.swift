@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import Observation
 import FinderSync
+import SwiftUI
 
 /// What the user chose, kept in `UserDefaults`.
 enum AppPreferences {
@@ -106,6 +107,7 @@ enum AppPreferences {
         for key in [
             Key.extractionDestination, Key.skipSystemJunk, Key.revealAfterExtraction, Key.createFormat, Key.createLevel,
             Key.appearance, Key.hideSystemJunk, Key.createEncryptNames, Key.showPreview, Key.viewMode, Key.sort, Key.kindColumnVisibility,
+            "alwaysShowTabBar", "sidebarUserVisible", "sidebarWidth", "customFavoriteFolderPaths",
             "extraction.recent", "extraction.conflict", "extraction.container",
         ] {
             UserDefaults.standard.removeObject(forKey: key)
@@ -164,7 +166,9 @@ enum RecentArchives {
     static let limit = 12
 
     private static func canonical(_ url: URL) -> URL {
-        url.resolvingSymlinksInPath().standardizedFileURL
+        let path = url.path
+        let alias = path.hasPrefix("/private/tmp/") || path.hasPrefix("/private/var/")
+        return URL(fileURLWithPath: alias ? String(path.dropFirst(8)) : path, isDirectory: false)
     }
 
     private static func stored() -> [URL] {
@@ -178,7 +182,7 @@ enum RecentArchives {
     }
 
     static func list() -> [URL] {
-        stored().filter { FileManager.default.fileExists(atPath: $0.path) }
+        stored()
     }
 
     static func note(_ url: URL) {
@@ -586,15 +590,31 @@ final class AppModel {
     func dismissDragExport(_ id: UUID) {
         dragExports.removeAll { $0.id == id && !$0.isCancellable }
     }
-    private(set) var sessions: [DocumentSession] = []
-    @ObservationIgnored private var lastActiveSessionID: UUID?
-    /// The tab in front; nil shows the welcome screen.
+    let sidebar = SidebarStore()
+    private(set) var tabs: [WorkspaceTab]
+    private(set) var selectedID: UUID
+    private(set) var lastActiveID: UUID?
+    private var lastActiveSessionID: UUID?
+    var selectedTab: WorkspaceTab? { tabs.first { $0.id == selectedID } }
+    var sessions: [DocumentSession] { tabs.compactMap(\.archive) }
+    var currentBrowser: LocalBrowserSession? { selectedTab?.browser }
+    var isWelcome: Bool { selectedTab?.isHome == true }
+    var alwaysShowTabBar: Bool {
+        get { _ = preferencesVersion; return AppPreferences.alwaysShowTabBar }
+        set { AppPreferences.alwaysShowTabBar = newValue; preferencesVersion += 1 }
+    }
+    var showsTabBar: Bool {
+        tabs.count > 1 || alwaysShowTabBar
+    }
     var current: DocumentSession? {
-        didSet {
-            if oldValue !== current { oldValue?.isRiskPopoverPresented = false }
-            if let current { lastActiveSessionID = current.id }
+        get { selectedTab?.archive }
+        set {
+            if let newValue { select(id: newValue.id) }
+            else { showWelcome() }
         }
     }
+    private var openSequence: Task<Void, Never>?
+    private var fileIDs: [UUID: FileVersion] = [:]
     /// The most recently active open session, falling back to the last tab.
     var mostRecentSession: DocumentSession? {
         if let lastActiveSessionID, let match = sessions.first(where: { $0.id == lastActiveSessionID }) {
@@ -660,6 +680,7 @@ final class AppModel {
 
     func resetAllPreferences() {
         AppPreferences.resetAll()
+        sidebar.reset()
         notifyPreferencesChanged()
         applyAppearance()
     }
@@ -691,61 +712,142 @@ final class AppModel {
     init(engine: ArchiveEngine = ArchiveEngine(), passwordBook: PasswordBookStore = PasswordBookStore()) {
         self.passwordBook = passwordBook
         self.engine = engine
+        let home = WorkspaceTab()
+        tabs = [home]
+        selectedID = home.id
+        sidebar.onUnmount = { [weak self] url in
+            for tab in self?.tabs ?? [] { tab.browser?.volumeRemoved(url) }
+        }
         engine.recoverInterruptedEdits()
     }
 
     // MARK: Tabs
 
     func open(_ url: URL, password: SecurePassword? = nil, retryFailed: Bool = false) {
+        let first = ArchiveFileTypes.firstVolume(of: url) ?? url
+        openResolved(first, identity: try? FileVersion(first), password: password, retryFailed: retryFailed)
+    }
+
+    @discardableResult
+    func openArchives(_ urls: [URL]) -> Task<Void, Never> {
+        let previous = openSequence
+        let task = Task { [weak self] in
+            let resolved = await Task.detached(priority: .userInitiated) {
+                ArchiveFileTypes.archives(in: urls).map { ($0, try? FileVersion($0)) }
+            }.value
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            for (url, identity) in resolved {
+                self?.openResolved(url, identity: identity, password: nil, retryFailed: true)
+            }
+        }
+        openSequence = task
+        return task
+    }
+
+    private func openResolved(_ url: URL, identity: FileVersion?, password: SecurePassword?, retryFailed: Bool) {
         ensureDocumentWindow()
         RecentArchives.note(url)
-        if let existing = sessions.first(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }) {
-            current = existing
+        if let existing = sessions.first(where: { session in
+            if session.url.standardizedFileURL.path == url.standardizedFileURL.path { return true }
+            guard !session.isNested, let prior = session.info?.version ?? fileIDs[session.id], let identity else { return false }
+            return prior.device == identity.device && prior.inode == identity.inode
+        }) {
+            select(id: existing.id)
             if retryFailed, case .failed = existing.phase, !existing.busy, existing.lock == nil {
                 existing.reopen(encoding: existing.currentEncoding)
             }
             return
         }
         let session = DocumentSession(url: url, in: self, password: password)
-        sessions.append(session)
-        current = session
+        fileIDs[session.id] = identity
+        appendArchive(session)
+    }
+
+    private func appendArchive(_ session: DocumentSession) {
+        if tabs.count == 1, isWelcome { tabs.removeAll() }
+        tabs.append(WorkspaceTab(.archive(session)))
+        select(id: session.id)
+    }
+
+    func newHomeTab() {
+        let tab = WorkspaceTab()
+        tabs.append(tab)
+        select(id: tab.id)
     }
 
     func showWelcome() {
-        current = nil
+        if let home = tabs.first(where: \.isHome) { select(id: home.id) }
+        else { newHomeTab() }
     }
 
-    /// The tab `direction` places away from the one in front, around the end.
-    func step(_ direction: Int) {
-        guard !sessions.isEmpty else { return }
-        let index = current.flatMap { front in sessions.firstIndex { $0 === front } } ?? 0
-        current = sessions[(index + direction + sessions.count) % sessions.count]
+    func openFolderInWorkspace(_ url: URL, forceNewTab: Bool = false) {
+        guard url.isFileURL else { return }
+        if !forceNewTab {
+            if let browser = currentBrowser { browser.navigate(to: url); return }
+            if current != nil, let existing = tabs.compactMap(\.browser).first(where: { $0.directory.path == url.path }) {
+                select(id: existing.id)
+                return
+            }
+        }
+        let reuse = !forceNewTab && isWelcome
+        let browser = LocalBrowserSession(directory: url, id: reuse ? selectedID : UUID())
+        let tab = WorkspaceTab(.folder(browser))
+        if reuse, let index = tabs.firstIndex(where: { $0.id == selectedID }) { tabs[index] = tab }
+        else { tabs.append(tab) }
+        select(id: tab.id)
     }
 
-    func closeOthers(_ kept: DocumentSession) {
-        let others = sessions.filter { $0 !== kept }
-        for other in others where !other.protectsClose { close(other) }
-        if others.contains(where: \.protectsClose) { notifyProtectedClose() }
+    func select(id: UUID) {
+        guard tabs.contains(where: { $0.id == id }) else { return }
+        if selectedID != id {
+            current?.isRiskPopoverPresented = false
+            currentBrowser?.setActive(false)
+            if tabs.contains(where: { $0.id == selectedID }) { lastActiveID = selectedID }
+            selectedID = id
+        }
+        currentBrowser?.setActive(true)
+        if current != nil { lastActiveSessionID = id }
     }
 
+    func selectTab(at index: Int) {
+        if tabs.indices.contains(index) { select(id: tabs[index].id) }
+    }
+    func stepTab(delta: Int) {
+        guard let i = tabs.firstIndex(where: { $0.id == selectedID }) else { return }
+        selectTab(at: (i + delta % tabs.count + tabs.count) % tabs.count)
+    }
+    func step(_ direction: Int) { stepTab(delta: direction) }
+    func moveTab(fromOffsets indices: IndexSet, toOffset destination: Int) {
+        guard indices.allSatisfy(tabs.indices.contains), (0...tabs.count).contains(destination) else { return }
+        tabs.move(fromOffsets: indices, toOffset: destination)
+    }
+    func closeOthers(_ kept: DocumentSession) { closeOthers(keeping: kept.id) }
+    func closeOthers(keeping id: UUID) {
+        guard tabs.contains(where: { $0.id == id }) else { return }
+        for tab in tabs where tab.id != id { close(id: tab.id) }
+    }
+    func closeTabsToRight(of id: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        for tab in tabs.dropFirst(index + 1) { close(id: tab.id) }
+    }
     private func notifyProtectedClose() {
         notify("info.circle", L("正在解压或修改压缩包，请等待完成或先取消任务。"))
     }
-
-    func close(_ session: DocumentSession) {
-        guard !session.protectsClose else { notifyProtectedClose(); return }
-        let oldIndex = sessions.firstIndex { $0 === session }
-        session.close()
-        sessions.removeAll { $0 === session }
-        if current === session {
-            if let oldIndex, !sessions.isEmpty {
-                current = sessions[min(oldIndex, sessions.count - 1)]
-            } else {
-                current = sessions.last
-            }
-        }
-        if sessions.isEmpty { current = nil }
-        if lastActiveSessionID == session.id { lastActiveSessionID = current?.id }
+    func close(_ session: DocumentSession) { close(id: session.id) }
+    func close(id: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let tab = tabs[index]
+        guard !tab.protectsClose else { notifyProtectedClose(); return }
+        if tab.isHome && tabs.count == 1 { MainAppWindow.document?.performClose(nil); return }
+        tab.browser?.setActive(false)
+        tab.archive?.close()
+        fileIDs[id] = nil
+        tabs.remove(at: index)
+        if tabs.isEmpty { tabs.append(WorkspaceTab()) }
+        if selectedID == id { selectTab(at: min(index, tabs.count - 1)) }
+        if lastActiveID == id { lastActiveID = nil }
+        if lastActiveSessionID == id { lastActiveSessionID = current?.id }
     }
 
     enum CloseCommandOutcome: Equatable {
@@ -770,8 +872,14 @@ final class AppModel {
             close(current)
             return current.protectsClose ? .protectedTab : .closedTab
         }
-        if let resume = mostRecentSession {
-            current = resume
+        if currentBrowser != nil {
+            close(id: selectedID)
+            return .closedTab
+        }
+        if tabs.count > 1 {
+            let resume = lastActiveID
+            close(id: selectedID)
+            if let resume { select(id: resume) }
             return .returnedToTab
         }
         if let target = keyWindow ?? MainAppWindow.document {
@@ -836,9 +944,14 @@ final class AppModel {
     }
 
     /// Something dropped on the window: archives open, anything else is to be archived.
+    func receiveFiles(_ urls: [URL]) async {
+        let batch = await Task.detached(priority: .userInitiated) { ArchiveFileTypes.classify(urls) }.value
+        await openArchives(batch.archives).value
+        if !batch.files.isEmpty { createArchive(inputs: batch.files) }
+    }
+
     func receive(_ urls: [URL]) {
-        _ = receive(DropInput(batchID: UUID().uuidString, urls: urls, target: .globalBlank,
-                             modifiers: NSEvent.modifierFlags.contains(.option) ? .option : []))
+        _ = receive(DropInput(batchID: UUID().uuidString, urls: urls, target: .globalBlank))
     }
 
     @discardableResult
@@ -850,6 +963,18 @@ final class AppModel {
         }
         let plan = dropRouter.accept(input)
         guard plan.action != .reject else { return false }
+        if input.target == .tabBar {
+            var files: [URL] = []
+            for url in plan.files {
+                if (try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])).map({ $0.isDirectory == true && $0.isSymbolicLink != true }) == true {
+                    openFolderInWorkspace(url, forceNewTab: true)
+                } else { files.append(url) }
+            }
+            if plan.extractArchives { extractAll(plan.archives) }
+            else { for archive in plan.archives { open(archive) } }
+            if !files.isEmpty { createArchive(inputs: files) }
+            return true
+        }
         if plan.extractArchives { extractAll(plan.archives) }
         else { for archive in plan.archives { open(archive) } }
         if !plan.files.isEmpty { createArchive(inputs: plan.files) }
@@ -1133,7 +1258,7 @@ final class AppModel {
         case .compressZip:
             await quickZip(urls, folder: first.deletingLastPathComponent())
         case .open:
-            urls.forEach { open($0, retryFailed: true) }
+            await openArchives(urls).value
         case .extractHere, .extractTo:
             if urls.count == 1 {
                 open(first, retryFailed: true)
@@ -1249,11 +1374,69 @@ final class AppModel {
             do {
                 let source = try NestedSource(file: file, name: entry.name)
                 let nested = DocumentSession(source: source, origin: origin, in: self)
-                sessions.append(nested)
-                current = nested
+                appendArchive(nested)
             } catch {
                 if let failure = Failure.from(error) { show(failure) }
             }
+        }
+    }
+}
+
+extension AppModel {
+    enum LocalAction { case quickZip, compress, compressEncrypted, extractHere, extractTo }
+
+    func openLocalRow(_ row: LocalRow) {
+        guard currentBrowser?.rows.contains(row) == true else { return }
+        if row.isDirectory { currentBrowser?.navigate(to: row.url) }
+        else if row.isArchive { openArchives([row.url]) }
+    }
+
+    func performLocalAction(_ action: LocalAction) async {
+        guard let browser = currentBrowser else { return }
+        let rows = browser.selectedRows
+        guard !rows.isEmpty else { return }
+        let urls = rows.map(\.url)
+        switch action {
+        case .quickZip: await quickZip(urls, folder: browser.directory)
+        case .compress: createArchive(inputs: urls)
+        case .compressEncrypted:
+            let create = CreateModel(inputs: urls, in: self, format: .zip)
+            create.encrypt = true
+            enqueuePrompt(.create(create))
+        case .extractHere, .extractTo:
+            guard rows.allSatisfy(\.isArchive) else { return }
+            await performFinderAction(action == .extractHere ? .extractHere : .extractTo, on: urls)
+        }
+    }
+
+    func probeProtection(_ url: URL, password: SecurePassword? = nil) async throws -> ArchiveProtectionCapability {
+        try await Task.detached {
+            guard let first = ArchiveFileTypes.firstVolume(of: url) else { throw ArchiveError.unsupportedFormat }
+            let opened = try await ArchiveEngine(configuration: .ephemeral).open(first, password: password)
+            return opened.protectionCapability
+        }.value
+    }
+
+    func rebuildLocalProtection(_ url: URL, currentPassword: SecurePassword? = nil, request: ProtectionRequest,
+                                saveToPasswordBook: Bool = false, label: String = "") async {
+        guard let first = ArchiveFileTypes.firstVolume(of: url) else { return }
+        open(first, password: currentPassword, retryFailed: true)
+        guard let session = current else { return }
+        await waitForSession(session)
+        guard sessions.contains(where: { $0 === session }), session.canOperate else { return }
+        session.rebuildProtection(request, saveToPasswordBook: saveToPasswordBook, label: label)
+    }
+
+    func chooseLocalFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.prompt = L("选择文件夹…")
+        if panel.runModal() == .OK, let url = panel.url { openFolderInWorkspace(url) }
+    }
+    func openFilesPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+            NSWorkspace.shared.open(url)
         }
     }
 }

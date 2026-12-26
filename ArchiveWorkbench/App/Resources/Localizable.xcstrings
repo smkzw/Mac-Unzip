@@ -177,17 +177,6 @@
         }
       }
     },
-    "AES-256（推荐）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AES-256 (Recommended)"
-          }
-        }
-      }
-    },
     "Excel 表格": {
       "extractionState": "manual",
       "localizations": {
@@ -338,17 +327,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ZIP, 7Z, RAR, TAR, GZ, BZ2, XZ, ZST, DMG, ISO and dozens more"
-          }
-        }
-      }
-    },
-    "ZipCrypto（旧软件兼容）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ZipCrypto (works with old software)"
           }
         }
       }
@@ -1310,6 +1288,28 @@
         }
       }
     },
+    "压缩包已更新，但密码未能保存到密码本。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive updated, but the password could not be saved to the password book."
+          }
+        }
+      }
+    },
+    "压缩包超出安全处理范围，未写入更改。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The archive exceeds safety limits. No changes were written."
+          }
+        }
+      }
+    },
     "压缩包里已经有同名的项目。": {
       "extractionState": "manual",
       "localizations": {
@@ -1834,6 +1834,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "That password isn’t right. Try again."
+          }
+        }
+      }
+    },
+    "密码不能含换行或空字符，且最多为 4096 字节。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passwords cannot contain line breaks or null characters and must be at most 4096 bytes."
           }
         }
       }
@@ -3565,6 +3576,17 @@
         }
       }
     },
+    "正在提交更改…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Committing changes…"
+          }
+        }
+      }
+    },
     "正在校验…": {
       "extractionState": "manual",
       "localizations": {
@@ -3594,6 +3616,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Checking…"
+          }
+        }
+      }
+    },
+    "正在检查压缩包…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking archive…"
+          }
+        }
+      }
+    },
+    "正在清理临时文件…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleaning up temporary files…"
           }
         }
       }
@@ -3649,6 +3693,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reading…"
+          }
+        }
+      }
+    },
+    "正在重建压缩包…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rebuilding archive…"
           }
         }
       }
@@ -4797,6 +4852,17 @@
         }
       }
     },
+    "起始页": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home"
+          }
+        }
+      }
+    },
     "越界路径": {
       "extractionState": "manual",
       "localizations": {
@@ -5072,6 +5138,17 @@
         }
       }
     },
+    "选择文件夹…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Folder…"
+          }
+        }
+      }
+    },
     "选择文件夹并解压（默认预定位到压缩包所在目录）": {
       "extractionState": "manual",
       "localizations": {
@@ -5233,6 +5310,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rename…"
+          }
+        }
+      }
+    },
+    "重新载入失败，请重新打开压缩包。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload failed. Please reopen the archive."
           }
         }
       }

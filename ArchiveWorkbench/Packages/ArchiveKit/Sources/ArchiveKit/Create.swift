@@ -40,12 +40,9 @@ public struct CreationRequest: Sendable {
     }
 
     public enum Encryption: String, CaseIterable, Sendable, Identifiable {
-        case aes256, zipCrypto
-
+        case aes256
         public var id: String { rawValue }
-        public var displayName: String { self == .aes256 ? "AES-256" : "ZipCrypto" }
-        /// ZIP's legacy encryption, understood by every Windows tool.
-        public var isCompatibleEverywhere: Bool { self == .zipCrypto }
+        public var displayName: String { "AES-256" }
     }
 
     /// Folder the archive is written to; it must exist.
@@ -108,15 +105,8 @@ enum ArchiveCreator {
             throw ArchiveError.createRejected("all inputs excluded")
         }
         if let password = request.password {
-            if password.count > SevenZip.maximumPasswordBytes {
-                throw ArchiveError.createRejected("password too long")
-            }
-            // 7-Zip refuses to build a ZIP with a non-ASCII password, and such
-            // passwords are read differently by every tool anyway.
-            if request.format == .zip {
-                let ascii = password.withBytes { $0.allSatisfy { $0 >= 0x20 && $0 <= 0x7E } }
-                guard ascii else { throw ArchiveError.createRejected("asciiPassword") }
-            }
+            guard request.format.supportsPassword else { throw ArchiveError.unsupportedEncryption }
+            try password.validateForWriting(zip: request.format == .zip)
         }
         if let volumes = request.volumeMegabytes, volumes < 1 || volumes > 1_048_576 {
             throw ArchiveError.createRejected("volume size")
@@ -185,9 +175,7 @@ enum ArchiveCreator {
         ]
         if request.format == .zip {
             arguments.append("-mcu=on")  // UTF-8 file names: Chinese names stay readable on Windows 10+ and macOS
-            if let encryption = request.password != nil ? request.encryption : nil {
-                arguments.append("-mem=\(encryption == .aes256 ? "AES256" : "ZipCrypto")")
-            }
+            if request.password != nil { arguments.append("-mem=AES256") }
         } else if request.password != nil, request.encryptFileNames {
             arguments.append("-mhe=on")
         }
@@ -228,7 +216,7 @@ enum ArchiveCreator {
                 }) else { throw ArchiveError.createRejected("unexpected archive member") }
             }
             if request.password != nil {
-                guard listing.entries.contains(where: { !$0.isDirectory }), listing.entries.allSatisfy({ $0.isDirectory || $0.isEncrypted }) else {
+                guard listing.fullyEncrypted else {
                     throw ArchiveError.createRejected("encryption")
                 }
             }

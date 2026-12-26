@@ -166,7 +166,7 @@ enum EditPlanner {
 /// only then swaps the clone in. The original is replaced by one `rename`, so
 /// it is always either the old file or the new one, never a half-written mix.
 enum EditApplier {
-    private static let commitLock = NSLock()
+    static let commitLock = NSLock()
 
     private struct Journal: Codable {
         let temporary: String
@@ -210,7 +210,7 @@ enum EditApplier {
                         try clone(source, to: target)
                     }
                 }
-                try await SevenZip.add(temporary, from: staging, password: password, encrypting: encrypting)
+                try await SevenZip.add(temporary, from: staging, password: password, encrypting: encrypting, zip: original.pathExtension.lowercased() == "zip")
             }
 
             // Read the result back before it is allowed to replace anything.
@@ -221,7 +221,7 @@ enum EditApplier {
                 throw ArchiveError.editRejected("the archive did not change as planned")
             }
             if encrypting, !edit.additions.isEmpty,
-               listing.entries.contains(where: { !$0.isDirectory && !$0.isEncrypted }) {
+               !listing.fullyEncrypted {
                 throw ArchiveError.editRejected("added files were not encrypted")
             }
             // An archive that hid its file names must keep hiding them.
@@ -232,7 +232,10 @@ enum EditApplier {
             if let quarantine = Quarantine.value(of: original) { Quarantine.set(temporary.path, quarantine) }
             try Task.checkCancellation()
             let problem = try commitLock.withLock {
-                guard (try? FileVersion(original)) == version else { throw ArchiveError.sourceChanged }
+                var attributes = stat()
+                guard lstat(original.path, &attributes) == 0, FileVersion(attributes) == version,
+                      attributes.st_mode & S_IFMT == S_IFREG, attributes.st_nlink == 1,
+                      attributes.st_mode & 0o222 != 0, access(original.path, W_OK) == 0 else { throw ArchiveError.sourceChanged }
                 return replace(temporary, original)
             }
             guard problem == 0 else { throw ArchiveError.io(String(cString: strerror(problem))) }
@@ -253,7 +256,18 @@ enum EditApplier {
             guard name == "edit-journal.json" || (name.hasPrefix("edit-journal-") && name.hasSuffix(".json")),
                   let data = try? Data(contentsOf: journal),
                   let record = try? JSONDecoder().decode(Journal.self, from: data) else { continue }
-            _ = unlink(record.temporary)
+            let leaf = (record.temporary as NSString).lastPathComponent
+            if name == "edit-journal.json" {
+                guard leaf.hasPrefix("."), leaf.hasSuffix(".macunzip-edit") else { continue }
+            } else {
+                let id = String(name.dropFirst("edit-journal-".count).dropLast(5))
+                guard UUID(uuidString: id) != nil, leaf == ".macunzip-edit-" + id else { continue }
+            }
+            var st = stat()
+            if lstat(record.temporary, &st) == 0 {
+                guard st.st_mode & S_IFMT == S_IFREG, st.st_uid == geteuid(), st.st_nlink == 1,
+                      unlink(record.temporary) == 0 else { continue }
+            } else if errno != ENOENT { continue }
             try? FileManager.default.removeItem(at: journal)
         }
     }

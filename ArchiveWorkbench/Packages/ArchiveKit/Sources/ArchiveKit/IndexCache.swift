@@ -38,6 +38,7 @@ private struct Damaged: Error {}
 
 final class IndexCache: @unchecked Sendable {
     private static let magic = Data("MCIDX6\0\0".utf8)
+    private static let writes = NSLock()
     private let directory: URL?
     private let limit: Int
     private let lock = NSLock()
@@ -89,7 +90,10 @@ final class IndexCache: @unchecked Sendable {
         withUnsafeBytes(of: &checksum) { data.append(contentsOf: $0) }
         do {
             try FileManager.default.createDirectory(at: record.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: record, options: .atomic)
+            try Self.writes.withLock {
+                guard (try? FileVersion(url)) == version else { return }
+                try data.write(to: record, options: .atomic)
+            }
         } catch {
             return
         }
@@ -98,7 +102,7 @@ final class IndexCache: @unchecked Sendable {
 
     func remove(_ url: URL, version: FileVersion, encoding: LegacyEncodingPreference) {
         guard let record = recordURL(url, version, encoding: encoding) else { return }
-        try? FileManager.default.removeItem(at: record)
+        Self.writes.withLock { try? FileManager.default.removeItem(at: record) }
     }
 
     /// FNV-1a over the record body: catches corruption, not a signature.

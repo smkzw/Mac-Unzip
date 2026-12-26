@@ -11,6 +11,17 @@ struct SevenZipListing: Sendable, Codable {
     var damage: String?
     var totalPhysicalSize: UInt64?
     var missingVolume: String?
+    // Transient validation evidence, never inferred from a cached size alone.
+    var noStreamIDs: Set<Int>? = nil
+    var fullyEncrypted: Bool {
+        entries.contains { !$0.isDirectory && $0.isEncrypted } && entries.allSatisfy {
+            if format == .sevenZip {
+                return $0.isEncrypted || (($0.isRegularFile || $0.isDirectory) && !$0.isSymlink &&
+                    $0.size == 0 && noStreamIDs?.contains($0.id) == true)
+            }
+            return $0.isDirectory || $0.isEncrypted
+        }
+    }
 
     var format: ArchiveFormat {
         switch typeName.lowercased() {
@@ -54,11 +65,15 @@ enum SevenZipListingParser {
         var missingVolume: String?
         var entries: [Entry] = []
         var fields = Fields()
+        var empty = Set<Int>()
         var inInfo = false
         var inEntries = false
 
         func flush() {
-            if let entry = fields.makeEntry(b, id: entries.count) { entries.append(entry) }
+            if let entry = fields.makeEntry(b, id: entries.count) {
+                if fields.emptyBlock && fields.emptyMethod && fields.zeroSize { empty.insert(entry.id) }
+                entries.append(entry)
+            }
             fields = Fields()
         }
 
@@ -120,7 +135,7 @@ enum SevenZipListingParser {
         guard inEntries else { return nil }
         return SevenZipListing(
             typeName: String(decoding: typeName, as: UTF8.self), entries: entries, volumeCount: volumeCount,
-            isSolid: isSolid, damage: damage, totalPhysicalSize: totalPhysicalSize, missingVolume: missingVolume
+            isSolid: isSolid, damage: damage, totalPhysicalSize: totalPhysicalSize, missingVolume: missingVolume, noStreamIDs: empty
         )
     }
 
@@ -172,6 +187,7 @@ enum SevenZipListingParser {
         var size: UInt64 = 0
         var modified: Int64?
         var encrypted = false
+        var emptyBlock = false, emptyMethod = false, zeroSize = false
         /// `D drwxr-xr-x`: Windows attribute letters, then the Unix mode.
         var attributes: Range<Int>?
         var symbolicLink: Range<Int>?
@@ -181,6 +197,8 @@ enum SevenZipListingParser {
             _ b: UnsafeRawBufferPointer, keyStart: Int, keyLength: Int, value: Int, stop: Int, zone: TimeFormat.Zone
         ) {
             guard value <= stop else { return }
+            if keyLength == 5 && b[keyStart] == UInt8(ascii: "B") { emptyBlock = value == stop && b[keyStart..<keyStart+5].elementsEqual("Block".utf8) }
+            if keyLength == 6 && b[keyStart] == UInt8(ascii: "M") { emptyMethod = value == stop && b[keyStart..<keyStart+6].elementsEqual("Method".utf8) }
             switch b[keyStart] {
             case UInt8(ascii: "P"):
                 if keyLength == 4 {
@@ -190,6 +208,7 @@ enum SevenZipListingParser {
                 }
             case UInt8(ascii: "S"):
                 if keyLength == 4 {
+                    zeroSize = stop == value + 1 && b[value] == UInt8(ascii: "0") && b[keyStart..<keyStart+4].elementsEqual("Size".utf8)
                     size = SevenZipListingParser.number(b, value, stop) ?? 0
                 } else if keyLength == 13 {
                     symbolicLink = value..<stop

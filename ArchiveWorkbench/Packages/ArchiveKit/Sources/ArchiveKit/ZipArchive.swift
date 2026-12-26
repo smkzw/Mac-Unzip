@@ -438,3 +438,65 @@ enum PathNormalizer {
         return (scalars > 0 && dots != 1 && dots != 2, UInt16(components))
     }
 }
+
+extension ZipArchive {
+    func safeForReplacement() throws -> Bool {
+        let tail = try Self.read(fd, 22, at: Int64(version.size) - 22)
+        guard tail.u32(0) == 0x06054B50, tail.u16(4) == 0, tail.u16(6) == 0,
+              tail.u16(8) == tail.u16(10), tail.u16(20) == 0,
+              rawEntries.map(\.localHeaderOffset).min() == 0 else { return false }
+        func knownFields(_ bytes: [UInt8], start: Int, length: Int) -> Bool {
+            var pos = start
+            while pos < start + length {
+                guard pos + 4 <= start + length,
+                      [0x0001, 0x000A, 0x5455, 0x9901, 0x7875, 0x7075].contains(bytes.u16(pos)) else { return false }
+                pos += 4 + Int(bytes.u16(pos + 2))
+            }
+            return pos == start + length
+        }
+        for e in rawEntries {
+            let header = e.nameOffset - 46
+            guard e.localHeaderOffset >= 0, e.localHeaderOffset <= dataEnd - 30 else { return false }
+            let local = try Self.read(fd, 30, at: e.localHeaderOffset)
+            let fields = try Self.read(fd, Int(local.u16(28)), at: e.localHeaderOffset + 30 + Int64(local.u16(26)))
+            guard local.u32(0) == 0x04034B50, local.u16(6) == e.flags, local.u16(8) == e.method,
+                  Int(local.u16(26)) == e.nameLength,
+                  try Self.read(fd, e.nameLength, at: e.localHeaderOffset + 30)
+                    .elementsEqual(directory[e.nameOffset..<e.nameOffset + e.nameLength]),
+                  knownFields(fields, start: 0, length: fields.count),
+                  knownFields(directory, start: e.nameOffset + e.nameLength, length: Int(directory.u16(header + 30)))
+            else { return false }
+            let kind = e.unixMode & S_IFMT
+            guard directory.u16(header + 32) == 0, directory.u16(header + 34) == 0,
+                  kind == 0 || kind == S_IFDIR || kind == S_IFREG else { return false }
+        }
+        return true
+    }
+
+    func validateProtection(encrypted: Bool) throws {
+        let failure = ArchiveError.createRejected("encryption")
+        func aes(_ bytes: [UInt8], start: Int, length: Int) throws -> [UInt8]? {
+            var pos = start, result: [UInt8]?
+            while pos < start + length {
+                guard pos + 4 <= start + length else { throw failure }
+                let next = pos + 4 + Int(bytes.u16(pos + 2))
+                guard next <= start + length else { throw failure }
+                if bytes.u16(pos) == 0x9901 {
+                    guard result == nil, next == pos + 11, bytes.u16(pos + 6) == 0x4541, bytes[pos + 8] == 3 else { throw failure }
+                    result = Array(bytes[pos..<next])
+                }
+                pos = next
+            }
+            return result
+        }
+        for e in rawEntries {
+            let header = try Self.read(fd, 30, at: e.localHeaderOffset)
+            let extra = try Self.read(fd, Int(header.u16(28)), at: e.localHeaderOffset + 30 + Int64(header.u16(26)))
+            let central = try aes(directory, start: e.nameOffset + e.nameLength, length: Int(directory.u16(e.nameOffset - 16)))
+            let expected = encrypted && !e.isDirectory
+            guard header.u32(0) == 0x04034B50, header.u16(6) == e.flags, header.u16(8) == e.method,
+                  e.isEncrypted == expected, e.usesAES == expected, (central != nil) == expected,
+                  try aes(extra, start: 0, length: extra.count) == central else { throw failure }
+        }
+    }
+}

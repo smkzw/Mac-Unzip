@@ -100,6 +100,15 @@ final class WindowDropCatcherView: NSView {
     }
 
     private func target(for model: AppModel) -> DropInput.Target {
+        if model.showsTabBar, let info = lastDraggingInfo, let root = window?.contentView {
+            func containsTabBar(_ view: NSView) -> Bool {
+                if let anchor = view as? ToolbarFrameAnchor.AnchorView, anchor.anchorID == "tabStrip" {
+                    return anchor.convert(anchor.bounds, to: nil).contains(info.draggingLocation)
+                }
+                return view.subviews.contains(where: containsTabBar)
+            }
+            if containsTabBar(root) { return .tabBar }
+        }
         if let session = model.current {
             return .archiveDirectory(sessionID: session.id, nodeID: session.folder)
         }
@@ -114,20 +123,22 @@ final class WindowDropCatcherView: NSView {
 
     func validateDrop(batchID: String, urls: [URL], modifiers: DropInput.Modifiers) -> Bool {
         guard let model else { return false }
+        let destination = target(for: model)
         let input = DropInput(
             batchID: batchID,
             urls: urls,
-            target: target(for: model),
+            target: destination,
             modifiers: modifiers,
-            archiveVersion: model.current?.archiveVersion ?? 0
+            archiveVersion: destination == .tabBar ? nil : model.current?.archiveVersion ?? 0
         )
         let plan: DropPlan
-        if let session = model.current {
+        if input.target != .tabBar, let session = model.current {
             plan = session.planDrop(input)
         } else {
             plan = DropRouter().plan(input)
         }
         if let previous = validatedBatch?.input, previous.batchID == batchID,
+           previous.target != .tabBar, input.target != .tabBar,
            previous.target != input.target || previous.archiveVersion != input.archiveVersion {
             model.dropOverlay.reset()
             return false
@@ -145,10 +156,11 @@ final class WindowDropCatcherView: NSView {
     func commitDrop(batchID: String, urls: [URL], modifiers: DropInput.Modifiers) -> Bool {
         defer { validatedBatch = nil; model?.dropOverlay.reset() }
         guard let model, let validatedBatch else { return false }
-        let input = DropInput(batchID: batchID, urls: urls, target: target(for: model),
-                              modifiers: modifiers, archiveVersion: model.current?.archiveVersion ?? 0)
+        let destination = target(for: model)
+        let input = DropInput(batchID: batchID, urls: urls, target: destination,
+                              modifiers: modifiers, archiveVersion: destination == .tabBar ? nil : model.current?.archiveVersion ?? 0)
         guard input == validatedBatch.input else { return false }
-        let plan = model.current?.planDrop(input) ?? DropRouter().plan(input)
+        let plan = (input.target == .tabBar ? nil : model.current?.planDrop(input)) ?? DropRouter().plan(input)
         guard plan.action == validatedBatch.action else { return false }
         return model.receive(input)
     }

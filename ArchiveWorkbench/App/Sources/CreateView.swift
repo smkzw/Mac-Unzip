@@ -217,9 +217,7 @@ struct CreateView: View {
                                 .foregroundStyle(Theme.ink3)
                                 .fixedSize(horizontal: false, vertical: true)
                             OptionRow(L("加密方式")) {
-                                DropDown(selection: $model.encryption, options: [CreationRequest.Encryption.aes256, .zipCrypto]) { way in
-                                    way == .aes256 ? L("AES-256（推荐）") : L("ZipCrypto（旧软件兼容）")
-                                }
+                                Text("AES-256")
                             }
                         } else {
                             Toggle(L("同时加密文件名"), isOn: $model.hideNames)

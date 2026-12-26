@@ -79,6 +79,7 @@ public final class ArchiveEngine: Sendable {
     /// Removes what an edit interrupted by a crash or force quit left behind. Call once at launch.
     public func recoverInterruptedEdits() {
         EditApplier.recover(journalDirectory: configuration.journalDirectory)
+        ProtectionWorkspace.recover(in: configuration.journalDirectory)
     }
 
     /// Lists an archive. A password is needed only when the archive asks for
@@ -785,11 +786,11 @@ public struct OpenArchive: Sendable {
     /// clone that replaces the original only after it was read back and counted.
     @concurrent
     public func apply(_ plan: EditPlan) async throws -> OpenArchive {
+        guard (try? FileVersion(url)) == info.version else { throw ArchiveError.sourceChanged }
         guard info.isEditable, EditPlanner.isAddressable(info.entries) else {
             throw ArchiveError.editRejected("this archive cannot be edited")
         }
         if info.needsPassword, password == nil { throw ArchiveError.passwordRequired }
-        guard (try? FileVersion(url)) == info.version else { throw ArchiveError.sourceChanged }
         let edit = try EditPlanner.resolve(plan, entries: info.entries)
         try await EditApplier.apply(
             edit, to: url, version: info.version, password: password,

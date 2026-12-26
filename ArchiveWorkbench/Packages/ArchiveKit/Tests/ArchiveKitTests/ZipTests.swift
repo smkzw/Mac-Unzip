@@ -52,15 +52,25 @@ class EngineTestCase: XCTestCase {
         return process.terminationStatus == 0
     }
 
+    enum FixtureCipher { case aes256, zipCrypto }
+
     /// Creates an archive through the engine into `made/`. ZIP and 7z need the 7-Zip binary.
     func makeArchive(
         _ format: CreationRequest.Format, name: String = "packed", inputs: [URL], password: String? = nil,
-        encryption: CreationRequest.Encryption = .aes256, hidesNames: Bool = true, volumes: Int? = nil, level: Int = 5
+        encryption: FixtureCipher = .aes256, hidesNames: Bool = true, volumes: Int? = nil, level: Int = 5
     ) async throws -> CreationResult {
         if format.supportsPassword { try Fixture.requireSevenZip() }
         var request = CreationRequest(folder: try Fixture.folder("made", in: root), name: name, format: format, inputs: inputs)
         request.password = password.map(SecurePassword.init)
-        request.encryption = encryption
+        // Legacy input compatibility is tested independently of the AES-only writer.
+        if encryption == .zipCrypto {
+            let output = request.folder.appendingPathComponent(name + ".zip")
+            let result = try await SevenZip.run(.init(
+                arguments: ["a", "-tzip", "-snl", "-mx=\(level)", "-mem=ZipCrypto", "-xr!.DS_Store", "-p", "--", output.path] + inputs.map(\.lastPathComponent),
+                password: request.password, directory: inputs[0].deletingLastPathComponent()))
+            _ = try SevenZip.outcome(result, password: request.password, allowPartial: false)
+            return CreationResult(archives: [output], bytes: try FileVersion(output).size)
+        }
         request.encryptFileNames = hidesNames
         request.volumeMegabytes = volumes
         request.level = level

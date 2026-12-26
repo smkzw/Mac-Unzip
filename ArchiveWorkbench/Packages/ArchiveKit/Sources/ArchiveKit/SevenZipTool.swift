@@ -151,7 +151,14 @@ enum SevenZip {
             guard !chunk.isEmpty else { return true }
             lock.lock()
             if let percent = Self.lastPercent(in: chunk) { lastPercent = percent }
-            if consumer == nil, out.count < 1 << 30 { out.append(chunk) }
+            if consumer == nil {
+                guard out.count + chunk.count <= 1 << 30 else {
+                    failure = ArchiveError.resourceLimit("tool output")
+                    lock.unlock()
+                    return false
+                }
+                out.append(chunk)
+            }
             lock.unlock()
             if let consumer {
                 do {
@@ -259,47 +266,52 @@ enum SevenZip {
 
         // The child writes into the pipes' write ends; the parent reads the other ends.
         let pid = try spawn(executablePath, command, out: outPipe[1], err: errPipe[1], input: inPipe[0] >= 0 ? inPipe[0] : nil)
-        handedOff = true
-        close(outPipe[1])
-        close(errPipe[1])
-        if inPipe[0] >= 0 { close(inPipe[0]) }
+        try await withTaskCancellationHandler {
+            handedOff = true
+            close(outPipe[1])
+            close(errPipe[1])
+            if inPipe[0] >= 0 { close(inPipe[0]) }
 
-        group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            drain(outRead) { data in
-                guard output.stdout(data, consumer: consumer) else {
-                    terminate(pid, exit: exit)
-                    return false
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                drain(outRead) { data in
+                    guard output.stdout(data, consumer: consumer) else {
+                        terminate(pid, exit: exit)
+                        return false
+                    }
+                    output.report(progress)
+                    return true
                 }
-                output.report(progress)
-                return true
+                group.leave()
             }
-            group.leave()
-        }
-        group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            drain(errRead) { output.stderr($0); return true }
-            group.leave()
-        }
-        group.enter()
-        DispatchQueue.global(qos: .utility).async {
-            var status: Int32 = 0
-            while waitpid(pid, &status, 0) < 0, errno == EINTR {}
-            exit.finish(exitCode(status))
-            group.leave()
-        }
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                drain(errRead) { output.stderr($0); return true }
+                group.leave()
+            }
+            group.enter()
+            DispatchQueue.global(qos: .utility).async {
+                var status: Int32 = 0
+                while waitpid(pid, &status, 0) < 0, errno == EINTR {}
+                exit.finish(exitCode(status))
+                group.leave()
+            }
 
-        // Creating or updating with `-p` asks twice: once to open what is
-        // already there, once to set the password. Elsewhere one line is read,
-        // and only when the archive turns out to need one.
-        try deliver(command.password, to: stdinWrite, times: command.arguments.contains("-p") ? 2 : 1)
-        close(stdinWrite)
-        stdinWrite = -1
+            // Creating or updating with `-p` asks twice: once to open what is
+            // already there, once to set the password. Elsewhere one line is read,
+            // and only when the archive turns out to need one.
+            var deliveryFailure: Error?
+            do { try deliver(command.password, to: stdinWrite, times: command.arguments.contains("-p") ? 2 : 1) } catch {
+                deliveryFailure = error
+                terminate(pid, exit: exit)
+            }
+            close(stdinWrite)
+            stdinWrite = -1
 
-        await withTaskCancellationHandler {
             await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
                 group.notify(queue: .global(qos: .userInitiated)) { done.resume() }
             }
+            if let deliveryFailure { throw deliveryFailure }
         } onCancel: {
             terminate(pid, exit: exit)
         }
@@ -369,6 +381,7 @@ enum SevenZip {
     /// write: a child that already exited must not take the app down.
     private static func deliver(_ password: SecurePassword?, to fd: Int32, times: Int) throws {
         guard let password else { return }
+        _ = fcntl(fd, F_SETNOSIGPIPE, 1)
         var blocked = sigset_t()
         var previous = sigset_t()
         sigemptyset(&blocked)
@@ -430,7 +443,7 @@ enum SevenZip {
         private var open = true
         private let exit = ExitCode()
 
-        init(url: URL, password: SecurePassword?) throws {
+        init(url: URL, password: SecurePassword?, stop: TarReader.Stop? = nil) throws {
             guard password.map({ $0.count <= maximumPasswordBytes }) ?? true else {
                 throw ArchiveError.resourceLimit("password longer than \(maximumPasswordBytes) bytes")
             }
@@ -456,6 +469,7 @@ enum SevenZip {
             close(errPipe[1])
             if inPipe[0] >= 0 { close(inPipe[0]) }
             readEnd = outPipe[0]
+            stop?.register { [pid, exit] in terminate(pid, exit: exit) }
             // Whatever 7-Zip complains about is kept for the case that it fails.
             let errorOutput = errPipe[0]
             DispatchQueue.global(qos: .utility).async { [self] in
@@ -481,9 +495,7 @@ enum SevenZip {
             scratch.deallocate()
         }
 
-        /// Stops reading. 7-Zip ends on its broken pipe, and is reaped without
-        /// holding anyone up. Called from `deinit` too, so it keeps no reference
-        /// to the stream itself.
+        /// Reap the worker before the transaction removes its input.
         func shutDown() {
             lock.lock()
             let wasOpen = open
@@ -491,12 +503,10 @@ enum SevenZip {
             lock.unlock()
             guard wasOpen else { return }
             close(readEnd)
-            let child = pid, status = exit
-            DispatchQueue.global(qos: .utility).async {
-                var code: Int32 = 0
-                while waitpid(child, &code, 0) < 0, errno == EINTR {}
-                status.finish(exitCode(code))
-            }
+            terminate(pid, exit: exit)
+            var code: Int32 = 0
+            while waitpid(pid, &code, 0) < 0, errno == EINTR {}
+            exit.finish(exitCode(code))
         }
 
         /// Closes the read end and lets 7-Zip finish on its own.
@@ -653,11 +663,12 @@ enum SevenZip {
     @concurrent
     static func list(_ url: URL, password: SecurePassword?) async throws -> SevenZipListing {
         let result = try await run(Command(arguments: ["l", "-slt", "-sccUTF-8", "--", url.path], password: password))
-        if let listing = SevenZipListingParser.parse(result.stdout), result.exitCode == 0 || !listing.entries.isEmpty {
+        if var listing = SevenZipListingParser.parse(result.stdout), result.exitCode == 0 || !listing.entries.isEmpty {
             if let missing = listing.missingVolume { throw ArchiveError.missingVolume(missing) }
             if indicatesMissingVolume(listing.damage?.lowercased() ?? "", url: url) {
                 throw ArchiveError.missingVolume("next volume")
             }
+            if result.exitCode != 0, listing.damage == nil { listing.damage = "incomplete listing" }
             return listing
         }
         throw fatal(result, password: password, url: url, allowPartial: false)
@@ -735,10 +746,10 @@ enum SevenZip {
     /// Adds everything under `directory` (including hidden files) with paths
     /// relative to it. 7-Zip is given the password when the archive is encrypted.
     @concurrent
-    static func add(_ url: URL, from directory: URL, password: SecurePassword?, encrypting: Bool) async throws {
+    static func add(_ url: URL, from directory: URL, password: SecurePassword?, encrypting: Bool, zip: Bool) async throws {
         // A bare `-p` has 7-Zip read the password from stdin and encrypt what is added.
         let result = try await run(Command(
-            arguments: ["a", "-spd", "-snl", "-y", "-bso0", "-bsp0", "-sccUTF-8"] + (encrypting ? ["-p"] : []) + ["--", url.path, "."],
+            arguments: ["a", "-spd", "-snl", "-y", "-bso0", "-bsp0", "-sccUTF-8"] + (encrypting ? (zip ? ["-p", "-mem=AES256"] : ["-p"]) : []) + ["--", url.path, "."],
             password: password, directory: directory
         ))
         _ = try outcome(result, password: password, url: url, allowPartial: false)

@@ -52,6 +52,8 @@ struct Failure: Identifiable, Sendable, Equatable {
                     message: L("内容与归档时的记录对不上。请重新下载，或向提供者索取完好的文件。"),
                     details: detail == "nothing was extracted" ? [] : [worded(detail)]
                 )
+            case .resourceLimit("protection"), .resourceLimit("tool output"), .resourceLimit("volumes"):
+                return Failure(title: L("无法修改压缩包"), message: L("压缩包超出安全处理范围，未写入更改。"))
             case let .resourceLimit(reason):
                 return Failure(
                     title: L("为保护这台电脑，已停止解压"),
@@ -115,6 +117,10 @@ struct Failure: Identifiable, Sendable, Equatable {
         case "file names are no longer hidden": L("修改后无法继续隐藏文件名。")
         case let reason where reason.hasPrefix("missing "): L("找不到“%@”。", String(reason.dropFirst("missing ".count)))
         case let reason where reason.hasPrefix("unsupported item "): L("不支持添加“%@”。", String(reason.dropFirst("unsupported item ".count)))
+        case "invalid password", "password too long": L("密码不能含换行或空字符，且最多为 4096 字节。")
+        case "incomplete or unsafe manifest", "rebuild", "encryption": L("修改后的压缩包未通过校验。")
+        case "replacement unavailable", "local disk required": L("此压缩包不支持编辑。")
+        case "invalid destination": L("名称里有不能用的字符。")
         case "asciiPassword": L("ZIP 的密码只能使用英文字母、数字和符号。")
         case "name already in use": L("压缩包里已经有同名的项目。")
         case "invalid name": L("名称里有不能用的字符。")

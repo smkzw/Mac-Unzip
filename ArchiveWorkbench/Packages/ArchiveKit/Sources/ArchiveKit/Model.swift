@@ -165,6 +165,7 @@ public struct ArchiveInfo: Sendable, Hashable {
     public let unsafeCount: Int
     public let symlinkCount: Int
     public let repairedNameCount: Int
+    private let uniquePaths: Bool
     /// Deepest path in the archive, in components.
     public let maximumDepth: Int
     /// Physical bytes of the full set. The version identifies the opened file only.
@@ -215,13 +216,16 @@ public struct ArchiveInfo: Sendable, Hashable {
         self.unsafeCount = unsafe
         self.symlinkCount = symlinks
         self.repairedNameCount = repaired
+        self.uniquePaths = !format.isEditable || Set(entries.map { $0.path.lowercased() }).count == entries.count
         self.maximumDepth = deepest
     }
 
     public var fileName: String { url.lastPathComponent }
     /// ZIP and 7z whose entries can all be addressed by stored name: no unsafe
     /// paths and no names that needed encoding repair.
-    public var isEditable: Bool { format.isEditable && unsafeCount == 0 && repairedNameCount == 0 }
+    public var isEditable: Bool {
+        warning == nil && unsafeCount == 0 && repairedNameCount == 0 && uniquePaths && replacementRestriction == nil
+    }
     public var needsPassword: Bool { encryptedCount > 0 || hasEncryptedHeaders }
     /// Distinct top-level names that are real content: Finder sidecars
     /// (`__MACOSX`, `._name`) are metadata, not content.

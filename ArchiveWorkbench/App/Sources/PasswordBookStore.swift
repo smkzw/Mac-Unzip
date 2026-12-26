@@ -202,11 +202,12 @@ final class PasswordBookStore: Sendable, Observable, Redacted {
     }
 
     @discardableResult
-    func save(password: String, label: String) throws -> PasswordBookEntry {
+    func save(password: String, label: String, preserveExisting: Bool = false) throws -> PasswordBookEntry {
         guard !password.isEmpty else { throw PasswordBookError.emptyPassword }
         return try mutate { storage in
             for var entry in try storage.entries() {
                 guard try storage.password(for: entry.id)?.utf8.elementsEqual(password.utf8) == true else { continue }
+                if preserveExisting { return entry }
                 entry.label = label
                 entry.lastHitAt = Date()
                 try storage.update(entry)

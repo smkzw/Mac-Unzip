@@ -28,6 +28,8 @@ struct TarListing: Sendable, Codable {
     /// Hardlinks by entry id: they have no bytes of their own, so the plain-tar
     /// fast path does not apply to a selection containing one.
     let hardlinks: Set<Int>
+    var skippedUnsafeHeaders = false
+    var literalMetadata = false
     /// A lone gzip/bzip2/xz/zstd stream rather than an archive of members.
     let isStream: Bool
     let isTar: Bool
@@ -240,7 +242,7 @@ enum TarReader {
     /// ones that misfire: mtree's bidder takes almost any text for an archive,
     /// and raw claims whatever is left. Raw is registered on its own only when
     /// nothing else recognised the file: a lone gzip stream is then a stream.
-    private static func open(_ archive: OpaquePointer, url: URL, rawOnly: Bool = false, stream: SevenZip.Stream? = nil) -> Bool {
+    private static func open(_ archive: OpaquePointer, url: URL, rawOnly: Bool = false, stream: SevenZip.Stream? = nil, literalMetadata: Bool = false) -> Bool {
         if rawOnly {
             archive_read_support_format_raw(archive)
         } else {
@@ -254,6 +256,8 @@ enum TarReader {
             archive_read_support_format_rar(archive)
             archive_read_support_format_rar5(archive)
             archive_read_support_format_tar(archive)
+            // Keep AppleDouble sidecars as independent entries for strict conversion.
+            if literalMetadata, archive_read_set_options(archive, "tar:!mac-ext") != ARCHIVE_OK { return false }
             archive_read_support_format_warc(archive)
             archive_read_support_format_xar(archive)
             archive_read_support_format_zip(archive)
@@ -311,8 +315,8 @@ enum TarReader {
         return magic == [0x28, 0xB5, 0x2F, 0xFD]
     }
 
-    private static func decoded(_ url: URL, password: SecurePassword?) throws -> SevenZip.Stream? {
-        try isZstandard(url) ? SevenZip.Stream(url: url, password: password) : nil
+    private static func decoded(_ url: URL, password: SecurePassword?, stop: Stop?) throws -> SevenZip.Stream? {
+        try isZstandard(url) ? SevenZip.Stream(url: url, password: password, stop: stop) : nil
     }
 
     /// Set by the owner of a job that was cancelled. A reader on a dispatch
@@ -322,10 +326,22 @@ enum TarReader {
         private let lock = NSLock()
         private var value = false
 
+        private var cancelChild: (@Sendable () -> Void)?
+
+        func register(_ cancel: @escaping @Sendable () -> Void) {
+            lock.lock()
+            cancelChild = cancel
+            let cancelled = value
+            lock.unlock()
+            if cancelled { cancel() }
+        }
+
         func stop() {
             lock.lock()
             value = true
+            let cancel = cancelChild
             lock.unlock()
+            cancel?()
         }
 
         var isSet: Bool {
@@ -342,26 +358,28 @@ enum TarReader {
 
     /// Lists the archive. A zstd-compressed file is decoded by 7-Zip while it
     /// is read, so this blocks on a pipe for as long as the decoding takes.
-    static func list(url: URL, password: SecurePassword? = nil, stop: Stop? = nil) throws -> TarListing {
+    static func list(url: URL, password: SecurePassword? = nil, stop: Stop? = nil, literalMetadata: Bool = false) throws -> TarListing {
         // Every pass needs a stream of its own: a pipe is read once.
-        let stream = try decoded(url, password: password)
+        let stream = try decoded(url, password: password, stop: stop)
         defer { stream?.shutDown() }
         do {
-            return try list(url: url, rawOnly: false, stream: stream, stop: stop)
+            return try list(url: url, rawOnly: false, stream: stream, stop: stop, literalMetadata: literalMetadata)
         } catch let error as ArchiveError {
             if case .corrupted(let detail) = error, detail.lowercased().contains("unrecognized") {
                 // Nothing recognised it: a lone compressed stream, then.
                 stream?.shutDown()
-                return try list(url: url, rawOnly: true, stream: try decoded(url, password: password), stop: stop)
+                let raw = try decoded(url, password: password, stop: stop)
+                defer { raw?.shutDown() }
+                return try list(url: url, rawOnly: true, stream: raw, stop: stop, literalMetadata: literalMetadata)
             }
             throw decodingFailure(stream) ?? error
         }
     }
 
-    private static func list(url: URL, rawOnly: Bool, stream: SevenZip.Stream?, stop: Stop?) throws -> TarListing {
+    private static func list(url: URL, rawOnly: Bool, stream: SevenZip.Stream?, stop: Stop?, literalMetadata: Bool) throws -> TarListing {
         let archive: OpaquePointer = archive_read_new()
         defer { archive_read_free(archive) }
-        guard open(archive, url: url, rawOnly: rawOnly, stream: stream) else {
+        guard open(archive, url: url, rawOnly: rawOnly, stream: stream, literalMetadata: literalMetadata) else {
             throw decodingFailure(stream) ?? libarchiveError(archive) { ArchiveError.corrupted($0) }
         }
         var entries: [Entry] = []
@@ -369,6 +387,7 @@ enum TarReader {
         var headerOffsets: [Int64] = []
         var modes: [mode_t] = []
         var hardlinks: Set<Int> = []
+        var skipped = false
         var isStream = false
         var isTar = false
         var uncompressed = true
@@ -409,6 +428,7 @@ enum TarReader {
                 var length = 0
                 var offset: Int64 = 0
                 while true {
+                    try checkCancelled(stop)
                     let status = archive_read_data_block(archive, &buffer, &length, &offset)
                     if status == ARCHIVE_EOF { break }
                     if status != ARCHIVE_OK {
@@ -433,6 +453,7 @@ enum TarReader {
             let hardlink = isSymlink ? nil : archive_entry_hardlink(pointer)
             guard let pathPointer = archive_entry_pathname(pointer),
                   hardlink != nil || kind == directoryType || kind == regularType || kind == symlinkType else {
+                skipped = true
                 archive_read_data_skip(archive)
                 continue
             }
@@ -443,6 +464,8 @@ enum TarReader {
                 archive_read_data_skip(archive)
                 continue
             }
+            let originalName = String(cString: pathPointer)
+            if ![path, path + "/", "./" + path, "./" + path + "/"].contains(originalName) { skipped = true }
             let size = isRegular && hardlink == nil ? max(0, archive_entry_size(pointer)) : 0
             let mtime = archive_entry_mtime(pointer)
             let target: String? = isSymlink
@@ -463,13 +486,14 @@ enum TarReader {
         }
         // The decoder ran to the end of the file: whatever it complained about
         // on the way (a download cut short) is damage, not a reason to hide the rest.
-        if let stream, !isStream, stream.wait() != 0, let failure = stream.failure {
+        if let stream, stream.wait() != 0 {
+            let failure = stream.failure ?? "truncated stream"
             if entries.isEmpty { throw ArchiveError.corrupted(failure) }
             damage = damage ?? failure
         }
         return TarListing(
             url: url, entries: entries, rawOrdinals: keptOrdinals, headerOffsets: headerOffsets, modes: modes,
-            hardlinks: hardlinks,
+            hardlinks: hardlinks, skippedUnsafeHeaders: skipped, literalMetadata: literalMetadata,
             isStream: isStream, isTar: isTar, uncompressed: uncompressed,
             formatName: formatName, filterName: filterName, damage: damage, isPiped: stream != nil
         )
@@ -530,11 +554,11 @@ enum TarReader {
             return
         }
 
-        let stream = try listing.isPiped ? SevenZip.Stream(url: url, password: password) : nil
+        let stream = try listing.isPiped ? SevenZip.Stream(url: url, password: password, stop: stop) : nil
         defer { stream?.shutDown() }
         let archive: OpaquePointer = archive_read_new()
         defer { archive_read_free(archive) }
-        guard open(archive, url: url, rawOnly: listing.isStream, stream: stream) else {
+        guard open(archive, url: url, rawOnly: listing.isStream, stream: stream, literalMetadata: listing.literalMetadata) else {
             throw decodingFailure(stream) ?? libarchiveError(archive) { ArchiveError.corrupted($0) }
         }
         let target = listing.rawOrdinals[entry.id]
@@ -602,11 +626,11 @@ enum TarReader {
         discarding: FileWriter? = nil
     ) throws -> ExtractionReport {
         let url = listing.url
-        let stream = try listing.isPiped ? SevenZip.Stream(url: url, password: password) : nil
+        let stream = try listing.isPiped ? SevenZip.Stream(url: url, password: password, stop: stop) : nil
         defer { stream?.shutDown() }
         let archive: OpaquePointer = archive_read_new()
         defer { archive_read_free(archive) }
-        guard open(archive, url: url, rawOnly: listing.isStream, stream: stream) else {
+        guard open(archive, url: url, rawOnly: listing.isStream, stream: stream, literalMetadata: listing.literalMetadata) else {
             throw decodingFailure(stream) ?? libarchiveError(archive) { ArchiveError.corrupted($0) }
         }
         var selected = 0

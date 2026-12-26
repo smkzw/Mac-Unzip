@@ -120,7 +120,7 @@ enum Theme {
     static let toolbarControlHeight: CGFloat = 30
     static let formControlHeight: CGFloat = 34
     static let formControlRadius: CGFloat = 8
-    static let tabStripHeight: CGFloat = 32
+    static let tabStripHeight: CGFloat = 30
     static let statusBarHeight: CGFloat = 28
     static let buttonHeight: CGFloat = 30
 

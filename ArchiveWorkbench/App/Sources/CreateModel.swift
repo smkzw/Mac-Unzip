@@ -26,7 +26,6 @@ final class CreateModel: Identifiable, Redacted {
     }
     var password = ""
     var confirmation = ""
-    var encryption: CreationRequest.Encryption = .aes256
     var hideNames: Bool
     var split = false
     /// Megabytes per volume.
@@ -74,7 +73,10 @@ final class CreateModel: Identifiable, Redacted {
         if CreationRequest.validName(name) == nil { return L("名称里有不能用的字符。") }
         if encrypt && format.supportsPassword {
             if password.isEmpty { return L("请输入密码。") }
-            if password != confirmation { return L("两次输入的密码不一致。") }
+            if password.utf8.count > SecurePassword.maximumSevenZipBytes || password.utf8.contains(where: { [0,10,13].contains($0) }) {
+                return L("密码不能含换行或空字符，且最多为 4096 字节。")
+            }
+            if !password.utf8.elementsEqual(confirmation.utf8) { return L("两次输入的密码不一致。") }
             if format == .zip, !password.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7E }) {
                 return L("ZIP 的密码只能使用英文字母、数字和符号。")
             }
@@ -147,7 +149,6 @@ final class CreateModel: Identifiable, Redacted {
         request.level = level
         request.password = encrypt && format.supportsPassword ? SecurePassword(password) : nil
         clearPassword()
-        request.encryption = encryption
         request.encryptFileNames = hideNames
         request.volumeMegabytes = split && format.supportsVolumes ? volumeSize : nil
         UserDefaults.standard.set(format.rawValue, forKey: AppPreferences.Key.createFormat)

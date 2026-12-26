@@ -98,7 +98,6 @@ extension AppPreferences {
     static var recentExtractionDestinations: [URL] {
         (UserDefaults.standard.stringArray(forKey: "extraction.recent") ?? [])
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
-            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
             .prefix(3).map { $0 }
     }
     static func recordExtractionDestination(_ url: URL) {

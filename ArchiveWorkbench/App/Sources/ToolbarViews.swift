@@ -1021,7 +1021,7 @@ struct ToolbarFrameAnchor: NSViewRepresentable {
     }
 }
 
-// MARK: - Collapsible 32pt Minimal Tab Strip (Only shown when >= 2 archives open)
+// MARK: - Workspace tab strip
 
 struct MinimalTabStrip: View {
     @Environment(AppModel.self) private var model
@@ -1042,10 +1042,14 @@ struct MinimalTabStrip: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
-                        ForEach(model.sessions) { session in
-                            TabStripItem(session: session, selected: session === model.current)
-                                .id(session.id)
-                                .accessibilityIdentifier("tabStrip.item.\(session.id.uuidString)")
+                        ForEach(model.tabs) { tab in
+                            if let session = tab.archive {
+                                TabStripItem(session: session, selected: session === model.current)
+                                    .id(session.id)
+                                    .accessibilityIdentifier("tabStrip.item.\(session.id.uuidString)")
+                            } else {
+                                Button(tab.title) { model.select(id: tab.id) }.id(tab.id)
+                            }
                         }
                     }
                     .padding(.vertical, 3)

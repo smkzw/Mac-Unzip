@@ -52,7 +52,7 @@ private struct MacUnzipCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .saveItem) {
-            Button(model.current != nil ? L("关闭标签页") : (!model.sessions.isEmpty ? L("关闭欢迎页") : L("关闭窗口"))) {
+            Button(!model.isWelcome ? L("关闭标签页") : (model.tabs.count > 1 ? L("关闭欢迎页") : L("关闭窗口"))) {
                 model.handleCloseCommand()
             }
             .keyboardShortcut("w", modifiers: .command)
@@ -276,7 +276,7 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
                   model.prompt == nil {
                 installCloseGuard(on: window)
                 switch pending.removeFirst() {
-                case let .files(files): model.receive(files)
+                case let .files(files): await model.receiveFiles(files)
                 case let .failure(failure): model.show(failure)
                 case let .finder(request):
                     await model.receiveFinderRequest(request)
@@ -688,7 +688,7 @@ struct RootView: View {
             if model.current != nil || model.sessions.count >= 2 {
                 Rule()
             }
-            if model.sessions.count >= 2 {
+            if model.showsTabBar {
                 MinimalTabStrip()
                     .layoutPriority(1)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -697,6 +697,10 @@ struct RootView: View {
             if let current = model.current {
                 DocumentView(session: current)
                     .id(current.id)
+            } else if let browser = model.currentBrowser {
+                List(browser.rows) { row in
+                    Text(row.name).onTapGesture(count: 2) { model.openLocalRow(row) }
+                }
             } else {
                 WelcomeView()
             }
@@ -735,7 +739,24 @@ struct RootView: View {
             RootToolbar(windowWidth: windowWidth)
         }
         .canvasWindow(unifiedToolbar: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+            windowWidth = $0
+            model.sidebar.updateWindowWidth($0)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in
+            model.currentBrowser?.setActive(false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didUnhideNotification)) { _ in
+            model.currentBrowser?.setActive(true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { event in
+            if event.object as? NSWindow === MainAppWindow.document { model.currentBrowser?.setActive(false) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didDeminiaturizeNotification)) { event in
+            if event.object as? NSWindow === MainAppWindow.document { model.currentBrowser?.setActive(true) }
+        }
+        .onDisappear { model.currentBrowser?.setActive(false) }
+        .onAppear { model.currentBrowser?.setActive(true) }
         .onChange(of: windowWidth < 960) { _, _ in relayoutToolbar() }
         .onChange(of: windowWidth < 1080) { _, _ in relayoutToolbar() }
         .onReceive(NotificationCenter.default.publisher(for: .macUnzipRelayoutToolbar)) { _ in relayoutToolbar() }
