@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// Single-page preferences window aligned to Visual KV v1.1 + GEOM-01.
 struct SettingsView: View {
     static let defaultSize = CGSize(width: 820, height: 880)
+    var finderStatusOverride: FinderExtensionStatus? = nil
 
     var body: some View {
         ScrollView {
@@ -23,7 +24,7 @@ struct SettingsView: View {
                     .background(ToolbarFrameAnchor(id: "settings.rightTopColumn"))
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                FinderExtensionSettings()
+                FinderExtensionSettings(statusOverride: finderStatusOverride)
                 PasswordBookSettings()
                 HStack(alignment: .top, spacing: 14) {
                     VStack(spacing: 10) {
@@ -50,36 +51,132 @@ struct SettingsView: View {
     }
 }
 
+struct FinderExtensionPresentation: Equatable {
+    let badgeText: String
+    let badgeTone: Badge.Tone
+    let detailText: String
+    let showsLastRequestRow: Bool
+    let lastRequestTimestamp: String?
+    let showsInstallLocationNote: Bool
+
+    var detailAccessibilityValue: String {
+        if showsLastRequestRow, let lastRequestTimestamp {
+            return "\(L("最近一次收到操作")) \(lastRequestTimestamp)"
+        }
+        return detailText
+    }
+
+    init(status: FinderExtensionStatus) {
+        let awaitingDetail = L("已启用，在 Finder 中右键文件即可直接使用")
+        switch status.state {
+        case .checking:
+            badgeText = L("正在检查…")
+            badgeTone = .plain
+            detailText = L("正在检查 Finder 扩展状态…")
+            showsLastRequestRow = false
+            lastRequestTimestamp = nil
+        case .enabled:
+            badgeText = L("已启用")
+            badgeTone = .ok
+            if let date = status.lastFinderRequestAt {
+                detailText = ""
+                showsLastRequestRow = true
+                lastRequestTimestamp = Format.date(Int64(date.timeIntervalSince1970))
+            } else {
+                detailText = awaitingDetail
+                showsLastRequestRow = false
+                lastRequestTimestamp = nil
+            }
+        case .awaitingFirstRequest:
+            badgeText = L("已启用")
+            badgeTone = .ok
+            detailText = awaitingDetail
+            showsLastRequestRow = false
+            lastRequestTimestamp = nil
+        case .otherCopyEnabled:
+            badgeText = L("其他副本已启用")
+            badgeTone = .warn
+            detailText = L("当前副本未启用，系统当前启用的是另一份副本")
+            showsLastRequestRow = false
+            lastRequestTimestamp = nil
+        case .disabled:
+            if status.registration == .unavailable {
+                badgeText = L("状态未确认")
+                badgeTone = .plain
+                detailText = L("未能确认扩展状态，可在系统设置中核对")
+            } else {
+                badgeText = L("未启用")
+                badgeTone = .warn
+                detailText = L("在系统设置中开启后，即可在 Finder 右键使用")
+            }
+            showsLastRequestRow = false
+            lastRequestTimestamp = nil
+        }
+        showsInstallLocationNote = !status.isInstalledInApplications
+    }
+}
+
 private struct FinderExtensionSettings: View {
     @Environment(AppModel.self) private var model
+    var statusOverride: FinderExtensionStatus? = nil
+
+    private var resolvedStatus: FinderExtensionStatus {
+        #if DEBUG
+        statusOverride ?? Self.debugShowcaseStatus() ?? model.finderExtensionStatus
+        #else
+        statusOverride ?? model.finderExtensionStatus
+        #endif
+    }
 
     var body: some View {
-        let status = model.finderExtensionStatus
+        let presentation = FinderExtensionPresentation(status: resolvedStatus)
         Card(
             L("Finder 右键扩展"),
             trailing: AnyView(
-                Badge(
-                    status.isExtensionEnabled ? L("已启用") : L("未启用"),
-                    tone: status.isExtensionEnabled ? .ok : .warn
-                )
+                Badge(presentation.badgeText, tone: presentation.badgeTone)
+                    .background(
+                        ToolbarFrameAnchor(id: "settings.finder.badge", value: presentation.badgeText)
+                            .accessibilityHidden(true)
+                    )
+                    .accessibilityIdentifier("settings.finder.badge")
             )
         ) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(L("最近一次收到操作"))
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.ink3)
-                        Text(lastRequestText(status.lastFinderRequestAt))
-                            .font(Theme.caption.weight(.medium))
-                            .foregroundStyle(Theme.ink2)
-                            .monospacedDigit()
+                    Group {
+                        if presentation.showsLastRequestRow, let timestamp = presentation.lastRequestTimestamp {
+                            HStack(spacing: 6) {
+                                Text(L("最近一次收到操作"))
+                                    .font(Theme.caption)
+                                    .foregroundStyle(Theme.ink3)
+                                    .lineLimit(1)
+                                Text(timestamp)
+                                    .font(Theme.caption.weight(.medium))
+                                    .foregroundStyle(Theme.ink2)
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                            }
+                        } else {
+                            Text(presentation.detailText)
+                                .font(Theme.caption)
+                                .foregroundStyle(resolvedStatus.state == .checking ? Theme.ink3 : Theme.ink2)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
                     }
-                    if !status.isInstalledInApplications {
+                    .background(
+                        ToolbarFrameAnchor(id: "settings.finder.detail", value: presentation.detailAccessibilityValue)
+                            .accessibilityHidden(true)
+                    )
+                    if presentation.showsInstallLocationNote {
                         Text(L("当前未安装到“应用程序”文件夹，建议移至 /Applications 后再启用 Finder 扩展。"))
                             .font(Theme.micro)
                             .foregroundStyle(Theme.ink3)
                             .fixedSize(horizontal: false, vertical: true)
+                            .background(
+                                ToolbarFrameAnchor(id: "settings.finder.installNote")
+                                    .accessibilityHidden(true)
+                            )
                     }
                 }
                 Spacer(minLength: 8)
@@ -88,13 +185,13 @@ private struct FinderExtensionSettings: View {
                         model.refreshFinderExtensionStatus()
                     }
                     .buttonStyle(SecondaryButtonStyle())
-                    .background(ToolbarFrameAnchor(id: "settings.finder.refresh"))
+                    .background(ToolbarFrameAnchor(id: "settings.finder.refresh").accessibilityHidden(true))
                     .accessibilityIdentifier("settings.finder.refresh")
                     Button(L("在系统设置中打开…")) {
                         model.openFinderExtensionSettings()
                     }
                     .buttonStyle(SecondaryButtonStyle())
-                    .background(ToolbarFrameAnchor(id: "settings.finder.openSystemSettings"))
+                    .background(ToolbarFrameAnchor(id: "settings.finder.openSystemSettings").accessibilityHidden(true))
                     .accessibilityIdentifier("settings.finder.openSystemSettings")
                 }
             }
@@ -102,15 +199,56 @@ private struct FinderExtensionSettings: View {
             .padding(.top, 4)
             .padding(.bottom, 10)
         }
-        .background(ToolbarFrameAnchor(id: "settings.finderExtensionCard"))
+        .background(ToolbarFrameAnchor(id: "settings.finderExtensionCard").accessibilityHidden(true))
         .accessibilityIdentifier("settings.finderExtensionCard")
-        .onAppear { model.refreshFinderExtensionStatus() }
+        .onAppear {
+            #if DEBUG
+            guard statusOverride == nil, Self.debugShowcaseStatus() == nil else { return }
+            #else
+            guard statusOverride == nil else { return }
+            #endif
+            model.refreshFinderExtensionStatus()
+        }
     }
 
-    private func lastRequestText(_ date: Date?) -> String {
-        guard let date else { return L("尚未收到操作") }
-        return Format.date(Int64(date.timeIntervalSince1970))
+    #if DEBUG
+    private static func debugShowcaseStatus() -> FinderExtensionStatus? {
+        let args = ProcessInfo.processInfo.arguments
+        guard args.contains("--ui-showcase"),
+              let flag = args.first(where: { $0.hasPrefix("finder-status=") }) else {
+            return nil
+        }
+        let mode = String(flag.dropFirst("finder-status=".count))
+        let appURL = URL(fileURLWithPath: "/Applications/MacUnzip.app")
+        let appex = appURL.appendingPathComponent("Contents/PlugIns/MacUnzipFinderExtension.appex").path
+        let otherAppex = "/tmp/OtherCopy/MacUnzip.app/Contents/PlugIns/MacUnzipFinderExtension.appex"
+        var status = FinderExtensionStatus(appURL: appURL)
+        status.lastFinderRequestAt = nil
+        let extID = FinderExtensionStatus.extensionID
+        switch mode {
+        case "checking":
+            return status
+        case "awaitingFirstRequest":
+            status.resolve(systemEnabled: false, output: "+    \(extID)(3.3.0)\tID\t2026-12-26\t\(appex)")
+            return status
+        case "enabled":
+            status.lastFinderRequestAt = Date(timeIntervalSince1970: 1_798_257_600)
+            status.resolve(systemEnabled: true, output: "+    \(extID)(3.3.0)\tID\t2026-12-26\t\(appex)")
+            return status
+        case "otherCopyEnabled":
+            status.resolve(systemEnabled: false, output: "+    \(extID)(3.3.0)\tID\t2026-12-26\t\(otherAppex)")
+            return status
+        case "unavailable":
+            status.resolve(systemEnabled: false, output: nil)
+            return status
+        case "disabled":
+            status.resolve(systemEnabled: false, output: "-    \(extID)(3.3.0)\tID\t2026-12-26\t\(appex)")
+            return status
+        default:
+            return nil
+        }
     }
+    #endif
 }
 
 private struct AppearanceSettings: View {

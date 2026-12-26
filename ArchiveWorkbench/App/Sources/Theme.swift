@@ -450,6 +450,17 @@ struct ToolbarCapsuleButtonStyle: ButtonStyle {
     }
 }
 
+private struct OptionalAccessibilityIdentifier: ViewModifier {
+    let id: String?
+    func body(content: Content) -> some View {
+        if let id {
+            content.accessibilityIdentifier(id)
+        } else {
+            content
+        }
+    }
+}
+
 /// `30pt` Liquid Glass capsule segmented control for Unified Toolbar.
 /// Full-capsule hit-testing: outer padding sits inside each segment Button label with rectangular contentShape so 2pt inner-edge clicks never miss.
 struct ToolbarSegmented<Choice: Hashable, Label: View>: View {
@@ -484,6 +495,7 @@ struct ToolbarSegmented<Choice: Hashable, Label: View>: View {
                     .allowsHitTesting(false)
             }
         }
+        .accessibilityElement(children: .contain)
     }
 
     private struct Segment<SegmentLabel: View>: View {
@@ -532,11 +544,13 @@ struct ToolbarSegmented<Choice: Hashable, Label: View>: View {
             .background {
                 if let anchorID {
                     ToolbarFrameAnchor(id: anchorID)
+                        .accessibilityHidden(true)
                 }
             }
             .onHover { hovering = $0 && isEnabled }
             .help(name)
             .accessibilityLabel(name)
+            .modifier(OptionalAccessibilityIdentifier(id: anchorID))
             .accessibilityAddTraits(chosen ? .isSelected : [])
         }
     }
@@ -568,6 +582,7 @@ struct Segmented<Choice: Hashable, Label: View>: View {
         .frame(height: height)
         .background(isEnabled ? Theme.dataSubtle : Theme.disabledFill, in: .capsule)
         .overlay(Capsule().strokeBorder(isEnabled ? Theme.line : Theme.disabledBorder, lineWidth: 0.75))
+        .accessibilityElement(children: .contain)
     }
 
     private struct Segment<SegmentLabel: View>: View {
@@ -613,11 +628,13 @@ struct Segmented<Choice: Hashable, Label: View>: View {
             .background {
                 if let anchorID {
                     ToolbarFrameAnchor(id: anchorID)
+                        .accessibilityHidden(true)
                 }
             }
             .onHover { hovering = $0 && isEnabled }
             .help(name)
             .accessibilityLabel(name)
+            .modifier(OptionalAccessibilityIdentifier(id: anchorID))
             .accessibilityAddTraits(chosen ? .isSelected : [])
         }
     }

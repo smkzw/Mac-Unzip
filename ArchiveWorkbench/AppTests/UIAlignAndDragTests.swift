@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import ArchiveKit
 import SwiftUI
 import XCTest
@@ -89,7 +90,23 @@ final class UIAlignAndDragTests: XCTestCase {
         return nil
     }
 
+    private func findAnchor(identifier: String, in view: NSView?) -> ToolbarFrameAnchor.AnchorView? {
+        guard let view else { return nil }
+        if let anchor = view as? ToolbarFrameAnchor.AnchorView,
+           anchor.anchorID == identifier,
+           anchor.bounds.width > 0, anchor.bounds.height > 0 {
+            return anchor
+        }
+        for child in view.subviews {
+            if let found = findAnchor(identifier: identifier, in: child) { return found }
+        }
+        return nil
+    }
+
     private func findView(identifier: String, in view: NSView?) -> NSView? {
+        if let anchor = findAnchor(identifier: identifier, in: view) {
+            return anchor
+        }
         guard let view else { return nil }
         if view.accessibilityIdentifier() == identifier, view.bounds.width > 0, view.bounds.height > 0 {
             return view
@@ -1588,5 +1605,355 @@ final class UIAlignAndDragTests: XCTestCase {
         let enBundle = try XCTUnwrap(Bundle(path: enPath))
         XCTAssertEqual(enBundle.localizedString(forKey: "已解压至：", value: nil, table: nil), "Extracted to: ")
         XCTAssertEqual(enBundle.localizedString(forKey: "将解压至：", value: nil, table: nil), "Extracts to: ")
+    }
+
+    // MARK: - v3.3.1 Track B Regressions (P2-3 AX Labels & P1-1 Finder Extension 5-State UI)
+
+    func testToolbarViewModeAccessibilityLabelsAreDistinctAndHitTestable() async throws {
+        let archive = try await makeFixtureArchive()
+        let model = AppModel.shared
+        model.open(archive)
+        try await settle { model.current?.isReady == true }
+
+        let window = try mainWindow()
+        window.makeKeyAndOrderFront(nil)
+        window.setContentSize(NSSize(width: 1120, height: 720))
+        pumpLayout(window, duration: 0.45)
+
+        struct ButtonSnapshot: Sendable {
+            let identifier: String
+            let description: String
+            let help: String
+            let hitRole: String
+            let hitIdentifier: String
+            let hitDescription: String
+            let hitHelp: String
+        }
+
+        let pid = getpid()
+        func attr(_ element: AXUIElement, _ name: String) -> AnyObject? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        }
+        func findGroup(_ element: AXUIElement, targetID: String, depth: Int = 0) -> AXUIElement? {
+            guard depth < 14 else { return nil }
+            if (attr(element, kAXRoleAttribute) as? String) == "AXGroup",
+               (attr(element, kAXIdentifierAttribute) as? String) == targetID {
+                return element
+            }
+            if let children = attr(element, kAXChildrenAttribute) as? [AXUIElement] {
+                for child in children {
+                    if let found = findGroup(child, targetID: targetID, depth: depth + 1) {
+                        return found
+                    }
+                }
+            }
+            return nil
+        }
+        func collectButtons(_ element: AXUIElement, depth: Int = 0) -> [AXUIElement] {
+            guard depth < 8 else { return [] }
+            var out: [AXUIElement] = []
+            if (attr(element, kAXRoleAttribute) as? String) == "AXButton" {
+                out.append(element)
+            }
+            if let children = attr(element, kAXChildrenAttribute) as? [AXUIElement] {
+                for child in children {
+                    out.append(contentsOf: collectButtons(child, depth: depth + 1))
+                }
+            }
+            return out
+        }
+
+        let snapshots: [ButtonSnapshot]? = {
+            let axApp = AXUIElementCreateApplication(pid)
+            guard let windows = attr(axApp, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
+            for win in windows {
+                guard let group = findGroup(win, targetID: "toolbar.viewMode") else { continue }
+                let buttons = collectButtons(group)
+                guard buttons.count == 2 else { continue }
+                return buttons.map { button in
+                    var pt = CGPoint.zero
+                    var sz = CGSize.zero
+                    if let pv = attr(button, kAXPositionAttribute) {
+                        AXValueGetValue(pv as! AXValue, .cgPoint, &pt)
+                    }
+                    if let sv = attr(button, kAXSizeAttribute) {
+                        AXValueGetValue(sv as! AXValue, .cgSize, &sz)
+                    }
+                    var hit: AXUIElement?
+                    _ = AXUIElementCopyElementAtPosition(axApp, Float(pt.x + sz.width / 2), Float(pt.y + sz.height / 2), &hit)
+                    return ButtonSnapshot(
+                        identifier: attr(button, kAXIdentifierAttribute) as? String ?? "",
+                        description: attr(button, kAXDescriptionAttribute) as? String ?? "",
+                        help: attr(button, kAXHelpAttribute) as? String ?? "",
+                        hitRole: hit.flatMap { attr($0, kAXRoleAttribute) as? String } ?? "",
+                        hitIdentifier: hit.flatMap { attr($0, kAXIdentifierAttribute) as? String } ?? "",
+                        hitDescription: hit.flatMap { attr($0, kAXDescriptionAttribute) as? String } ?? "",
+                        hitHelp: hit.flatMap { attr($0, kAXHelpAttribute) as? String } ?? ""
+                    )
+                }
+            }
+            return nil
+        }()
+
+        let buttons = try XCTUnwrap(snapshots, "Expected AXGroup toolbar.viewMode with 2 AXButton segments (AXIsProcessTrusted=\(AXIsProcessTrusted()))")
+        XCTAssertEqual(buttons.count, 2)
+
+        let listBtn = buttons[0]
+        let gridBtn = buttons[1]
+        XCTAssertEqual(listBtn.identifier, "toolbar.viewMode.list")
+        XCTAssertEqual(gridBtn.identifier, "toolbar.viewMode.grid")
+        XCTAssertNotEqual(listBtn.identifier, "toolbar.viewMode")
+        XCTAssertNotEqual(gridBtn.identifier, "toolbar.viewMode")
+
+        let expectedList = L("列表视图")
+        let expectedGrid = L("图标视图")
+        XCTAssertNotEqual(listBtn.description, gridBtn.description, "View mode segments must expose distinct AX descriptions")
+        XCTAssertEqual(listBtn.description, expectedList)
+        XCTAssertEqual(gridBtn.description, expectedGrid)
+        XCTAssertEqual(listBtn.help, expectedList)
+        XCTAssertEqual(gridBtn.help, expectedGrid)
+
+        XCTAssertEqual(listBtn.hitRole, "AXButton")
+        XCTAssertEqual(listBtn.hitIdentifier, "toolbar.viewMode.list")
+        XCTAssertEqual(listBtn.hitDescription, expectedList)
+        XCTAssertEqual(listBtn.hitHelp, expectedList)
+
+        XCTAssertEqual(gridBtn.hitRole, "AXButton")
+        XCTAssertEqual(gridBtn.hitIdentifier, "toolbar.viewMode.grid")
+        XCTAssertEqual(gridBtn.hitDescription, expectedGrid)
+        XCTAssertEqual(gridBtn.hitHelp, expectedGrid)
+
+        let enPath = try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj"))
+        let enBundle = try XCTUnwrap(Bundle(path: enPath))
+        XCTAssertEqual(enBundle.localizedString(forKey: "列表视图", value: nil, table: nil), "List View")
+        XCTAssertEqual(enBundle.localizedString(forKey: "图标视图", value: nil, table: nil), "Icon View")
+    }
+
+    func testSettingsFinderExtensionFiveStatesAndLayoutNoClipping() async throws {
+        let installedApp = URL(fileURLWithPath: "/Applications/MacUnzip.app")
+        let tempApp = URL(fileURLWithPath: "/tmp/TempCopy/MacUnzip.app")
+        let installedAppex = installedApp.appendingPathComponent("Contents/PlugIns/MacUnzipFinderExtension.appex").path
+        let otherAppex = "/tmp/OtherCopy/MacUnzip.app/Contents/PlugIns/MacUnzipFinderExtension.appex"
+        let extID = FinderExtensionStatus.extensionID
+        let sampleDate = Date(timeIntervalSince1970: 1_798_257_600)
+
+        func makeStatus(
+            appURL: URL = installedApp,
+            lastRequestAt: Date? = nil,
+            checking: Bool = false,
+            systemEnabled: Bool = false,
+            output: String? = nil
+        ) -> FinderExtensionStatus {
+            var status = FinderExtensionStatus(appURL: appURL)
+            status.lastFinderRequestAt = lastRequestAt
+            if !checking {
+                status.resolve(systemEnabled: systemEnabled, output: output)
+            }
+            return status
+        }
+
+        let checking = makeStatus(checking: true)
+        let checkingPres = FinderExtensionPresentation(status: checking)
+        XCTAssertEqual(checking.state, .checking)
+        XCTAssertEqual(checkingPres.badgeText, L("正在检查…"))
+        XCTAssertEqual(checkingPres.badgeTone, .plain)
+        XCTAssertNotEqual(checkingPres.badgeTone, .warn)
+        XCTAssertEqual(checkingPres.detailText, L("正在检查 Finder 扩展状态…"))
+        XCTAssertFalse(checkingPres.showsLastRequestRow)
+        XCTAssertFalse(checkingPres.showsInstallLocationNote)
+
+        let awaiting = makeStatus(output: "+    \(extID)(3.3.0)\tID\t2026-12-26\t\(installedAppex)")
+        let awaitingPres = FinderExtensionPresentation(status: awaiting)
+        XCTAssertEqual(awaiting.state, .awaitingFirstRequest)
+        XCTAssertEqual(awaitingPres.badgeText, L("已启用"))
+        XCTAssertEqual(awaitingPres.badgeTone, .ok)
+        XCTAssertEqual(awaitingPres.detailText, L("已启用，在 Finder 中右键文件即可直接使用"))
+        XCTAssertFalse(awaitingPres.showsLastRequestRow)
+        XCTAssertFalse(awaitingPres.showsInstallLocationNote)
+
+        let awaitingOutside = makeStatus(
+            appURL: tempApp,
+            output: "+    \(extID)(3.3.0)\tID\t2026-12-26\t\(tempApp.path)/Contents/PlugIns/MacUnzipFinderExtension.appex"
+        )
+        let awaitingOutsidePres = FinderExtensionPresentation(status: awaitingOutside)
+        XCTAssertEqual(awaitingOutside.state, .awaitingFirstRequest)
+        XCTAssertEqual(awaitingOutsidePres.badgeText, L("已启用"))
+        XCTAssertEqual(awaitingOutsidePres.badgeTone, .ok)
+        XCTAssertTrue(awaitingOutsidePres.showsInstallLocationNote)
+
+        let enabled = makeStatus(lastRequestAt: sampleDate, systemEnabled: true, output: "+    \(extID)(3.3.0)\tID\t2026-12-26\t\(installedAppex)")
+        let enabledPres = FinderExtensionPresentation(status: enabled)
+        XCTAssertEqual(enabled.state, .enabled)
+        XCTAssertEqual(enabledPres.badgeText, L("已启用"))
+        XCTAssertEqual(enabledPres.badgeTone, .ok)
+        XCTAssertTrue(enabledPres.showsLastRequestRow)
+        XCTAssertEqual(enabledPres.lastRequestTimestamp, Format.date(Int64(sampleDate.timeIntervalSince1970)))
+        XCTAssertFalse(enabledPres.showsInstallLocationNote)
+
+        let otherCopy = makeStatus(output: "+    \(extID)(3.3.0)\tID\t2026-12-26\t\(otherAppex)")
+        let otherCopyPres = FinderExtensionPresentation(status: otherCopy)
+        XCTAssertEqual(otherCopy.state, .otherCopyEnabled)
+        XCTAssertEqual(otherCopyPres.badgeText, L("其他副本已启用"))
+        XCTAssertEqual(otherCopyPres.badgeTone, .warn)
+        XCTAssertEqual(otherCopyPres.detailText, L("当前副本未启用，系统当前启用的是另一份副本"))
+        XCTAssertFalse(otherCopyPres.showsLastRequestRow)
+
+        let unavailable = makeStatus(output: nil)
+        let unavailablePres = FinderExtensionPresentation(status: unavailable)
+        XCTAssertEqual(unavailable.state, .disabled)
+        XCTAssertEqual(unavailable.registration, .unavailable)
+        XCTAssertEqual(unavailablePres.badgeText, L("状态未确认"))
+        XCTAssertEqual(unavailablePres.badgeTone, .plain)
+        XCTAssertEqual(unavailablePres.detailText, L("未能确认扩展状态，可在系统设置中核对"))
+
+        for (regName, out) in [
+            ("disabled", "-    \(extID)(3.3.0)\tID\t2026-12-26\t\(installedAppex)"),
+            ("unselected", "     \(extID)(3.3.0)\tID\t2026-12-26\t\(installedAppex)"),
+            ("notRegistered", ""),
+        ] {
+            let off = makeStatus(output: out)
+            let offPres = FinderExtensionPresentation(status: off)
+            XCTAssertEqual(off.state, .disabled, regName)
+            XCTAssertEqual(offPres.badgeText, L("未启用"), regName)
+            XCTAssertEqual(offPres.badgeTone, .warn, regName)
+            XCTAssertEqual(offPres.detailText, L("在系统设置中开启后，即可在 Finder 右键使用"), regName)
+        }
+
+        // Verify English translations and single-line width budget.
+        let enPath = try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj"))
+        let enBundle = try XCTUnwrap(Bundle(path: enPath))
+        let enExpectations: [(String, String, Bool)] = [
+            ("正在检查…", "Checking…", false),
+            ("其他副本已启用", "Enabled Elsewhere", false),
+            ("状态未确认", "Status Unavailable", false),
+            ("正在检查 Finder 扩展状态…", "Checking Finder extension status…", true),
+            ("已启用，在 Finder 中右键文件即可直接使用", "Enabled — right-click files in Finder to use", true),
+            ("当前副本未启用，系统当前启用的是另一份副本", "This copy is off; another copy is enabled.", true),
+            ("未能确认扩展状态，可在系统设置中核对", "Could not confirm status; check System Settings.", true),
+            ("在系统设置中开启后，即可在 Finder 右键使用", "Enable in System Settings to use in Finder.", true),
+        ]
+        for (zh, en, isDetail) in enExpectations {
+            XCTAssertEqual(enBundle.localizedString(forKey: zh, value: nil, table: nil), en)
+            if isDetail {
+                let width = NSHostingView(
+                    rootView: Text(en).font(Theme.caption).fixedSize(horizontal: true, vertical: false)
+                ).fittingSize.width
+                XCTAssertLessThan(width, 440, "English Finder detail text too wide for single line: \(en) (\(width)pt)")
+            }
+        }
+
+        // Render all key states at 820x880 with 3 password book entries in Light & Dark.
+        let filledModel = AppModel(
+            engine: ArchiveEngine(configuration: .ephemeral),
+            passwordBook: PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        )
+        for i in 1...3 {
+            let saved = try filledModel.passwordBook.save(password: "pw-\(i)", label: "Key \(i)")
+            if i == 1 {
+                try filledModel.passwordBook.recordHit(id: saved.id, at: Date(timeIntervalSinceNow: -120))
+            }
+        }
+
+        let cases: [(String, FinderExtensionStatus)] = [
+            ("checking", checking),
+            ("awaitingInstalled", awaiting),
+            ("awaitingOutside", awaitingOutside),
+            ("enabled", enabled),
+            ("otherCopyEnabled", otherCopy),
+            ("unavailable", unavailable),
+            ("disabled", makeStatus(output: "-    \(extID)(3.3.0)\tID\t2026-12-26\t\(installedAppex)")),
+        ]
+        for (label, status) in cases {
+            let expectedPres = FinderExtensionPresentation(status: status)
+            let settingsWin = NSWindow(
+                contentViewController: NSHostingController(
+                    rootView: SettingsView(finderStatusOverride: status).environment(filledModel)
+                )
+            )
+            settingsWin.isReleasedWhenClosed = false
+            settingsWin.setContentSize(SettingsView.defaultSize)
+            settingsWin.orderFront(nil)
+            defer { settingsWin.close() }
+
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                let caseLabel = "Finder-\(label)-\(appearance.rawValue)"
+                settingsWin.appearance = NSAppearance(named: appearance)
+                pumpLayout(settingsWin, duration: 0.25)
+
+                let contentView = try XCTUnwrap(settingsWin.contentView)
+                let contentRect = screenFrame(of: contentView, in: settingsWin)
+                let badgeAnchor = try XCTUnwrap(findView(identifier: "settings.finder.badge", in: contentView), caseLabel)
+                let detailAnchor = try XCTUnwrap(findView(identifier: "settings.finder.detail", in: contentView), caseLabel)
+                XCTAssertEqual(badgeAnchor.accessibilityValue() as? String, expectedPres.badgeText, caseLabel)
+                XCTAssertEqual(detailAnchor.accessibilityValue() as? String, expectedPres.detailAccessibilityValue, caseLabel)
+                let detailRect = screenFrame(of: detailAnchor, in: settingsWin)
+                XCTAssertLessThanOrEqual(detailRect.height, 22.0, "\(caseLabel) detail wrapped: h=\(detailRect.height)")
+
+                let installNote = findView(identifier: "settings.finder.installNote", in: contentView)
+                XCTAssertEqual(installNote != nil, expectedPres.showsInstallLocationNote, caseLabel)
+                try assertSameRowGeom(["settings.finder.refresh", "settings.finder.openSystemSettings"], in: settingsWin, expectedHeight: 34, label: caseLabel)
+
+                let cacheRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.cacheCard", in: contentView)), in: settingsWin)
+                let aboutRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.aboutCard", in: contentView)), in: settingsWin)
+                let resetRect = screenFrame(of: try XCTUnwrap(findView(identifier: "settings.resetDefaultsButton", in: contentView)), in: settingsWin)
+                XCTAssertGreaterThanOrEqual(cacheRect.minY, contentRect.minY + 8.0, "\(caseLabel) cache clipped")
+                XCTAssertGreaterThanOrEqual(aboutRect.minY, contentRect.minY + 8.0, "\(caseLabel) about clipped")
+                XCTAssertGreaterThanOrEqual(resetRect.minY, contentRect.minY + 8.0, "\(caseLabel) reset clipped")
+                XCTAssertLessThanOrEqual(cacheRect.maxY, contentRect.maxY + 0.5, "\(caseLabel) cache top clipped")
+                XCTAssertLessThanOrEqual(aboutRect.maxY, contentRect.maxY + 0.5, "\(caseLabel) about top clipped")
+            }
+        }
+
+        // End-to-end wiring check with real AppModel.refreshFinderExtensionStatus (no override).
+        let previousLastRequest = UserDefaults.standard.object(forKey: FinderExtensionStatus.lastRequestKey)
+        defer {
+            if let previousLastRequest {
+                UserDefaults.standard.set(previousLastRequest, forKey: FinderExtensionStatus.lastRequestKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: FinderExtensionStatus.lastRequestKey)
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: FinderExtensionStatus.lastRequestKey)
+
+        let liveModel = AppModel(
+            engine: ArchiveEngine(configuration: .ephemeral),
+            passwordBook: PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        )
+        let semaphore = DispatchSemaphore(value: 0)
+        let hostAppex = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/PlugIns/MacUnzipFinderExtension.appex").path
+        liveModel.refreshFinderExtensionStatus {
+            _ = semaphore.wait(timeout: .now() + 2)
+            return (false, "+    \(extID)(3.3.0)\tID\t2026-12-26\t\(hostAppex)")
+        }
+
+        let liveWin = NSWindow(
+            contentViewController: NSHostingController(rootView: SettingsView().environment(liveModel))
+        )
+        liveWin.isReleasedWhenClosed = false
+        liveWin.setContentSize(SettingsView.defaultSize)
+        liveWin.orderFront(nil)
+        defer {
+            semaphore.signal()
+            liveWin.close()
+        }
+        pumpLayout(liveWin, duration: 0.2)
+        // Re-trigger delayed query after onAppear triggers default refresh.
+        liveModel.refreshFinderExtensionStatus {
+            _ = semaphore.wait(timeout: .now() + 2)
+            return (false, "+    \(extID)(3.3.0)\tID\t2026-12-26\t\(hostAppex)")
+        }
+        pumpLayout(liveWin, duration: 0.2)
+        let liveContent = try XCTUnwrap(liveWin.contentView)
+        XCTAssertEqual(try XCTUnwrap(findView(identifier: "settings.finder.badge", in: liveContent)).accessibilityValue() as? String, L("正在检查…"))
+        XCTAssertNotEqual(try XCTUnwrap(findView(identifier: "settings.finder.badge", in: liveContent)).accessibilityValue() as? String, L("未启用"))
+
+        semaphore.signal()
+        try await settle { !liveModel.finderExtensionStatus.isChecking }
+        pumpLayout(liveWin, duration: 0.2)
+        XCTAssertEqual(liveModel.finderExtensionStatus.state, .awaitingFirstRequest)
+        XCTAssertEqual(try XCTUnwrap(findView(identifier: "settings.finder.badge", in: liveContent)).accessibilityValue() as? String, L("已启用"))
+        XCTAssertEqual(try XCTUnwrap(findView(identifier: "settings.finder.detail", in: liveContent)).accessibilityValue() as? String, L("已启用，在 Finder 中右键文件即可直接使用"))
     }
 }

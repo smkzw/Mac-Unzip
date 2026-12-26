@@ -208,6 +208,13 @@ final class ThemeTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(cr(checkboxBorder, dataSurface), 3.0, "\(scheme) checkboxBorder on dataSurface")
             XCTAssertGreaterThanOrEqual(cr(checkboxBorder, dataSubtle), 3.0, "\(scheme) checkboxBorder on dataSubtle")
             XCTAssertGreaterThanOrEqual(cr(inkOnAccent, accent), 7.0, "\(scheme) inkOnAccent on accent")
+            let ok = resolvedSRGB("ok", in: scheme)
+            let okSoftOnSurface = compositeSRGB(resolvedSRGB("okSoft", in: scheme), over: dataSurface)
+            let warn = resolvedSRGB("warn", in: scheme)
+            let warnSoftOnSurface = compositeSRGB(resolvedSRGB("warnSoft", in: scheme), over: dataSurface)
+            XCTAssertGreaterThanOrEqual(cr(ink2, dataSubtle), 4.5, "\(scheme) Badge.plain ink2 on dataSubtle")
+            XCTAssertGreaterThanOrEqual(cr(ok, okSoftOnSurface), 4.5, "\(scheme) Badge.ok ok on okSoft/dataSurface")
+            XCTAssertGreaterThanOrEqual(cr(warn, warnSoftOnSurface), 4.5, "\(scheme) Badge.warn warn on warnSoft/dataSurface")
             if isDark {
                 XCTAssertGreaterThanOrEqual(cr(ink2, hexSRGB(0x31343C)), 4.5, "dark ink2 on popover #31343C")
                 XCTAssertGreaterThanOrEqual(cr(disabledInk, hexSRGB(0x3B3C41)), 4.5, "dark disabledInk on toolbar glass #3B3C41")

@@ -925,6 +925,17 @@
         }
       }
     },
+    "其他副本已启用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled Elsewhere"
+          }
+        }
+      }
+    },
     "其余项目完好。压缩包可能在下载或拷贝时出了问题。": {
       "extractionState": "manual",
       "localizations": {
@@ -1057,13 +1068,13 @@
         }
       }
     },
-    "列表": {
+    "列表视图": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "List"
+            "value": "List View"
           }
         }
       }
@@ -1574,13 +1585,13 @@
         }
       }
     },
-    "图标": {
+    "图标视图": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Icons"
+            "value": "Icon View"
           }
         }
       }
@@ -1614,6 +1625,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show Extracted Files in Finder"
+          }
+        }
+      }
+    },
+    "在系统设置中开启后，即可在 Finder 右键使用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable in System Settings to use in Finder."
           }
         }
       }
@@ -1937,17 +1959,6 @@
         }
       }
     },
-    "尚未收到操作": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No action received yet"
-          }
-        }
-      }
-    },
     "展开详情": {
       "extractionState": "manual",
       "localizations": {
@@ -2054,6 +2065,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enabled"
+          }
+        }
+      }
+    },
+    "已启用，在 Finder 中右键文件即可直接使用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled — right-click files in Finder to use"
           }
         }
       }
@@ -2329,6 +2351,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Archive"
+          }
+        }
+      }
+    },
+    "当前副本未启用，系统当前启用的是另一份副本": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This copy is off; another copy is enabled."
           }
         }
       }
@@ -3345,6 +3378,17 @@
         }
       }
     },
+    "未能确认扩展状态，可在系统设置中核对": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not confirm status; check System Settings."
+          }
+        }
+      }
+    },
     "查看 %lld 条明细": {
       "extractionState": "manual",
       "localizations": {
@@ -3528,6 +3572,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Verifying…"
+          }
+        }
+      }
+    },
+    "正在检查 Finder 扩展状态…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking Finder extension status…"
+          }
+        }
+      }
+    },
+    "正在检查…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
           }
         }
       }
@@ -3869,6 +3935,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Version"
+          }
+        }
+      }
+    },
+    "状态未确认": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status Unavailable"
           }
         }
       }

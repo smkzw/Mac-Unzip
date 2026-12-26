@@ -32,10 +32,11 @@ struct RootToolbar: ToolbarContent {
                 ) { mode in
                     Image(systemName: mode == .list ? "list.bullet" : "square.grid.2x2")
                         .font(.system(size: 12.5, weight: .medium))
+                        .accessibilityHidden(true)
                 }
                 .disabled(!session.isReady)
-                .background(ToolbarFrameAnchor(id: "toolbar.viewMode"))
                 .accessibilityIdentifier("toolbar.viewMode")
+                .background(ToolbarFrameAnchor(id: "toolbar.viewMode").accessibilityHidden(true))
                 .padding(.trailing, 8)
             }
             .sharedBackgroundVisibility(.hidden)
@@ -110,7 +111,7 @@ struct RootToolbar: ToolbarContent {
     }
 
     private static func modeName(_ mode: ViewMode) -> String {
-        mode == .list ? L("列表") : L("图标")
+        mode == .list ? L("列表视图") : L("图标视图")
     }
 }
 
@@ -999,19 +1000,24 @@ struct ToolbarFrameAnchor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> AnchorView {
         let view = AnchorView()
-        view.setAccessibilityIdentifier(id)
-        view.setAccessibilityValue(value)
+        view.anchorID = id
+        view.anchorValue = value
         return view
     }
 
     func updateNSView(_ view: AnchorView, context: Context) {
-        view.setAccessibilityIdentifier(id)
-        view.setAccessibilityValue(value)
+        view.anchorID = id
+        view.anchorValue = value
     }
 
     final class AnchorView: NSView {
+        var anchorID: String = ""
+        var anchorValue: String? = nil
         override var isOpaque: Bool { false }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func isAccessibilityElement() -> Bool { false }
+        override func accessibilityIdentifier() -> String { anchorID }
+        override func accessibilityValue() -> Any? { anchorValue }
     }
 }
 
