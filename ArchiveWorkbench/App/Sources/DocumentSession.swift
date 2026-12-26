@@ -1286,6 +1286,41 @@ final class DocumentSession: Redacted {
         return archive?.protectionCapability
     }
 
+    var isPasswordVerifiedForProtection: Bool { passwordVerified }
+
+    var protectionMenuTitle: String {
+        if let info, info.format.isEditable, !isNested, info.volumeCount == 1 {
+            return info.needsPassword ? L("修改或取消密码…") : L("加密此压缩包…")
+        }
+        return L("另存为加密压缩包…")
+    }
+
+    func verifyAndAdoptPassword(_ key: SecurePassword) async throws {
+        guard let current = archive else { throw ArchiveError.sourceChanged }
+        let reopened = try await current.reopened(password: key)
+        guard reopened.info.version == current.info.version else { throw ArchiveError.sourceChanged }
+        try await reopened.validatePassword(selection: nil)
+        archive = reopened
+        password = key
+        passwordVersion += 1
+        passwordVerified = true
+        archivePasswordVersion = passwordVersion
+    }
+
+    func tryUnlockCurrentWithBook() async -> Bool {
+        guard let current = archive else { return false }
+        guard let (opened, label) = try? await app.passwordBook.open(url, engine: app.engine, password: nil, encoding: encoding),
+              opened.info.version == current.info.version,
+              let key = opened.password else { return false }
+        archive = opened
+        password = key
+        passwordVersion += 1
+        passwordVerified = true
+        archivePasswordVersion = passwordVersion
+        autoUnlockedLabel = label
+        return true
+    }
+
     func rebuildProtection(_ request: ProtectionRequest, saveToPasswordBook: Bool = false, label: String = "") {
         guard canOperate else { return }
         if case .replaceOriginal = request.destination, isNested { return }

@@ -61,7 +61,7 @@ struct FloatingTaskOverlay: View {
 
             if let job = model.zipTask {
                 TaskCapsuleCard(
-                    title: L("正在压缩为 ZIP…"), subtitle: job.name, fraction: job.fraction,
+                    title: job.format == .sevenZip ? L("正在压缩为 7Z…") : L("正在压缩为 ZIP…"), subtitle: job.name, fraction: job.fraction,
                     completedItems: 0, totalItems: 0, completedBytes: 0, totalBytes: 0,
                     bytesPerSecond: nil, remainingSeconds: nil, destination: job.folder,
                     isEstimated: true, expanded: expandedTaskIDs.contains(job.id),
@@ -415,7 +415,7 @@ private struct TaskCapsuleCard: View {
     }
 }
 
-private struct ProgressRing: View {
+struct ProgressRing: View {
     let fraction: Double?
     @State private var spinning = false
 

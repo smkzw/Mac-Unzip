@@ -46,6 +46,8 @@ private struct MacUnzipCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            Button("新建标签页") { model.newHomeTab() }
+                .keyboardShortcut("t", modifiers: .command)
             Button("打开压缩包…") { model.chooseArchives() }
                 .keyboardShortcut("o", modifiers: .command)
             Button("新建压缩包…") { model.createArchive() }
@@ -61,38 +63,112 @@ private struct MacUnzipCommands: Commands {
             Divider()
             Button("快速解压到压缩包所在目录") {
                 guard !AppModel.shouldSuppressArchiveShortcut() else { return }
-                model.current?.extractBesideArchive()
+                if let session = model.current {
+                    session.extractBesideArchive()
+                } else if model.currentBrowser?.selectedRows.isEmpty == false,
+                          model.currentBrowser?.selectedRows.allSatisfy(\.isArchive) == true {
+                    Task { await model.performLocalAction(.extractHere) }
+                }
             }
             .keyboardShortcut("e", modifiers: [.command, .option])
-            .disabled(model.current?.canExtractCurrentScope != true)
+            .disabled(model.current?.canExtractCurrentScope != true &&
+                      !(model.currentBrowser?.selectedRows.isEmpty == false && model.currentBrowser?.selectedRows.allSatisfy(\.isArchive) == true))
             Button("解压到指定文件夹…") {
                 guard !AppModel.shouldSuppressArchiveShortcut() else { return }
-                model.current?.extractElsewhere()
+                if let session = model.current {
+                    session.extractElsewhere()
+                } else if model.currentBrowser?.selectedRows.isEmpty == false,
+                          model.currentBrowser?.selectedRows.allSatisfy(\.isArchive) == true {
+                    Task { await model.performLocalAction(.extractTo) }
+                }
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(model.current?.canExtractCurrentScope != true)
+            .disabled(model.current?.canExtractCurrentScope != true &&
+                      !(model.currentBrowser?.selectedRows.isEmpty == false && model.currentBrowser?.selectedRows.allSatisfy(\.isArchive) == true))
             Button("校验完整性…") { model.current?.verify() }
                 .disabled(model.current?.canOperate != true)
             Button("添加到压缩包…") { model.current?.chooseFilesToAdd() }
                 .disabled(model.current?.canEdit != true)
+            Button(model.currentProtectionMenuTitle) {
+                guard !AppModel.shouldSuppressArchiveShortcut() else { return }
+                model.invokeCurrentProtectionCommand()
+            }
+            .keyboardShortcut("l", modifiers: [.command, .control])
+            .disabled(!model.canInvokeProtectionCommand)
         }
         CommandGroup(after: .textEditing) {
-            Button("搜索") { NotificationCenter.default.post(name: .macUnzipFocusSearch, object: nil) }
-                .keyboardShortcut("f", modifiers: .command)
-                .disabled(model.current?.isReady != true)
+            Button(model.currentBrowser != nil ? L("筛选当前文件夹") : L("搜索")) {
+                NotificationCenter.default.post(name: .macUnzipFocusSearch, object: nil)
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .disabled(model.current?.isReady != true && model.currentBrowser == nil)
         }
         CommandGroup(after: .toolbar) {
             Button("切换浅色与深色外观") { model.toggleAppearance() }
             Button("跟随系统外观") { model.setAppearance(.system) }
             Divider()
-            Button("显示或隐藏预览面板") { model.current?.toggleInspector() }
-                .keyboardShortcut("p", modifiers: [.command, .option])
-                .disabled(model.current == nil || model.current?.lock != nil)
+            Button(model.sidebar.isVisible ? L("隐藏边栏") : L("显示边栏")) {
+                guard !AppModel.shouldSuppressArchiveShortcut() else { return }
+                let width = MainAppWindow.document?.contentLayoutRect.width ?? 1120
+                withAnimation(.snappy(duration: 0.2)) { model.toggleSidebar(windowWidth: width) }
+            }
+            .keyboardShortcut("s", modifiers: [.command, .option])
+            Button(model.alwaysShowTabBar ? L("隐藏标签栏") : L("显示标签栏")) {
+                guard !AppModel.shouldSuppressArchiveShortcut() else { return }
+                model.alwaysShowTabBar.toggle()
+            }
+            .keyboardShortcut("t", modifiers: [.command, .shift])
+            .disabled(model.tabs.count > 1)
+            Button("显示或隐藏预览面板") {
+                if let session = model.current { session.toggleInspector() }
+                else if let browser = model.currentBrowser { browser.toggleInspector() }
+            }
+            .keyboardShortcut("p", modifiers: [.command, .option])
+            .disabled((model.current == nil || model.current?.lock != nil) && model.currentBrowser == nil)
+            Divider()
+            Button("刷新当前文件夹") {
+                guard !AppModel.shouldSuppressArchiveShortcut() else { return }
+                model.currentBrowser?.reload()
+            }
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(model.currentBrowser == nil)
+            Button("显示隐藏文件") {
+                guard !AppModel.shouldSuppressArchiveShortcut() else { return }
+                model.currentBrowser?.showHiddenFiles.toggle()
+            }
+            .keyboardShortcut(".", modifiers: [.command, .shift])
+            .disabled(model.currentBrowser == nil)
+            Divider()
+            Button("后退") {
+                guard !AppModel.shouldSuppressArchiveShortcut() else { return }
+                if let session = model.current { session.goBack() }
+                else { model.currentBrowser?.goBack() }
+            }
+            .keyboardShortcut("[", modifiers: .command)
+            .disabled(model.current?.canGoBack != true && model.currentBrowser?.canGoBack != true)
+            Button("前进") {
+                guard !AppModel.shouldSuppressArchiveShortcut() else { return }
+                if let session = model.current { session.goForward() }
+                else { model.currentBrowser?.goForward() }
+            }
+            .keyboardShortcut("]", modifiers: .command)
+            .disabled(model.current?.canGoForward != true && model.currentBrowser?.canGoForward != true)
             Divider()
             Button("下一个标签页") { model.step(1) }
                 .keyboardShortcut("]", modifiers: [.command, .shift])
+                .disabled(model.tabs.count < 2)
             Button("上一个标签页") { model.step(-1) }
                 .keyboardShortcut("[", modifiers: [.command, .shift])
+                .disabled(model.tabs.count < 2)
+            ForEach(1..<10, id: \.self) { index in
+                Button(L("切换到第 %lld 个标签页", index)) {
+                    guard !AppModel.shouldSuppressArchiveShortcut() else { return }
+                    if index == 9 { model.selectTab(at: model.tabs.count - 1) }
+                    else { model.selectTab(at: index - 1) }
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(index)")), modifiers: .command)
+                .disabled(model.tabs.count < 2 || (index != 9 && index > model.tabs.count))
+            }
         }
     }
 }
@@ -320,6 +396,41 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
                 else if flag == "gallery" || flag == "grid" { model.current?.viewMode = .grid }
                 else if flag == "show-welcome" { model.showWelcome() }
                 else if flag == "select-last-tab" { model.current = model.sessions.last }
+                else if flag == "sidebar=show" { model.sidebar.userVisible = true }
+                else if flag == "sidebar=hide" { model.sidebar.userVisible = false }
+                else if flag.hasPrefix("select-tab="), let idx = Int(flag.dropFirst(11)) {
+                    model.selectTab(at: idx)
+                } else if flag.hasPrefix("open-folder=") {
+                    let folderPath = String(flag.dropFirst(12))
+                    let folderURL = URL(fileURLWithPath: folderPath, isDirectory: true)
+                    model.openFolderInWorkspace(folderURL)
+                    if let browser = model.currentBrowser {
+                        for _ in 0..<80 where browser.phase != .ready {
+                            try? await Task.sleep(for: .milliseconds(40))
+                        }
+                    }
+                } else if flag == "local-filter=archives" {
+                    model.currentBrowser?.filter = .archivesOnly
+                } else if flag.hasPrefix("local-select="), let browser = model.currentBrowser {
+                    let needle = String(flag.dropFirst(13))
+                    for _ in 0..<40 where browser.phase != .ready {
+                        try? await Task.sleep(for: .milliseconds(40))
+                    }
+                    if let row = browser.rows.first(where: { $0.name.contains(needle) }) {
+                        browser.selection = [row.id]
+                    }
+                } else if flag == "local-preview" {
+                    model.currentBrowser?.showsPreview = true
+                } else if flag == "open-password-sheet" {
+                    if let session = model.current {
+                        for _ in 0..<60 where !session.canOperate {
+                            try? await Task.sleep(for: .milliseconds(40))
+                        }
+                        model.presentProtectionSheet(for: session)
+                    } else if let browser = model.currentBrowser, let row = browser.selectedRows.first, row.isArchive {
+                        model.presentLocalProtectionSheet(for: row.url)
+                    }
+                }
                 else if flag == "conflict-real" {
                     let item = ConflictDisplay(
                         sourceName: "01_Clinical_Protocol_V5.2.pdf",
@@ -684,25 +795,41 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var model = model
-        VStack(spacing: 0) {
-            if model.current != nil || model.sessions.count >= 2 {
-                Rule()
+        HStack(spacing: 0) {
+            if model.sidebar.isVisible {
+                SidebarView(sidebar: model.sidebar)
+                    .frame(width: model.sidebar.displayWidth)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                SidebarResizeDivider(sidebar: model.sidebar)
+                    .zIndex(2)
             }
-            if model.showsTabBar {
-                MinimalTabStrip()
-                    .layoutPriority(1)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                Rule()
-            }
-            if let current = model.current {
-                DocumentView(session: current)
-                    .id(current.id)
-            } else if let browser = model.currentBrowser {
-                List(browser.rows) { row in
-                    Text(row.name).onTapGesture(count: 2) { model.openLocalRow(row) }
+            VStack(spacing: 0) {
+                if model.showsTabBar {
+                    Rule()
+                    WorkspaceTabBar()
+                        .layoutPriority(1)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    Rule()
+                } else if model.current != nil || model.currentBrowser != nil {
+                    Rule()
                 }
-            } else {
-                WelcomeView()
+                if let current = model.current {
+                    DocumentView(session: current)
+                        .id(current.id)
+                } else if let browser = model.currentBrowser {
+                    LocalFolderView(browser: browser)
+                        .id(browser.id)
+                } else {
+                    WelcomeView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                Theme.canvas.ignoresSafeArea(.container, edges: .top)
+            }
+            .overlay(alignment: .bottom) {
+                FloatingTaskOverlay()
+                    .padding(.bottom, (model.current != nil || model.currentBrowser != nil) ? Theme.statusBarHeight + 14 : 18)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -710,11 +837,7 @@ struct RootView: View {
             WindowDropAdapter(model: model)
         }
         .overlay {
-            DropShieldOverlay(state: model.dropOverlay, hasStatusBar: model.current != nil)
-        }
-        .overlay(alignment: .bottom) {
-            FloatingTaskOverlay()
-                .padding(.bottom, model.current != nil ? Theme.statusBarHeight + 14 : 18)
+            DropShieldOverlay(state: model.dropOverlay, hasStatusBar: model.current != nil || model.currentBrowser != nil)
         }
         .overlay {
             #if DEBUG
@@ -731,7 +854,8 @@ struct RootView: View {
             }
             #endif
         }
-        .animation(.snappy(duration: 0.22), value: model.sessions.count >= 2)
+        .animation(.snappy(duration: 0.22), value: model.showsTabBar)
+        .animation(.snappy(duration: 0.20), value: model.sidebar.isVisible)
         .animation(.snappy(duration: 0.24), value: model.toast == nil)
         .foregroundStyle(Theme.ink)
         .buttonStyle(SecondaryButtonStyle())
@@ -759,6 +883,9 @@ struct RootView: View {
         .onAppear { model.currentBrowser?.setActive(true) }
         .onChange(of: windowWidth < 960) { _, _ in relayoutToolbar() }
         .onChange(of: windowWidth < 1080) { _, _ in relayoutToolbar() }
+        .onChange(of: windowWidth < 1160) { _, _ in relayoutToolbar() }
+        .onChange(of: model.sidebar.isVisible) { _, _ in relayoutToolbar() }
+        .onChange(of: model.sidebar.width) { _, _ in relayoutToolbar() }
         .onReceive(NotificationCenter.default.publisher(for: .macUnzipRelayoutToolbar)) { _ in relayoutToolbar() }
         .sheet(item: $model.prompt, onDismiss: {
             MacUnzipAppDelegate.shared?.windowReady()

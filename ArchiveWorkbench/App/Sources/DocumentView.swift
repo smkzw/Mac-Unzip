@@ -281,6 +281,42 @@ struct BottomStatusBar: View {
 
             Spacer(minLength: 8)
 
+            if session.info?.needsPassword == true {
+                Button {
+                    model.presentProtectionSheet(for: session)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text(L("已加密"))
+                            .font(Theme.micro.weight(.medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(session.canOperate ? Theme.warn : Theme.disabledInk)
+                    .padding(.horizontal, 7)
+                    .frame(height: 20)
+                    .background(session.canOperate ? Theme.warnSoft : Theme.disabledFill, in: .capsule)
+                    .overlay(
+                        Capsule().strokeBorder(
+                            session.canOperate ? Theme.warnLine : Theme.disabledBorder,
+                            lineWidth: 0.75
+                        )
+                    )
+                }
+                .buttonStyle(FlatNoDimButtonStyle())
+                .disabled(!session.canOperate)
+                .fixedSize(horizontal: true, vertical: false)
+                .help(L("点击修改或移除密码"))
+                .contextMenu {
+                    Button(session.protectionMenuTitle) { model.presentProtectionSheet(for: session) }
+                        .disabled(!session.canOperate)
+                    Divider()
+                    Button(L("在 Finder 中显示压缩包")) { model.reveal(session.url) }
+                }
+                .background(ToolbarFrameAnchor(id: "statusBar.encryptedPill"))
+                .accessibilityIdentifier("statusBar.encryptedPill")
+            }
+
             if let safety = safetyPresentation {
                 Button {
                     session.isRiskPopoverPresented.toggle()
@@ -424,21 +460,29 @@ private struct PathSegmentButtonStyle: ButtonStyle {
 
 /// Invisible `8pt` resize zone centered on the `1px` hairline divider between List and Inspector.
 /// On hover or drag, reveals a gentle `2×32pt` rounded luminous amber micro-grip handle.
-private struct PaneHandle: NSViewRepresentable {
+struct PaneHandle: NSViewRepresentable {
+    var onBegan: (() -> Void)? = nil
+    var onEnded: (() -> Void)? = nil
     let resize: (CGFloat) -> Void
 
     func makeNSView(context: Context) -> Handle {
         let handle = Handle()
         handle.resize = resize
+        handle.onBegan = onBegan
+        handle.onEnded = onEnded
         return handle
     }
 
     func updateNSView(_ handle: Handle, context: Context) {
         handle.resize = resize
+        handle.onBegan = onBegan
+        handle.onEnded = onEnded
     }
 
     final class Handle: NSView {
         var resize: ((CGFloat) -> Void)?
+        var onBegan: (() -> Void)?
+        var onEnded: (() -> Void)?
         private var lastX: CGFloat = 0
         private var dragging = false
         private var hovering = false
@@ -484,6 +528,7 @@ private struct PaneHandle: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) {
             dragging = true
             lastX = event.locationInWindow.x
+            onBegan?()
             needsDisplay = true
         }
 
@@ -495,6 +540,7 @@ private struct PaneHandle: NSViewRepresentable {
 
         override func mouseUp(with event: NSEvent) {
             dragging = false
+            onEnded?()
             needsDisplay = true
         }
     }

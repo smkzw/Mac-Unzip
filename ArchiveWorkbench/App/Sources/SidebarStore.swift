@@ -37,6 +37,7 @@ final class SidebarStore {
     private(set) var errors: [URL:String] = [:]
     private(set) var revealed: URL?
     private(set) var autoCollapsed = true
+    private(set) var manualNarrowOverride = false
     var userVisible = AppPreferences.sidebarUserVisible { didSet { AppPreferences.sidebarUserVisible = userVisible } }
     private var storedWidth = AppPreferences.sidebarWidth
     var width: CGFloat {
@@ -46,15 +47,38 @@ final class SidebarStore {
             AppPreferences.sidebarWidth = storedWidth
         }
     }
+    var displayWidth: CGFloat { autoCollapsed ? min(width, 196) : width }
+    static let bootVolumeName: String = FileManager.default.displayName(atPath: "/")
+
     func reset() {
         userVisible = true
+        manualNarrowOverride = false
         width = 224
         custom = []
     }
-    var isVisible: Bool { userVisible && !autoCollapsed }
+    var isVisible: Bool { autoCollapsed ? manualNarrowOverride : userVisible }
     func updateWindowWidth(_ points: CGFloat) {
-        if points < 960 { autoCollapsed = true }
-        if points >= 1000 { autoCollapsed = false }
+        if points < 960, !autoCollapsed {
+            autoCollapsed = true
+            manualNarrowOverride = false
+        } else if points >= 1000 {
+            autoCollapsed = false
+            manualNarrowOverride = false
+        }
+    }
+    func toggle() {
+        if autoCollapsed {
+            manualNarrowOverride.toggle()
+        } else {
+            userVisible.toggle()
+        }
+    }
+    func collapseByDrag() {
+        if autoCollapsed {
+            manualNarrowOverride = false
+        } else {
+            userVisible = false
+        }
     }
     @ObservationIgnored var onUnmount: ((URL) -> Void)?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []

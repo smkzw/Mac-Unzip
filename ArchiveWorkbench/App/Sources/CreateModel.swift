@@ -39,7 +39,7 @@ final class CreateModel: Identifiable, Redacted {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var sizeTask: Task<Void, Never>?
 
-    init(inputs: [URL], in app: AppModel, format: CreationRequest.Format? = nil) {
+    init(inputs: [URL], in app: AppModel, format: CreationRequest.Format? = nil, folder: URL? = nil) {
         self.app = app
         let sorted = inputs.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         self.inputs = sorted
@@ -49,7 +49,7 @@ final class CreateModel: Identifiable, Redacted {
         level = UserDefaults.standard.object(forKey: AppPreferences.Key.createLevel) as? Int ?? 5
         hideNames = UserDefaults.standard.object(forKey: AppPreferences.Key.createEncryptNames) as? Bool ?? true
         name = Self.suggestedName(for: sorted)
-        folder = sorted.first?.deletingLastPathComponent() ?? FileManager.default.homeDirectoryForCurrentUser
+        self.folder = folder ?? sorted.first?.deletingLastPathComponent() ?? FileManager.default.homeDirectoryForCurrentUser
         measureInputs()
     }
 

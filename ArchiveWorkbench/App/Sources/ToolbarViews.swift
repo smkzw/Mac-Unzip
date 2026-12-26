@@ -11,9 +11,12 @@ struct RootToolbar: ToolbarContent {
     var body: some ToolbarContent {
         if let session = model.current {
             ToolbarItem(placement: .navigation) {
-                HStack(spacing: 8) {
-                    NavPillGroup(session: session)
-                    ArchiveTitleMenu(session: session, maxTitleWidth: titleMaxWidth)
+                HStack(spacing: 0) {
+                    SidebarNavigationPrefix(windowWidth: windowWidth)
+                    HStack(spacing: 8) {
+                        NavPillGroup(session: session)
+                        ArchiveTitleMenu(session: session, maxTitleWidth: titleMaxWidth)
+                    }
                 }
             }
             .sharedBackgroundVisibility(.hidden)
@@ -41,19 +44,11 @@ struct RootToolbar: ToolbarContent {
             }
             .sharedBackgroundVisibility(.hidden)
 
-            if windowWidth > 0, windowWidth < 960 {
-                ToolbarItem(placement: .primaryAction) {
-                    ToolbarSearchCapsule(session: session, windowWidth: windowWidth)
-                        .padding(.trailing, 8)
-                }
-                .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .primaryAction) {
-                    ToolbarSearchCapsule(session: session, windowWidth: windowWidth)
-                        .padding(.trailing, 8)
-                }
-                .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .primaryAction) {
+                ToolbarSearchCapsule(session: session, windowWidth: windowWidth)
+                    .padding(.trailing, 8)
             }
+            .sharedBackgroundVisibility(.hidden)
 
             ToolbarItem(placement: .primaryAction) {
                 HStack(spacing: 0) {
@@ -65,9 +60,62 @@ struct RootToolbar: ToolbarContent {
                 .fixedSize()
             }
             .sharedBackgroundVisibility(.hidden)
+        } else if let browser = model.currentBrowser {
+            ToolbarItem(placement: .navigation) {
+                HStack(spacing: 0) {
+                    SidebarNavigationPrefix(windowWidth: windowWidth)
+                    HStack(spacing: 8) {
+                        LocalNavPillGroup(browser: browser)
+                        LocalTitleMenu(browser: browser, maxTitleWidth: titleMaxWidth)
+                    }
+                }
+            }
+            .sharedBackgroundVisibility(.hidden)
+
+            ToolbarSpacer(.flexible)
+
+            ToolbarItem(placement: .primaryAction) {
+                ToolbarSegmented(
+                    selection: Binding(
+                        get: { browser.viewMode },
+                        set: { browser.viewMode = $0 }
+                    ),
+                    choices: [ViewMode.list, .grid],
+                    name: Self.modeName,
+                    anchorID: { $0 == .list ? "toolbar.viewMode.list" : "toolbar.viewMode.grid" }
+                ) { mode in
+                    Image(systemName: mode == .list ? "list.bullet" : "square.grid.2x2")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .accessibilityHidden(true)
+                }
+                .accessibilityIdentifier("toolbar.viewMode")
+                .background(ToolbarFrameAnchor(id: "toolbar.viewMode").accessibilityHidden(true))
+                .padding(.trailing, 8)
+            }
+            .sharedBackgroundVisibility(.hidden)
+
+            ToolbarItem(placement: .primaryAction) {
+                LocalSearchCapsule(browser: browser, windowWidth: windowWidth)
+                    .padding(.trailing, 8)
+            }
+            .sharedBackgroundVisibility(.hidden)
+
+            ToolbarItem(placement: .primaryAction) {
+                HStack(spacing: 0) {
+                    LocalUtilityGroup(browser: browser)
+                    Color.clear.frame(width: 14, height: 1)
+                    LocalPrimaryCTA(browser: browser, windowWidth: windowWidth)
+                }
+                .padding(.trailing, 4)
+                .fixedSize()
+            }
+            .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: .navigation) {
-                Brand()
+                HStack(spacing: 0) {
+                    SidebarNavigationPrefix(windowWidth: windowWidth)
+                    Brand()
+                }
             }
             .sharedBackgroundVisibility(.hidden)
 
@@ -75,22 +123,6 @@ struct RootToolbar: ToolbarContent {
 
             ToolbarItem(placement: .primaryAction) {
                 HStack(spacing: 8) {
-                    if let last = model.mostRecentSession {
-                        Button {
-                            model.current = last
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "doc.zipper")
-                                    .font(.system(size: 12, weight: .medium))
-                                Text(last.name)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .frame(maxWidth: 160)
-                            }
-                        }
-                        .buttonStyle(ToolbarCapsuleButtonStyle())
-                        .help(last.url.path)
-                    }
                     AppearanceToolbarButton(standalone: true)
                     Button(L("批量解压…")) { model.chooseToExtract() }
                         .buttonStyle(ToolbarCapsuleButtonStyle())
@@ -103,15 +135,94 @@ struct RootToolbar: ToolbarContent {
         }
     }
 
-
     private var titleMaxWidth: CGFloat {
-        if windowWidth > 0, windowWidth < 960 { return 108 }
-        if windowWidth > 0, windowWidth < 1080 { return 172 }
+        if windowWidth > 0, windowWidth < 960 { return 84 }
+        if windowWidth > 0, windowWidth < 1160 { return 148 }
         return 220
     }
 
     private static func modeName(_ mode: ViewMode) -> String {
         mode == .list ? L("列表视图") : L("图标视图")
+    }
+}
+
+/// Positions the `30×30pt` sidebar toggle either at the sidebar's top-right edge (expanded)
+/// or immediately after the macOS traffic lights (collapsed).
+private struct SidebarNavigationPrefix: View {
+    @Environment(AppModel.self) private var model
+    let windowWidth: CGFloat
+    @State private var navOriginX: CGFloat = 82
+
+    var body: some View {
+        let expanded = model.sidebar.isVisible
+        let leadingSpacer = expanded ? max(0, model.sidebar.displayWidth - 40 - navOriginX) : 0
+        let trailingGap: CGFloat = expanded ? 22 : 8
+
+        HStack(spacing: 0) {
+            if leadingSpacer > 0 {
+                Color.clear.frame(width: leadingSpacer, height: 1)
+            }
+            Button {
+                withAnimation(.snappy(duration: 0.2)) {
+                    model.toggleSidebar(windowWidth: windowWidth)
+                }
+            } label: {
+                Image(systemName: "sidebar.left")
+            }
+            .buttonStyle(ToolbarCircleIconButtonStyle())
+            .help(expanded ? L("隐藏边栏") : L("显示边栏"))
+            .accessibilityLabel(expanded ? L("隐藏边栏") : L("显示边栏"))
+            .background(ToolbarFrameAnchor(id: "toolbar.sidebarToggle"))
+            .accessibilityIdentifier("toolbar.sidebarToggle")
+
+            Color.clear.frame(width: trailingGap, height: 1)
+        }
+        .background(NavigationOriginProbe(originX: $navOriginX))
+    }
+}
+
+private struct NavigationOriginProbe: NSViewRepresentable {
+    @Binding var originX: CGFloat
+
+    func makeNSView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.onChange = { next in
+            let clamped = min(100, max(68, next))
+            if abs(originX - clamped) > 0.5 {
+                Task { @MainActor in originX = clamped }
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ view: ProbeView, context: Context) {
+        view.onChange = { next in
+            let clamped = min(100, max(68, next))
+            if abs(originX - clamped) > 0.5 {
+                Task { @MainActor in originX = clamped }
+            }
+        }
+        view.report()
+    }
+
+    final class ProbeView: NSView {
+        var onChange: ((CGFloat) -> Void)?
+        override var isOpaque: Bool { false }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func isAccessibilityElement() -> Bool { false }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in self?.report() }
+        }
+        override func layout() {
+            super.layout()
+            report()
+        }
+        func report() {
+            guard window != nil else { return }
+            let minX = convert(bounds, to: nil).minX
+            if minX > 0 { onChange?(minX) }
+        }
     }
 }
 
@@ -233,6 +344,8 @@ private struct ArchiveTitleMenu: View {
                 }
             }
             Divider()
+            Button(session.protectionMenuTitle) { model.presentProtectionSheet(for: session) }
+                .disabled(!session.canOperate)
             Button(L("在 Finder 中显示压缩包")) { model.reveal(session.url) }
             Button(L("拷贝压缩包路径")) {
                 ArchiveContextMenuBuilder.copyToPasteboard(session.url.path)
@@ -264,6 +377,9 @@ private struct ArchiveTitleMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .contextMenu {
+            Button(session.protectionMenuTitle) { model.presentProtectionSheet(for: session) }
+                .disabled(!session.canOperate)
+            Divider()
             Button(L("在 Finder 中显示压缩包")) { model.reveal(session.url) }
             Button(L("拷贝压缩包路径")) {
                 ArchiveContextMenuBuilder.copyToPasteboard(session.url.path)
@@ -288,7 +404,7 @@ private struct ToolbarSearchCapsule: View {
     private var showField: Bool { !isCollapsedWidth || expanded || !session.searchText.isEmpty || focused }
     private var fieldWidth: CGFloat {
         if windowWidth > 0, windowWidth < 960 { return 148 }
-        if windowWidth > 0, windowWidth < 1080 { return 140 }
+        if windowWidth > 0, windowWidth < 1160 { return 148 }
         return 184
     }
 
@@ -404,6 +520,8 @@ private struct ToolbarUtilityGroup: View {
                     get: { !model.hideSystemJunkInBrowser },
                     set: { model.hideSystemJunkInBrowser = !$0 }
                 ))
+                Button(session.protectionMenuTitle) { model.presentProtectionSheet(for: session) }
+                    .disabled(!session.canOperate)
                 Button(L("校验完整性…")) { session.verify() }
                     .disabled(!session.canOperate)
             }
@@ -518,8 +636,8 @@ struct SplitExtractCTA: View {
     @State private var pressingMain = false
 
     private var maxLabelWidth: CGFloat {
-        if windowWidth > 0, windowWidth < 960 { return 132 }
-        if windowWidth > 0, windowWidth < 1080 { return 168 }
+        if windowWidth > 0, windowWidth < 960 { return 120 }
+        if windowWidth > 0, windowWidth < 1160 { return 156 }
         return 220
     }
 
@@ -993,6 +1111,431 @@ struct SplitExtractMenuButton: NSViewRepresentable {
     }
 }
 
+// MARK: - Local Folder Toolbar Controls
+
+private struct LocalNavPillGroup: View {
+    @Bindable var browser: LocalBrowserSession
+
+    var body: some View {
+        HStack(spacing: 1) {
+            Button { browser.goBack() } label: {
+                Image(systemName: "chevron.backward")
+            }
+            .buttonStyle(ToolbarIconButtonStyle())
+            .disabled(!browser.canGoBack)
+            .accessibilityLabel(L("后退"))
+            .help(L("后退"))
+
+            Button { browser.goForward() } label: {
+                Image(systemName: "chevron.forward")
+            }
+            .buttonStyle(ToolbarIconButtonStyle())
+            .disabled(!browser.canGoForward)
+            .accessibilityLabel(L("前进"))
+            .help(L("前进"))
+
+            Button { browser.goUp() } label: {
+                Image(systemName: "chevron.up")
+            }
+            .buttonStyle(ToolbarIconButtonStyle())
+            .disabled(!browser.canGoUp)
+            .accessibilityLabel(L("上一层"))
+            .help(L("上一层"))
+        }
+        .padding(.horizontal, 3)
+        .toolbarGlassCapsule()
+        .background(ToolbarFrameAnchor(id: "toolbar.navGroup"))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("toolbar.navGroup")
+    }
+}
+
+private struct LocalTitleMenu: View {
+    @Environment(AppModel.self) private var model
+    @Bindable var browser: LocalBrowserSession
+    let maxTitleWidth: CGFloat
+    @State private var hovering = false
+
+    private var title: String {
+        browser.directory.path == "/" ? SidebarStore.bootVolumeName : browser.directory.lastPathComponent
+    }
+
+    var body: some View {
+        Menu {
+            Button(L("刷新")) { browser.reload() }
+            Button(L("在此新建压缩包…")) { model.createArchive(inputs: [], folder: browser.directory) }
+            Divider()
+            Button(L("在 Finder 中打开当前文件夹")) { model.reveal(browser.directory) }
+            Button(L("拷贝路径")) { ArchiveContextMenuBuilder.copyToPasteboard(browser.directory.path) }
+            if model.sidebar.custom.contains(browser.directory.path) {
+                Divider()
+                Button(L("从常用位置移除")) { model.sidebar.removeFavorite(browser.directory) }
+            } else if !model.sidebar.favorites.contains(where: { $0.id == browser.directory.path }) {
+                Divider()
+                Button(L("添加到常用位置")) { model.sidebar.addFavorite(browser.directory) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: browser.directory.path == "/" ? "internaldrive" : "folder.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.textAccent)
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(hovering ? Theme.ink : Theme.ink.opacity(0.92))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: maxTitleWidth, alignment: .leading)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.ink3)
+            }
+            .padding(.horizontal, 11)
+            .toolbarGlassCapsule()
+            .contentShape(.capsule)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .help(browser.directory.path)
+        .accessibilityIdentifier("toolbar.folderTitle")
+    }
+}
+
+private struct LocalSearchCapsule: View {
+    @Bindable var browser: LocalBrowserSession
+    let windowWidth: CGFloat
+    @FocusState private var focused: Bool
+    @State private var expanded = false
+
+    private var isCollapsedWidth: Bool { windowWidth > 0 && windowWidth < 960 }
+    private var showField: Bool { !isCollapsedWidth || expanded || !browser.searchText.isEmpty || focused }
+    private var fieldWidth: CGFloat {
+        if windowWidth > 0, windowWidth < 1160 { return 148 }
+        return 184
+    }
+
+    var body: some View {
+        Group {
+            if showField {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(focused ? Theme.textAccent : Theme.ink3)
+                    TextField("", text: $browser.searchText, prompt: Text(L("筛选当前文件夹")).foregroundStyle(Theme.ink3))
+                        .accessibilityLabel(L("筛选当前文件夹"))
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .focused($focused)
+                        .focusEffectDisabled()
+                        .onExitCommand {
+                            browser.searchText = ""
+                            focused = false
+                            expanded = false
+                        }
+                    if !browser.searchText.isEmpty {
+                        Button { browser.searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Theme.ink3)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L("清除"))
+                    }
+                }
+                .padding(.horizontal, 11)
+                .frame(width: fieldWidth)
+                .toolbarGlassCapsule()
+                .overlay {
+                    if focused {
+                        Capsule()
+                            .strokeBorder(Theme.accent.opacity(0.75), lineWidth: 1.25)
+                            .allowsHitTesting(false)
+                    }
+                }
+            } else {
+                Button {
+                    withAnimation(.snappy(duration: 0.18)) { expanded = true }
+                    Task { @MainActor in focused = true }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Theme.ink2)
+                        .frame(width: Theme.toolbarControlHeight, height: Theme.toolbarControlHeight)
+                        .toolbarGlassCapsule()
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("筛选当前文件夹"))
+                .help(L("筛选当前文件夹"))
+            }
+        }
+        .background(ToolbarFrameAnchor(id: "toolbar.search"))
+        .accessibilityIdentifier("toolbar.search")
+        .onReceive(NotificationCenter.default.publisher(for: .macUnzipFocusSearch)) { _ in
+            withAnimation(.snappy(duration: 0.18)) { expanded = true }
+            Task { @MainActor in focused = true }
+        }
+        .onChange(of: focused) { _, isFocused in
+            if !isFocused, browser.searchText.isEmpty, isCollapsedWidth {
+                withAnimation(.snappy(duration: 0.16)) { expanded = false }
+            }
+        }
+        .onChange(of: showField) { _, _ in
+            NotificationCenter.default.post(name: .macUnzipRelayoutToolbar, object: nil)
+        }
+    }
+}
+
+private struct LocalUtilityGroup: View {
+    @Environment(AppModel.self) private var model
+    @Bindable var browser: LocalBrowserSession
+    @State private var moreHover = false
+
+    var body: some View {
+        HStack(spacing: 1) {
+            AppearanceToolbarButton(standalone: false)
+
+            Button { browser.toggleInspector() } label: {
+                Image(systemName: "sidebar.right")
+            }
+            .buttonStyle(ToolbarIconButtonStyle(on: browser.showsPreview))
+            .accessibilityLabel(L("预览"))
+            .accessibilityIdentifier("toolbar.previewToggle")
+            .help(L("显示或隐藏预览面板"))
+
+            Menu {
+                Section {
+                    Button(L("刷新")) { browser.reload() }
+                    Toggle(L("显示隐藏文件"), isOn: $browser.showHiddenFiles)
+                }
+                Section {
+                    ForEach(SortRule.Key.allCases, id: \.rawValue) { key in
+                        Button { browser.sort = SortRule(key: key, ascending: browser.sort.ascending) } label: {
+                            if browser.sort.key == key {
+                                Label(ArchiveContextMenuBuilder.sortTitle(for: key), systemImage: "checkmark")
+                            } else {
+                                Text(ArchiveContextMenuBuilder.sortTitle(for: key))
+                            }
+                        }
+                    }
+                    Divider()
+                    Picker(L("顺序"), selection: Binding(get: { browser.sort.ascending }, set: { browser.sort = SortRule(key: browser.sort.key, ascending: $0) })) {
+                        Text(L("升序")).tag(true)
+                        Text(L("降序")).tag(false)
+                    }
+                    .pickerStyle(.inline)
+                } header: {
+                    Text(L("排序方式"))
+                }
+                Section {
+                    Button(L("在此新建压缩包…")) { model.createArchive(inputs: [], folder: browser.directory) }
+                    Button(L("在 Finder 中打开当前文件夹")) { model.reveal(browser.directory) }
+                    Button(L("拷贝当前文件夹路径")) { ArchiveContextMenuBuilder.copyToPasteboard(browser.directory.path) }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(moreHover ? Theme.ink : Theme.ink2)
+                    .frame(minWidth: 28)
+                    .frame(height: 24)
+                    .background(moreHover ? Theme.rowHover : .clear, in: .capsule)
+                    .contentShape(.capsule)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .onHover { moreHover = $0 }
+            .accessibilityLabel(L("更多"))
+            .accessibilityIdentifier("toolbar.more")
+            .help(L("刷新、排序、显示隐藏文件与更多操作"))
+        }
+        .padding(.horizontal, 3)
+        .toolbarGlassCapsule()
+        .background(ToolbarFrameAnchor(id: "toolbar.utilities"))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("toolbar.utilities")
+    }
+}
+
+/// Contextual single luminous amber CTA for Local Folder mode (CORE-01 / GEOM-01).
+struct LocalPrimaryCTA: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+    @Bindable var browser: LocalBrowserSession
+    let windowWidth: CGFloat
+
+    @State private var mainHover = false
+    @State private var menuHover = false
+    @State private var pressing = false
+
+    private enum Mode { case empty, extract(count: Int), compress }
+
+    private var mode: Mode {
+        let rows = browser.selectedRows
+        if rows.isEmpty { return .empty }
+        if rows.allSatisfy(\.isArchive) { return .extract(count: rows.count) }
+        return .compress
+    }
+
+    private var maxLabelWidth: CGFloat {
+        if windowWidth > 0, windowWidth < 960 { return 120 }
+        if windowWidth > 0, windowWidth < 1160 { return 156 }
+        return 200
+    }
+
+    var body: some View {
+        switch mode {
+        case .empty:
+            Button {
+                model.createArchive(inputs: [], folder: browser.directory)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11.5, weight: .bold))
+                    Text(L("新建压缩包…"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+                        .frame(maxWidth: maxLabelWidth, alignment: .leading)
+                }
+                .foregroundStyle(Theme.inkOnAccent)
+                .padding(.horizontal, 13)
+                .frame(height: Theme.toolbarControlHeight)
+            }
+            .buttonStyle(.plain)
+            .background(amberCapsule)
+            .clipShape(.capsule)
+            .shadow(color: Theme.accent.opacity(scheme == .dark ? 0.22 : 0.16), radius: 2.5, y: 1)
+            .fixedSize()
+            .background(ToolbarFrameAnchor(id: "toolbar.compressSplit"))
+            .accessibilityIdentifier("toolbar.compressPrimary")
+
+        case let .extract(count):
+            let title = count == 1 ? L("解压到…") : L("批量解压 %lld 个…", count)
+            splitShell(
+                symbol: "arrow.down",
+                title: title,
+                primaryID: "toolbar.extractPrimary",
+                menuID: "toolbar.extractMenu",
+                splitID: "toolbar.extractSplit",
+                primaryAction: { Task { await model.performLocalAction(.extractTo) } }
+            ) {
+                Button(L("快速解压到当前文件夹")) { Task { await model.performLocalAction(.extractHere) } }
+                Button(count == 1 ? L("解压到指定文件夹…") : L("批量统一解压到…")) {
+                    Task { await model.performLocalAction(.extractTo) }
+                }
+                if count == 1, let row = browser.selectedRows.first {
+                    Divider()
+                    let ext = row.url.pathExtension.lowercased()
+                    Button(ext == "zip" || ext == "7z" ? L("加密或修改密码…") : L("另存为加密压缩包…")) {
+                        model.presentLocalProtectionSheet(for: row.url)
+                    }
+                }
+            }
+
+        case .compress:
+            splitShell(
+                symbol: "plus",
+                title: L("压缩为…"),
+                primaryID: "toolbar.compressPrimary",
+                menuID: "toolbar.compressMenu",
+                splitID: "toolbar.compressSplit",
+                primaryAction: { Task { await model.performLocalAction(.compress) } }
+            ) {
+                Button(L("快速压缩为 ZIP")) {
+                    let urls = browser.selectedRows.map(\.url)
+                    Task { await model.quickCompress(urls, format: .zip, folder: browser.directory) }
+                }
+                Button(L("快速压缩为 7Z")) {
+                    let urls = browser.selectedRows.map(\.url)
+                    Task { await model.quickCompress(urls, format: .sevenZip, folder: browser.directory) }
+                }
+                Divider()
+                Button(L("压缩为…")) { Task { await model.performLocalAction(.compress) } }
+                Button(L("加密压缩为…")) { Task { await model.performLocalAction(.compressEncrypted) } }
+            }
+        }
+    }
+
+    private func splitShell<MenuContent: View>(
+        symbol: String,
+        title: String,
+        primaryID: String,
+        menuID: String,
+        splitID: String,
+        primaryAction: @escaping () -> Void,
+        @ViewBuilder menuContent: () -> MenuContent
+    ) -> some View {
+        HStack(spacing: 0) {
+            Button(action: primaryAction) {
+                HStack(spacing: 5) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 11.5, weight: .bold))
+                    Text(title)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: maxLabelWidth, alignment: .leading)
+                }
+            }
+            .buttonStyle(SplitExtractPrimaryButtonStyle(isDisabled: false, isHovered: $mainHover, isPressed: $pressing))
+            .accessibilityLabel(title)
+            .accessibilityIdentifier(primaryID)
+
+            Rectangle()
+                .fill(Theme.inkOnAccent.opacity(0.18))
+                .frame(width: 1, height: 14)
+
+            Menu {
+                menuContent()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Theme.inkOnAccent)
+                    .frame(width: 28, height: Theme.toolbarControlHeight)
+                    .background(menuHover ? Theme.inkOnAccent.opacity(0.08) : .clear)
+                    .contentShape(.rect)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .onHover { menuHover = $0 }
+            .accessibilityIdentifier(menuID)
+        }
+        .frame(height: Theme.toolbarControlHeight)
+        .background(amberCapsule)
+        .clipShape(.capsule)
+        .shadow(
+            color: Theme.accent.opacity(scheme == .dark ? (mainHover || menuHover ? 0.34 : 0.20) : (mainHover || menuHover ? 0.28 : 0.16)),
+            radius: mainHover || menuHover ? 7 : 2.5,
+            y: mainHover || menuHover ? 3 : 1
+        )
+        .scaleEffect(pressing ? 0.985 : 1)
+        .fixedSize()
+        .background(ToolbarFrameAnchor(id: splitID))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(splitID)
+    }
+
+    private var amberCapsule: some View {
+        Capsule()
+            .fill(LinearGradient(colors: [Theme.accentGradientStart, Theme.accentGradientEnd], startPoint: .top, endPoint: .bottom))
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Theme.specularHighlight.opacity(scheme == .dark ? 0.42 : 0.48), .clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        ),
+                        lineWidth: 0.5
+                    )
+            }
+    }
+}
+
 /// Transparent non-interactive anchor view used by UI alignment tests to read exact AppKit frames.
 struct ToolbarFrameAnchor: NSViewRepresentable {
     let id: String
@@ -1018,154 +1561,5 @@ struct ToolbarFrameAnchor: NSViewRepresentable {
         override func isAccessibilityElement() -> Bool { false }
         override func accessibilityIdentifier() -> String { anchorID }
         override func accessibilityValue() -> Any? { anchorValue }
-    }
-}
-
-// MARK: - Workspace tab strip
-
-struct MinimalTabStrip: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Button { model.showWelcome() } label: {
-                Image(systemName: "house")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(model.current == nil ? Theme.accentTextOnSubtle : Theme.ink3)
-            .background(model.current == nil ? Theme.accentSoft : .clear, in: .rect(cornerRadius: Theme.radiusSM, style: .continuous))
-            .help(L("欢迎屏幕"))
-            .accessibilityLabel(L("欢迎屏幕"))
-
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(model.tabs) { tab in
-                            if let session = tab.archive {
-                                TabStripItem(session: session, selected: session === model.current)
-                                    .id(session.id)
-                                    .accessibilityIdentifier("tabStrip.item.\(session.id.uuidString)")
-                            } else {
-                                Button(tab.title) { model.select(id: tab.id) }.id(tab.id)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 3)
-                }
-                .onAppear { scrollToCurrent(using: proxy) }
-                .onChange(of: model.current?.id) { _, _ in scrollToCurrent(using: proxy) }
-                .onChange(of: model.sessions.map(\.id)) { _, _ in scrollToCurrent(using: proxy) }
-            }
-
-            Button { model.chooseArchives() } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.ink3)
-            .contentShape(.rect)
-            .help(L("打开压缩包…"))
-            .accessibilityLabel(L("打开压缩包…"))
-        }
-        .padding(.horizontal, 10)
-        .frame(height: Theme.tabStripHeight)
-        .background(Theme.dataSubtle)
-        .background(ToolbarFrameAnchor(id: "tabStrip"))
-        .accessibilityIdentifier("tabStrip")
-    }
-
-    private func scrollToCurrent(using proxy: ScrollViewProxy) {
-        guard let target = model.current?.id else { return }
-        Task { @MainActor in
-            await Task.yield()
-            withAnimation(.easeOut(duration: 0.18)) {
-                proxy.scrollTo(target, anchor: .center)
-            }
-        }
-    }
-}
-
-private struct TabStripItem: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.colorScheme) private var scheme
-    @Bindable var session: DocumentSession
-    let selected: Bool
-    @State private var hovering = false
-
-    private var symbol: String {
-        if session.activity != nil { return "arrow.triangle.2.circlepath" }
-        if session.info?.needsPassword == true, session.password == nil, session.phase == .ready { return "lock.fill" }
-        return "doc.zipper"
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
-        HStack(spacing: 4) {
-            Button { model.current = session } label: {
-                HStack(spacing: 5) {
-                    if session.activity != nil {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: symbol)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(selected ? Theme.textAccent : Theme.ink3)
-                    }
-                    Text(session.name)
-                        .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 210)
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(selected ? Theme.ink : (hovering ? Theme.ink : Theme.ink2))
-            .help(session.url.path)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-
-            Button { model.close(session) } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .frame(width: 16, height: 16)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.ink3)
-            .opacity(hovering || selected ? 1 : 0)
-            .allowsHitTesting(hovering || selected)
-            .help(L("关闭标签页"))
-            .accessibilityLabel(L("关闭标签页"))
-        }
-        .padding(.leading, 10)
-        .padding(.trailing, 5)
-        .frame(height: 24)
-        .background(
-            selected ? Theme.elevated : (hovering ? Theme.rowHover : .clear),
-            in: shape
-        )
-        .overlay(
-            shape.strokeBorder(selected ? (scheme == .dark ? Theme.rimBorder : Theme.line) : .clear, lineWidth: 0.75)
-        )
-        .shadow(
-            color: selected ? (scheme == .dark ? Color.black.opacity(0.28) : Theme.ink.opacity(0.06)) : .clear,
-            radius: 1.5,
-            y: 0.5
-        )
-        .contentShape(shape)
-        .contextMenu {
-            Button(L("在 Finder 中显示")) { model.reveal(session.url) }
-            Button(L("拷贝压缩包路径")) { ArchiveContextMenuBuilder.copyToPasteboard(session.url.path) }
-            Divider()
-            Button(L("关闭标签页")) { model.close(session) }
-            if model.sessions.count > 1 {
-                Button(L("关闭其他标签页")) {
-                    model.closeOthers(session)
-                }
-            }
-        }
-        .onHover { hovering = $0 }
     }
 }

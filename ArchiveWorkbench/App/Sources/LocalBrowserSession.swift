@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 
@@ -87,12 +88,86 @@ final class LocalBrowserSession: Identifiable {
     private(set) var snapshot: [LocalRow] = []
     var isEmptyDirectory: Bool { phase == .ready && snapshot.isEmpty }
     var isFilteredEmpty: Bool { phase == .ready && rows.isEmpty && !snapshot.isEmpty }
-    var selection = Set<URL>()
+    var selection = Set<URL>() {
+        didSet {
+            if selection.count <= 1 { selectionAnchorURL = selection.first }
+        }
+    }
+    private(set) var selectionAnchorURL: URL?
+    var lastVisibleURL: URL?
+    var viewMode: ViewMode = AppPreferences.viewMode {
+        didSet {
+            guard viewMode != oldValue else { return }
+            AppPreferences.viewMode = viewMode
+        }
+    }
+    var showsPreview: Bool = AppPreferences.showPreview {
+        didSet { AppPreferences.showPreview = showsPreview }
+    }
+    var inspectorTab: DocumentSession.InspectorTab = .preview
+    var paneWidth: CGFloat = 340
     var selectedRows: [LocalRow] { rows.filter { selection.contains($0.id) } }
+    var archiveRowCount: Int { rows.count(where: \.isArchive) }
+    var selectedTotalBytes: UInt64 { selectedRows.reduce(0) { $0 &+ UInt64(max(0, $1.size)) } }
     var filter = Filter.all { didSet { refilter() } }
     var showHiddenFiles = false { didSet { refilter() } }
     var searchText = "" { didSet { refilter(debounce: true) } }
     var sort = SortRule() { didSet { refilter() } }
+
+    func toggleInspector() { showsPreview.toggle() }
+    func closeInspector() { showsPreview = false }
+    func resizePane(byDragDelta delta: CGFloat) {
+        paneWidth = min(520, max(280, paneWidth - delta))
+    }
+
+    func select(_ url: URL, modifiers: NSEvent.ModifierFlags = []) {
+        guard let end = rows.firstIndex(where: { $0.id == url }) else { return }
+        if modifiers.contains(.shift), let anchor = selectionAnchorURL,
+           let start = rows.firstIndex(where: { $0.id == anchor }) {
+            let range = Set(rows[min(start, end)...max(start, end)].map(\.id))
+            selection = modifiers.contains(.command) ? selection.union(range) : range
+            selectionAnchorURL = anchor
+        } else {
+            selection = modifiers.contains(.command) ? selection.symmetricDifference([url]) : [url]
+            selectionAnchorURL = url
+        }
+        lastVisibleURL = url
+    }
+
+    func selectAll() {
+        selection = Set(rows.map(\.id))
+        selectionAnchorURL = rows.first?.id
+    }
+
+    func clearSelection() {
+        selection = []
+        selectionAnchorURL = nil
+    }
+
+    func syncTableSelection(_ urls: Set<URL>, lead: URL?, extending: Bool) {
+        let anchor = selectionAnchorURL
+        selection = urls
+        selectionAnchorURL = extending ? anchor ?? lead : lead
+        if let lead { lastVisibleURL = lead }
+    }
+
+    @discardableResult
+    func handleBrowseEscape(hasPrompt: Bool) -> Bool {
+        guard !hasPrompt else { return false }
+        if !searchText.isEmpty {
+            searchText = ""
+            return true
+        }
+        if showsPreview {
+            closeInspector()
+            return true
+        }
+        if !selection.isEmpty {
+            clearSelection()
+            return true
+        }
+        return true
+    }
     private var back: [URL] = []
     private var forward: [URL] = []
     var canGoBack: Bool { !back.isEmpty }

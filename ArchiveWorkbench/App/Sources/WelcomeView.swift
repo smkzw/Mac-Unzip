@@ -264,6 +264,10 @@ struct PromptView: View {
             case let .queue(queue):
                 QueueView(queue: queue) { prompt = nil }
                     .canvasWindow()
+            case let .protection(target):
+                dialog {
+                    ArchivePasswordSheet(target: target) { prompt = nil }
+                }
             case nil:
                 EmptyView()
             }

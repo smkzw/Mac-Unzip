@@ -10,6 +10,7 @@ final class DropOverlayState {
     private(set) var activePlan: DropPlan?
     private(set) var hoveredFolderNodeID: Int?
     private(set) var targetSessionID: UUID?
+    private(set) var isTabBarTarget = false
     @ObservationIgnored private var observersInstalled = false
 
     func installObservers() {
@@ -24,17 +25,19 @@ final class DropOverlayState {
         }
     }
 
-    func update(plan: DropPlan, hoveredFolderNodeID: Int?, sessionID: UUID?) {
+    func update(plan: DropPlan, hoveredFolderNodeID: Int?, sessionID: UUID?, isTabBarTarget: Bool = false) {
         installObservers()
         activePlan = plan
         self.hoveredFolderNodeID = hoveredFolderNodeID
         targetSessionID = sessionID
+        self.isTabBarTarget = isTabBarTarget
     }
 
     func reset() {
         activePlan = nil
         hoveredFolderNodeID = nil
         targetSessionID = nil
+        isTabBarTarget = false
     }
 }
 
@@ -149,7 +152,7 @@ final class WindowDropCatcherView: NSView {
             return false
         }
         validatedBatch = (input, plan.action)
-        model.dropOverlay.update(plan: plan, hoveredFolderNodeID: nil, sessionID: model.current?.id)
+        model.dropOverlay.update(plan: plan, hoveredFolderNodeID: nil, sessionID: model.current?.id, isTabBarTarget: destination == .tabBar)
         return true
     }
 

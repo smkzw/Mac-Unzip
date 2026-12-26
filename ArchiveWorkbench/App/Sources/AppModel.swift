@@ -218,6 +218,19 @@ final class Toast: Identifiable {
     }
 }
 
+@MainActor
+enum ProtectionSheetTarget: Identifiable {
+    case session(DocumentSession, archiveVersion: Int)
+    case localURL(URL)
+
+    nonisolated var id: String {
+        switch self {
+        case let .session(session, version): "protection-session-\(ObjectIdentifier(session))-\(version)"
+        case let .localURL(url): "protection-local-\(url.path)"
+        }
+    }
+}
+
 /// What the window asks or tells, one at a time, as a sheet.
 @MainActor
 enum Prompt: Identifiable {
@@ -226,6 +239,7 @@ enum Prompt: Identifiable {
     case rename(String, isDirectory: Bool = false, apply: (String) -> Void)
     case create(CreateModel)
     case queue(ExtractionQueue)
+    case protection(ProtectionSheetTarget)
 
     nonisolated var id: String {
         switch self {
@@ -234,6 +248,7 @@ enum Prompt: Identifiable {
         case .rename: "rename"
         case let .create(create): create.id.uuidString
         case let .queue(queue): queue.id.uuidString
+        case let .protection(target): target.id
         }
     }
 }
@@ -1203,9 +1218,70 @@ final class AppModel {
         RecentArchives.list().first?.deletingLastPathComponent()
     }
 
-    func createArchive(inputs: [URL] = [], format: CreationRequest.Format? = nil) {
+    func createArchive(inputs: [URL] = [], format: CreationRequest.Format? = nil, folder: URL? = nil) {
         ensureDocumentWindow()
-        enqueuePrompt(.create(CreateModel(inputs: inputs, in: self, format: format)))
+        enqueuePrompt(.create(CreateModel(inputs: inputs, in: self, format: format, folder: folder)))
+    }
+
+    func toggleSidebar(windowWidth: CGFloat = 1120) {
+        sidebar.toggle()
+        if sidebar.isVisible && windowWidth < 960 {
+            current?.closeInspector()
+            currentBrowser?.closeInspector()
+        }
+        NotificationCenter.default.post(name: .macUnzipRelayoutToolbar, object: nil)
+    }
+
+    func presentProtectionSheet(for session: DocumentSession) {
+        guard session.canOperate else { return }
+        enqueuePrompt(.protection(.session(session, archiveVersion: session.archiveVersion)))
+    }
+
+    func presentLocalProtectionSheet(for url: URL) {
+        ensureDocumentWindow()
+        enqueuePrompt(.protection(.localURL(url)))
+    }
+
+    var currentProtectionMenuTitle: String {
+        if let session = current { return session.protectionMenuTitle }
+        if let browser = currentBrowser, browser.selectedRows.count == 1, let row = browser.selectedRows.first, row.isArchive {
+            let ext = row.url.pathExtension.lowercased()
+            return (ext == "zip" || ext == "7z") ? L("加密或修改密码…") : L("另存为加密压缩包…")
+        }
+        return L("加密此压缩包…")
+    }
+
+    var canInvokeProtectionCommand: Bool {
+        if current?.canOperate == true { return true }
+        if let browser = currentBrowser, browser.selectedRows.count == 1, browser.selectedRows.first?.isArchive == true {
+            return true
+        }
+        return false
+    }
+
+    func invokeCurrentProtectionCommand() {
+        if let session = current {
+            presentProtectionSheet(for: session)
+        } else if let browser = currentBrowser, browser.selectedRows.count == 1, let row = browser.selectedRows.first, row.isArchive {
+            presentLocalProtectionSheet(for: row.url)
+        }
+    }
+
+    func openLocalArchivesInTabs(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        if urls.count > 10 {
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = L("确定要在新标签页打开 %lld 个压缩包吗？", urls.count)
+            alert.informativeText = L("一次打开过多标签页可能会占用较多内存。")
+            alert.addButton(withTitle: L("打开"))
+            alert.addButton(withTitle: L("取消"))
+            if let window = MainAppWindow.document, window.isVisible {
+                window.makeKeyAndOrderFront(nil)
+            }
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        openArchives(urls)
     }
 
     private(set) var finderExtensionStatus = FinderExtensionStatus()
@@ -1322,6 +1398,7 @@ final class AppModel {
         let id = UUID()
         let folder: URL
         let name: String
+        let format: CreationRequest.Format
         var fraction: Double?
     }
     private var zipJobs: [(job: ZipTask, worker: Task<Void, Never>)] = []
@@ -1329,16 +1406,20 @@ final class AppModel {
     func cancelQuickZip() { zipJobs.first?.worker.cancel() }
 
     private func quickZip(_ urls: [URL], folder: URL) async {
+        await quickCompress(urls, format: .zip, folder: folder)
+    }
+
+    func quickCompress(_ urls: [URL], format: CreationRequest.Format = .zip, folder: URL) async {
         let name = CreateModel.suggestedName(for: urls)
-        let request = CreationRequest(folder: folder, name: name, format: .zip, inputs: urls)
-        let job = ZipTask(folder: folder, name: name)
+        let request = CreationRequest(folder: folder, name: name, format: format, inputs: urls)
+        let job = ZipTask(folder: folder, name: name, format: format)
         let previous = zipJobs.last?.worker
         let worker = Task { [self] in
             await previous?.value
             defer { zipJobs.removeFirst() }
             guard !Task.isCancelled else { return }
             do {
-                // ArchiveKit chooses a unique stem, tests the temporary ZIP and
+                // ArchiveKit chooses a unique stem, tests the temporary archive and
                 // publishes exclusively, including if another writer races us.
                 let result = try await engine.create(request) { [weak self] update in
                     Task { @MainActor [weak self] in

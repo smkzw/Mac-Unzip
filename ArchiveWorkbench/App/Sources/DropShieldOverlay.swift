@@ -10,7 +10,7 @@ struct DropShieldOverlay: View {
 
     var body: some View {
         Group {
-            if let plan = state.activePlan, plan.action != .reject {
+            if let plan = state.activePlan, plan.action != .reject, !state.isTabBarTarget {
                 if state.hoveredFolderNodeID != nil {
                     VStack {
                         Spacer()

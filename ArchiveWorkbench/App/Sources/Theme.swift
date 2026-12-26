@@ -1003,7 +1003,7 @@ struct WindowChrome: View {
                 window.toolbarStyle = .unified
                 window.titleVisibility = .hidden
                 window.titlebarSeparatorStyle = .none
-                window.titlebarAppearsTransparent = false
+                window.titlebarAppearsTransparent = true
                 window.isMovableByWindowBackground = false
             }
         }
