@@ -201,14 +201,21 @@ def shortcut() -> bytes:
     return plistlib.dumps({"URL": SECURITY_PANE})
 
 
+def unregister(app: Path) -> None:
+    if app.is_dir():
+        subprocess.run(["/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+                        "LaunchServices.framework/Support/lsregister", "-u", app], check=False)
+
+
 @contextlib.contextmanager
-def mounted(image: Path):
+def mounted(image: Path, app_name: str):
     """A disk image attached read-only where nothing browses it, for the length of the block."""
     with tempfile.TemporaryDirectory(prefix="macunzip-mount-") as name:
         run("hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", name, image)
         try:
             yield Path(name)
         finally:
+            unregister(Path(name) / app_name)
             run("hdiutil", "detach", "-quiet", name)
 
 
@@ -216,7 +223,10 @@ def make(app: Path, target: Path, version: str, notarized: bool) -> None:
     """Build the image from the app, and read it back: the app's signature has to survive inside, and nothing may be
     in it besides the app, the way to Applications, the guide, the picture and, when there is one, the way in."""
     with tempfile.TemporaryDirectory(prefix="macunzip-dmg-") as name:
-        build_image(app, target, version, notarized, Path(name))
+        try:
+            build_image(app, target, version, notarized, Path(name))
+        finally:
+            unregister(Path(name) / "staging" / app.name)
 
 
 def build_image(app: Path, target: Path, version: str, notarized: bool, work: Path) -> None:
@@ -237,7 +247,7 @@ def build_image(app: Path, target: Path, version: str, notarized: bool, work: Pa
     target.unlink(missing_ok=True)
     run("hdiutil", "convert", "-quiet", unpacked, "-format", "ULFO", "-o", target)
     run("hdiutil", "verify", "-quiet", target)
-    with mounted(target) as disc:
+    with mounted(target, app.name) as disc:
         run("codesign", "--verify", "--deep", "--strict", disc / app.name)
         found = sorted(item.name for item in disc.iterdir())  # rglob would descend into the link to the real Applications folder
         if found != sorted([*items, ".DS_Store", ".background"]):

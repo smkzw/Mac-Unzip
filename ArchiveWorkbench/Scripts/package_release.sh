@@ -114,7 +114,14 @@ ARCHIVE_PATH="${WORK_DIR}/${APP_NAME}.xcarchive"
 APP_PATH="${ARCHIVE_PATH}/Products/Applications/${APP_NAME}.app"
 DERIVED_DATA="${WORK_DIR}/DerivedData"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+MOUNTED=""
+unmount_image() {
+  "${LSREGISTER}" -u "${MOUNTED}/${APP_NAME}.app" || true
+  hdiutil detach "${MOUNTED}" -quiet || return 1
+  MOUNTED=""
+}
 cleanup() {
+  if [[ -n "${MOUNTED:-}" ]]; then unmount_image || true; fi
   # Xcode can move the installation build into the archive before we get here.
   local moved="${DERIVED_DATA}/Build/Intermediates.noindex/ArchiveIntermediates/${APP_NAME}/InstallationBuildProductsLocation/Applications/${APP_NAME}.app"
   if [[ ! -e "${moved}" ]]; then
@@ -371,15 +378,13 @@ for item in "${DMG_ITEMS[@]}"; do
 done
 if [[ -n "${DMG_MISSING}" ]]; then
   echo "ERROR: the DMG is missing:${DMG_MISSING}"
-  hdiutil detach "${MOUNTED}" -quiet || true
   exit 1
 fi
 if ! codesign --verify --deep --strict "${MOUNTED}/${APP_NAME}.app"; then
   echo "ERROR: the app's signature does not survive inside the DMG."
-  hdiutil detach "${MOUNTED}" -quiet || true
   exit 1
 fi
-hdiutil detach "${MOUNTED}" -quiet
+unmount_image
 echo "  DMG created: ${OUTPUT_DMG}"
 echo "  Size: $(du -h "${OUTPUT_DMG}" | cut -f1)"
 echo "  Window: the family's installer, the guide itself in four steps; the full guide lies beside the app"

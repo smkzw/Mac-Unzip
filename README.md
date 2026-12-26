@@ -73,13 +73,13 @@ Each row was tried on a sample archive. CAB, LHA, XAR, cpio, AR, and RAR 4 are r
 
 MacUnzip requires **macOS 26 or later on Apple silicon (arm64)**.
 
-1. Download [MacUnzip-3.3.0.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.0/MacUnzip-3.3.0.dmg) and its [SHA-256 checksum](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.0/MacUnzip-3.3.0.dmg.sha256) from GitHub Releases.
+1. Download [MacUnzip-3.3.1.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.1/MacUnzip-3.3.1.dmg) and its [SHA-256 checksum](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.1/MacUnzip-3.3.1.dmg.sha256) from GitHub Releases.
 2. Open the DMG: its window is the install and set-up guide itself, in four steps, in Chinese as in every app of this family (the PDF beside the app says each step in English too). Drag **MacUnzip** to **Applications**.
 3. The app is signed ad hoc and not notarized. If macOS refuses to open it, click **Done** (not the blue **Move to Trash** button: do not press Return); once you have made sure the download came from this repository, double-click **放行入口** (Open Anyway) in the installer window and choose **Open Anyway** under **System Settings → Privacy & Security**. Once only.
 
 Enable the Finder extension under **System Settings → General → Login Items & Extensions**. Check its status in MacUnzip Settings. For large selections or when the extension is off, use **Finder → Services** to open archives, extract here, or create a ZIP.
 
-[What changed in v3.3.0](ArchiveWorkbench/Distribution/RELEASE_NOTES_v3.3.0.md)
+[What changed in v3.3.1](ArchiveWorkbench/Distribution/RELEASE_NOTES_v3.3.1.md)
 
 ## Build from source
 

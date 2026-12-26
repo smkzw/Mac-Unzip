@@ -121,7 +121,11 @@ jobs:
         # -quiet leaves them out.
         run: |
           dd="$(mktemp -d)"
-          trap 'rm -rf "$dd"' EXIT
+          cleanup() {
+            /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$dd/Build/Products/Debug/MacUnzip.app" || true
+            rm -rf "$dd"
+          }
+          trap cleanup EXIT
           xcodebuild \
             -project MacUnzip.xcodeproj \
             -scheme MacUnzip \
@@ -152,7 +156,11 @@ jobs:
         # an extension that is not built for the sandbox.
         run: |
           dd="$(mktemp -d)"
-          trap 'rm -rf "$dd"' EXIT
+          cleanup() {
+            /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$dd/Build/Products/Release/MacUnzip.app" || true
+            rm -rf "$dd"
+          }
+          trap cleanup EXIT
           xcodebuild -quiet \
             -project MacUnzip.xcodeproj \
             -scheme MacUnzip \
