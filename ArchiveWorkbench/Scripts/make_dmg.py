@@ -215,10 +215,13 @@ def mounted(image: Path):
 def make(app: Path, target: Path, version: str, notarized: bool) -> None:
     """Build the image from the app, and read it back: the app's signature has to survive inside, and nothing may be
     in it besides the app, the way to Applications, the guide, the picture and, when there is one, the way in."""
-    volume, staging = f"{VOLUME} {version}", target.parent / f"{target.stem}.folder"
-    unpacked = target.with_name(f"{target.stem}.unpacked.dmg")
-    shutil.rmtree(staging, ignore_errors=True)
-    unpacked.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="macunzip-dmg-") as name:
+        build_image(app, target, version, notarized, Path(name))
+
+
+def build_image(app: Path, target: Path, version: str, notarized: bool, work: Path) -> None:
+    volume, staging = f"{VOLUME} {version}", work / "staging"
+    unpacked = work / "unpacked.dmg"
     (staging / ".background").mkdir(parents=True)
     shutil.copytree(app, staging / app.name, symlinks=True)
     os.symlink("/Applications", staging / "Applications")
@@ -228,15 +231,11 @@ def make(app: Path, target: Path, version: str, notarized: bool) -> None:
     (staging / GUIDE).write_bytes(guide(staging / PICTURE, target.name, notarized))
     items = {app.name if name == "app" else name: ICONS[name] for name in ICONS if not (notarized and name == UNBLOCK)}
     (staging / ".DS_Store").write_bytes(layout(volume, PICTURE, {**items, **OUT_OF_SIGHT}, (240, 160, WINDOW[0], WINDOW[1] + 28)))
-    try:
-        run("hdiutil", "create", "-quiet", "-volname", volume, "-srcfolder", staging, "-format", "UDZO", unpacked)
-    finally:
-        shutil.rmtree(staging)
+    run("hdiutil", "create", "-quiet", "-volname", volume, "-srcfolder", staging, "-format", "UDZO", unpacked)
     # Converted, not created: LZFSE is a quarter smaller than zlib. hdiutil convert crashes on macOS 27
     # when the file is there already, so it is never written over one.
     target.unlink(missing_ok=True)
     run("hdiutil", "convert", "-quiet", unpacked, "-format", "ULFO", "-o", target)
-    unpacked.unlink()
     run("hdiutil", "verify", "-quiet", target)
     with mounted(target) as disc:
         run("codesign", "--verify", "--deep", "--strict", disc / app.name)

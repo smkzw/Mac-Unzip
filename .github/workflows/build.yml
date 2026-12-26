@@ -113,24 +113,6 @@ jobs:
         working-directory: ArchiveWorkbench
         run: ./Scripts/test_finder_callbacks.sh
 
-      - name: Build MacUnzip
-        working-directory: ArchiveWorkbench
-        # Signed ad hoc, as the released app is. That is the only way the
-        # extensions' entitlements end up in the bundle, and the system ignores
-        # an extension that is not built for the sandbox.
-        run: |
-          xcodebuild -quiet \
-            -project MacUnzip.xcodeproj \
-            -scheme MacUnzip \
-            -configuration Release \
-            -destination 'platform=macOS' \
-            -derivedDataPath build/ReleaseDD \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="-" \
-            DEVELOPMENT_TEAM="" \
-            build
-          test -x "build/ReleaseDD/Build/Products/Release/MacUnzip.app/Contents/MacOS/MacUnzip"
-
       - name: Run app tests
         working-directory: ArchiveWorkbench
         # The tests run inside the app and work on real archives; a test that
@@ -138,12 +120,14 @@ jobs:
         # Not -quiet: the checks below read the test lines from the log, and
         # -quiet leaves them out.
         run: |
+          dd="$(mktemp -d)"
+          trap 'rm -rf "$dd"' EXIT
           xcodebuild \
             -project MacUnzip.xcodeproj \
             -scheme MacUnzip \
             -configuration Debug \
             -destination 'platform=macOS' \
-            -derivedDataPath build/DebugDD \
+            -derivedDataPath "$dd" \
             -only-testing:MacUnzipTests \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 90 \
@@ -161,13 +145,27 @@ jobs:
           fi
           grep -qE 'Executed [1-9][0-9]* tests, with 0 failures ' <<< "$summary"
 
-      - name: Verify the app stands on its own
+      - name: Build, verify and zip MacUnzip
         working-directory: ArchiveWorkbench
-        # Nothing from a package manager, nothing copied in: the system
-        # libarchive and zlib, and the pinned 7zz with its notices. Both
-        # extensions in the sandbox, or the system would ignore them.
+        # Signed ad hoc, as the released app is. That is the only way the
+        # extensions' entitlements end up in the bundle, and the system ignores
+        # an extension that is not built for the sandbox.
         run: |
-          APP="build/ReleaseDD/Build/Products/Release/MacUnzip.app"
+          dd="$(mktemp -d)"
+          trap 'rm -rf "$dd"' EXIT
+          xcodebuild -quiet \
+            -project MacUnzip.xcodeproj \
+            -scheme MacUnzip \
+            -configuration Release \
+            -destination 'platform=macOS' \
+            -derivedDataPath "$dd" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
+            build
+          test -x "$dd/Build/Products/Release/MacUnzip.app/Contents/MacOS/MacUnzip"
+
+          APP="$dd/Build/Products/Release/MacUnzip.app"
           BIN="$APP/Contents/MacOS/MacUnzip"
           test -x "$BIN"
           codesign --verify --deep --strict "$APP"
@@ -206,11 +204,7 @@ jobs:
           test -f "$APP/Contents/Resources/Binaries/7zz-SOURCE.txt"
           echo "System libraries and pinned 7zz: OK"
 
-      - name: Package artifact as zip
-        run: |
-          ditto -c -k --keepParent \
-            ArchiveWorkbench/build/ReleaseDD/Build/Products/Release/MacUnzip.app \
-            MacUnzip-${{ github.sha }}.zip
+          ditto -c -k --keepParent "$APP" "../MacUnzip-${{ github.sha }}.zip"
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v7

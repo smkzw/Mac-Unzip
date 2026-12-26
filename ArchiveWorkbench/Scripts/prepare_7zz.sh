@@ -12,8 +12,9 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="${PROJECT_DIR}/App/Binaries"
-CACHE_DIR="${PROJECT_DIR}/build/7zz-prepare-cache"
-WORKDIR="${CACHE_DIR}/work"
+CACHE_DIR="${HOME}/Library/Caches/MacUnzip/7zz"
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/macunzip-7zz.XXXXXXXX")"
+trap 'rm -rf "${WORKDIR}"' EXIT
 
 ARCHIVE_NAME="7z2603-mac.tar.xz"
 ARCHIVE_URL="https://github.com/ip7z/7zip/releases/download/26.03/${ARCHIVE_NAME}"
@@ -38,9 +39,7 @@ echo "=== prepare_7zz: pinned ${PINNED_VERSION} arm64 ==="
 echo "  Project: ${PROJECT_DIR}"
 echo "  Output:  ${OUT_DIR}/7zz"
 
-mkdir -p "${CACHE_DIR}" "${WORKDIR}" "${OUT_DIR}"
-rm -rf "${WORKDIR}"
-mkdir -p "${WORKDIR}"
+mkdir -p "${CACHE_DIR}" "${OUT_DIR}"
 
 ARCHIVE_PATH="${CACHE_DIR}/${ARCHIVE_NAME}"
 if [[ -f "${ARCHIVE_PATH}" ]]; then
@@ -55,12 +54,12 @@ fi
 
 if [[ ! -f "${ARCHIVE_PATH}" ]]; then
   echo "  Downloading ${ARCHIVE_URL}"
-  if ! curl -fsSL --retry 3 --retry-delay 2 -o "${ARCHIVE_PATH}.partial" "${ARCHIVE_URL}"; then
+  if ! curl -fsSL --retry 3 --retry-delay 2 -o "${WORKDIR}/download" "${ARCHIVE_URL}"; then
     echo "  Primary download failed; trying ${ARCHIVE_URL_ALT}"
-    curl -fsSL --retry 3 --retry-delay 2 -o "${ARCHIVE_PATH}.partial" "${ARCHIVE_URL_ALT}" \
+    curl -fsSL --retry 3 --retry-delay 2 -o "${WORKDIR}/download" "${ARCHIVE_URL_ALT}" \
       || die "failed to download ${ARCHIVE_NAME} from official sources"
   fi
-  mv "${ARCHIVE_PATH}.partial" "${ARCHIVE_PATH}"
+  mv "${WORKDIR}/download" "${ARCHIVE_PATH}"
 fi
 
 ACTUAL_ARCHIVE_SHA="$(sha256_file "${ARCHIVE_PATH}")"

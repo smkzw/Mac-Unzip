@@ -4,14 +4,6 @@ import Foundation
 import Observation
 import FinderSync
 
-struct FinderExtensionStatus {
-    static let lastRequestKey = "finder.lastRequestAt"
-    let isExtensionEnabled = FIFinderSyncController.isExtensionEnabled
-    let lastFinderRequestAt = UserDefaults.standard.object(forKey: lastRequestKey) as? Date
-    let currentAppPath = Bundle.main.bundleURL.path
-    var isInstalledInApplications: Bool { currentAppPath.hasPrefix("/Applications/") }
-}
-
 /// What the user chose, kept in `UserDefaults`.
 enum AppPreferences {
     enum AppearanceMode: String, CaseIterable { case system, light, dark }
@@ -1092,7 +1084,27 @@ final class AppModel {
     }
 
     private(set) var finderExtensionStatus = FinderExtensionStatus()
-    func refreshFinderExtensionStatus() { finderExtensionStatus = FinderExtensionStatus() }
+    @ObservationIgnored private var finderRefresh: Task<Void, Never>?
+
+    func refreshFinderExtensionStatus(
+        query: @escaping @Sendable () -> (Bool, String?) = FinderExtensionStatus.query
+    ) {
+        finderRefresh?.cancel()
+        let pending = FinderExtensionStatus()
+        finderExtensionStatus = pending
+        finderRefresh = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let updated = await Task.detached(priority: .userInitiated) {
+                var result = pending
+                let (enabled, output) = query()
+                result.resolve(systemEnabled: enabled, output: output)
+                return result
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.finderExtensionStatus = updated
+        }
+    }
+
     func openFinderExtensionSettings() { FIFinderSyncController.showExtensionManagementInterface() }
 
     func receiveFinderRequest(_ request: FinderActionPayload) async {

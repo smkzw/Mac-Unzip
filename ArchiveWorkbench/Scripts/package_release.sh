@@ -29,8 +29,6 @@ APP_NAME="MacUnzip"
 # Paths — resolve first so version lookup can read project.yml.
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${PROJECT_DIR}/build"
-ARCHIVE_PATH="${BUILD_DIR}/${APP_NAME}.xcarchive"
-APP_PATH="${ARCHIVE_PATH}/Products/Applications/${APP_NAME}.app"
 
 # Prefer MARKETING_VERSION from project.yml (single source of truth).
 DEFAULT_VERSION="$(sed -n 's/.*MARKETING_VERSION: *"\([^"]*\)".*/\1/p' "${PROJECT_DIR}/project.yml" 2>/dev/null | head -1)"
@@ -110,12 +108,23 @@ echo "  Project: ${PROJECT_DIR}"
 echo "  Version: ${VERSION}"
 
 
-# Clear what an earlier run of this script left behind. Nothing else under
-# build/ is touched: earlier DMGs, or whatever else is kept there, stay.
-echo "  Clearing the previous archive and this version's files..."
-rm -rf "${ARCHIVE_PATH}" "${BUILD_DIR}/ArchiveDD" "${BUILD_DIR}/${APP_NAME}-${VERSION}.folder"
-rm -f "${BUILD_DIR}/${APP_NAME}-${VERSION}.unpacked.dmg"
-rm -f "${OUTPUT_DMG}" "${OUTPUT_DMG}.sha256"
+# Xcode registers intermediate apps too. Remove only this invocation's paths.
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/macunzip-package.XXXXXXXX")"
+ARCHIVE_PATH="${WORK_DIR}/${APP_NAME}.xcarchive"
+APP_PATH="${ARCHIVE_PATH}/Products/Applications/${APP_NAME}.app"
+DERIVED_DATA="${WORK_DIR}/DerivedData"
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+cleanup() {
+  # Xcode can move the installation build into the archive before we get here.
+  local moved="${DERIVED_DATA}/Build/Intermediates.noindex/ArchiveIntermediates/${APP_NAME}/InstallationBuildProductsLocation/Applications/${APP_NAME}.app"
+  if [[ ! -e "${moved}" ]]; then
+    # Best effort for a stale registration. An unregistered missing path reports -10814.
+    "${LSREGISTER}" -u "${moved}" >/dev/null 2>&1 || true
+  fi
+  find "${WORK_DIR}" -type d -name "${APP_NAME}.app" -prune -exec "${LSREGISTER}" -u '{}' \; || true
+  rm -rf "${WORK_DIR}"
+}
+trap cleanup EXIT
 mkdir -p "${BUILD_DIR}"
 
 # Always (re)stage pinned 7zz after clean — never rely on a leftover binary alone.
@@ -145,7 +154,7 @@ if [[ "${SKIP_SIGN}" == "true" ]]; then
     -scheme "${APP_NAME}" \
     -configuration Release \
     -archivePath "${ARCHIVE_PATH}" \
-    -derivedDataPath "${BUILD_DIR}/ArchiveDD" \
+    -derivedDataPath "${DERIVED_DATA}" \
     -destination "generic/platform=macOS" \
     CODE_SIGN_IDENTITY="-" \
     CODE_SIGN_STYLE=Manual \
@@ -159,7 +168,7 @@ else
     -scheme "${APP_NAME}" \
     -configuration Release \
     -archivePath "${ARCHIVE_PATH}" \
-    -derivedDataPath "${BUILD_DIR}/ArchiveDD" \
+    -derivedDataPath "${DERIVED_DATA}" \
     -destination "generic/platform=macOS" \
     CODE_SIGN_STYLE=Manual \
     CODE_SIGN_IDENTITY="${SIGNING_IDENTITY}" \
@@ -343,6 +352,7 @@ echo "=== Step 4: Creating DMG ==="
 # Gatekeeper.
 DMG_FLAGS=(--app "${APP_PATH}" --target "${OUTPUT_DMG}" --version "${VERSION}")
 if [[ "${NOTARIZE}" == "true" ]]; then DMG_FLAGS+=(--notarized); fi
+rm -f "${OUTPUT_DMG}.sha256"
 python3 "${PROJECT_DIR}/Scripts/make_dmg.py" "${DMG_FLAGS[@]}"
 
 # Once more from outside, mounted the way a Mac mounts it: the image has to
@@ -444,7 +454,6 @@ esac
 echo ""
 echo "=== Packaging Complete ==="
 echo ""
-echo "  App:     ${APP_PATH}"
 echo "  DMG:     ${OUTPUT_DMG}"
 echo "  SHA-256: ${OUTPUT_DMG}.sha256"
 echo "  Version: ${VERSION}"

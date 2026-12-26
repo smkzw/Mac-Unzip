@@ -59,6 +59,96 @@ final class DocumentSessionTests: XCTestCase {
         }
     }
 
+    private func pluginRecord(_ marker: String, _ appPath: String, version: String = "3.3.0") -> String {
+        "\(marker)    \(FinderExtensionStatus.extensionID)(\(version))\tUUID\t2026-12-26 03:01:06 +0000\t\(appPath)/Contents/PlugIns/MacUnzipFinderExtension.appex"
+    }
+
+    func testFinderCurrentPlusOverridesFalseAndHistoryOnlyChangesDetail() {
+        let path = "/Applications/MacUnzip.app"
+        var status = FinderExtensionStatus(appURL: URL(fileURLWithPath: path))
+        let records = [
+            pluginRecord("+", "/tmp/MacUnzip.app", version: "2.0.1"),
+            pluginRecord("+", path),
+            pluginRecord("-", "/Users/me/AI Products/MacUnzip.app"),
+            " (3 plug-ins)"
+        ].joined(separator: "\n")
+        status.resolve(systemEnabled: false, output: records)
+        XCTAssertTrue(status.isInstalledInApplications)
+        XCTAssertTrue(status.isExtensionEnabled)
+        XCTAssertEqual(status.state, .awaitingFirstRequest)
+        status.lastFinderRequestAt = Date()
+        XCTAssertEqual(status.state, .enabled)
+        status.resolve(systemEnabled: false, output: pluginRecord("-", path))
+        XCTAssertEqual(status.registration, .disabled)
+        XCTAssertEqual(status.state, .disabled)
+        status.resolve(systemEnabled: true, output: pluginRecord("-", path))
+        XCTAssertEqual(status.state, .enabled)
+        status.resolve(systemEnabled: false, output: pluginRecord(" ", path))
+        XCTAssertEqual(status.registration, .unselected)
+        XCTAssertFalse(status.isExtensionEnabled)
+    }
+
+    func testFinderRejectsOtherBuildsAndWrongIdentifiers() {
+        let path = "/Applications/MacUnzip.app"
+        var status = FinderExtensionStatus(appURL: URL(fileURLWithPath: path))
+        for oldPath in ["/tmp/MacUnzip.app", "/Users/me/AI Products/build/MacUnzip.app", "/tmp" + path] {
+            let old = pluginRecord("+", oldPath, version: "2.1.0")
+            status.resolve(systemEnabled: false, output: old)
+            XCTAssertEqual(status.registration, .notRegistered)
+            XCTAssertEqual(status.state, .otherCopyEnabled)
+            status.resolve(systemEnabled: false, output: old + "\n" + pluginRecord("-", path))
+            XCTAssertFalse(status.isExtensionEnabled)
+            XCTAssertEqual(status.registration, .disabled)
+            XCTAssertEqual(status.state, .otherCopyEnabled)
+        }
+        let wrong = pluginRecord("+", path).replacingOccurrences(of: "finder-extension", with: "finder-extension.extra")
+        status.resolve(systemEnabled: false, output: wrong)
+        XCTAssertEqual(status.state, .disabled)
+        XCTAssertEqual(status.registration, .notRegistered)
+    }
+
+    func testFinderCanonicalPathOutsideApplications() throws {
+        let real = root.appendingPathComponent("AI Products/MacUnzip.app")
+        try FileManager.default.createDirectory(at: real.appendingPathComponent("Contents/PlugIns/MacUnzipFinderExtension.appex"), withIntermediateDirectories: true)
+        let link = root.appendingPathComponent("Alias.app")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        var status = FinderExtensionStatus(appURL: link)
+        status.resolve(systemEnabled: false, output: pluginRecord("+", real.path))
+        XCTAssertFalse(status.isInstalledInApplications)
+        XCTAssertEqual(status.state, .awaitingFirstRequest)
+    }
+
+    func testFinderFailureAndTimeoutFallBackToSystem() async {
+        let start = ContinuousClock.now
+        let results = await Task.detached {
+            [FinderExtensionStatus.run(URL(fileURLWithPath: "/usr/bin/false"), arguments: []),
+             FinderExtensionStatus.run(URL(fileURLWithPath: "/bin/sleep"), arguments: ["5"], timeout: 0.05)]
+        }.value
+        XCTAssertLessThan(start.duration(to: .now), .seconds(3))
+        var status = FinderExtensionStatus()
+        for output in results {
+            XCTAssertNil(output)
+            for enabled in [true, false] {
+                status.resolve(systemEnabled: enabled, output: output)
+                XCTAssertEqual(status.registration, .unavailable)
+                XCTAssertEqual(status.isExtensionEnabled, enabled)
+            }
+        }
+    }
+
+    func testFinderRefreshReadsAgainOffMainThread() async throws {
+        for marker in ["+", "-", "+"] {
+            let record = pluginRecord(marker, Bundle.main.bundleURL.path)
+            app.refreshFinderExtensionStatus {
+                XCTAssertFalse(Thread.isMainThread)
+                return (false, record)
+            }
+            XCTAssertEqual(app.finderExtensionStatus.state, .checking)
+            try await settle { !self.app.finderExtensionStatus.isChecking }
+            XCTAssertEqual(app.finderExtensionStatus.isExtensionEnabled, marker == "+")
+        }
+    }
+
     func testCreateCancellationAndUnsupportedFormatReset() async throws {
         let input = root.appendingPathComponent("input.txt")
         try Data(repeating: 65, count: 1 << 20).write(to: input)
