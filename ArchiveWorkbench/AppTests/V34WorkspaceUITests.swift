@@ -127,6 +127,49 @@ final class V34WorkspaceUITests: XCTestCase {
             characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
     }
 
+    func testSidebarOptionCommandSAfterMenuRefreshTogglesOncePerPress() async throws {
+        let window = try XCTUnwrap(MainAppWindow.document)
+        let sidebar = AppModel.shared.sidebar
+        window.setContentSize(NSSize(width: 1120, height: 720))
+        MainAppWindow.show()
+        try await Task.sleep(for: .milliseconds(350))
+        let menu = try XCTUnwrap(NSApp.mainMenu)
+        XCTAssertTrue(sidebar.isVisible && sidebar.userVisible)
+        for expected in [false, true] {
+            menu.update()
+            for item in menu.items { item.submenu?.update() }
+            for type: NSEvent.EventType in [.keyDown, .keyUp] {
+                let event = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [.command, .option],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: "ß", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
+                NSApp.postEvent(event, atStart: false)
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(sidebar.userVisible, expected)
+            XCTAssertEqual(sidebar.isVisible, expected)
+            XCTAssertEqual(AppPreferences.sidebarUserVisible, expected)
+        }
+    }
+
+    func testSidebarResponderDoesNotToggleBehindSheet() async throws {
+        let window = try XCTUnwrap(MainAppWindow.document)
+        let delegate = try XCTUnwrap(MacUnzipAppDelegate.shared)
+        let sidebar = AppModel.shared.sidebar
+        window.setContentSize(NSSize(width: 1120, height: 720))
+        MainAppWindow.show()
+        try await Task.sleep(for: .milliseconds(300))
+        let action = #selector(MacUnzipAppDelegate.toggleSidebar(_:))
+        XCTAssertTrue(NSApp.sendAction(action, to: delegate, from: nil))
+        XCTAssertFalse(sidebar.userVisible)
+        let sheet = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 260, height: 120),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        window.beginSheet(sheet, completionHandler: nil)
+        defer { window.endSheet(sheet) }
+        XCTAssertTrue(window.attachedSheet === sheet)
+        XCTAssertTrue(NSApp.sendAction(action, to: delegate, from: nil))
+        XCTAssertFalse(sidebar.userVisible)
+    }
+
     func testSidebarShortcutAndMenuShareOneWindowCommand() async throws {
         let model = AppModel.shared
         let window = try XCTUnwrap(MainAppWindow.document)

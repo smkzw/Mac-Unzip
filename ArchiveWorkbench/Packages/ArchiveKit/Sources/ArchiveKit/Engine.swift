@@ -127,12 +127,16 @@ public struct OpenArchive: Sendable {
     // MARK: Reading
 
     /// A visible listing alone proves nothing about the content password.
-    /// Even if the header was encrypted, validate a real payload before adoption.
+    /// Validate an encrypted payload when present, even after unlocking the header.
     @concurrent
     public func validatePassword(selection: Set<Int>? = nil) async throws {
         guard info.needsPassword else { return }
         guard password != nil else { throw ArchiveError.passwordRequired }
         if case .zip = source { return try await validateZIPPassword(selection: selection) }
+        // Updating a plain 7z with -mhe=on can encrypt the directory alone.
+        // Its successful password-challenged listing is the only evidence available.
+        if info.format == .sevenZip, info.hasEncryptedHeaders,
+           !info.entries.contains(where: { $0.isEncrypted && $0.size > 0 }) { return }
         try await validateThroughSevenZip(passwordProbe(selection))
     }
 

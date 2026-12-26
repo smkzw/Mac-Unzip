@@ -2,6 +2,53 @@ import XCTest
 @testable import ArchiveKit
 
 final class ProtectionTests: EngineTestCase {
+    func testSevenZipEncryptedHeaderWithoutEncryptedPayload() async throws {
+        let items = try Fixture.folder("items", in: root)
+        _ = try Fixture.write(Data("12345678".utf8), named: "中文.txt", in: items)
+        _ = try Fixture.write(Data(), named: "zero", in: items)
+        _ = try Fixture.folder("empty", in: items)
+        let key = SecurePassword("original")
+        for name in ["mixed", "zero", "empty"] {
+            let url = file(name + ".7z")
+            if name == "mixed" {
+                let plain = try await SevenZip.run(.init(arguments: ["a", url.path, "items/中文.txt"], directory: root))
+                XCTAssertEqual(plain.exitCode, 0)
+            }
+            let member = name == "empty" ? "items/empty" : "items/zero"
+            let update = try await SevenZip.run(.init(arguments: ["a", "-p", "-mhe=on", "--", url.path, member],
+                                                      password: key, directory: root))
+            XCTAssertEqual(update.exitCode, 0)
+            await assertThrows(.passwordRequired) { try await engine.open(url) }
+            await assertThrows(.wrongPassword) { try await engine.open(url, password: SecurePassword("wrong")) }
+            let archive = try await engine.open(url, password: key)
+            XCTAssertTrue(archive.info.hasEncryptedHeaders)
+            XCTAssertFalse(archive.info.entries.contains(where: \.isEncrypted))
+            try await archive.validatePassword()
+            _ = try await extract(archive, to: name)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file(name + "/" + member).path))
+            if name == "mixed" {
+                XCTAssertEqual(try Data(contentsOf: file("mixed/items/中文.txt")), Data("12345678".utf8))
+            } else {
+                XCTAssertEqual(archive.protectionCapability, .unavailable(reason: .empty))
+                await assertThrows(.editRejected("no protected content")) {
+                    try await archive.rebuildProtection(.init(newPassword: SecurePassword("new")))
+                }
+            }
+        }
+    }
+
+    func testEncryptedSevenHeaderStillRequiresReadableEncryptedPayload() async throws {
+        let url = try await sample(.sevenZip, secret: "original")
+        let archive = try await engine.open(url, password: SecurePassword("original"))
+        XCTAssertTrue(archive.info.hasEncryptedHeaders)
+        XCTAssertTrue(archive.info.entries.contains { $0.isEncrypted && $0.size > 0 })
+        try await archive.validatePassword()
+        // Listing alone must not pass when a real encrypted stream goes missing.
+        try FileManager.default.removeItem(at: url)
+        do { try await archive.validatePassword(); XCTFail("Missing encrypted stream was not checked") }
+        catch is ArchiveError {}
+    }
+
     func testNestedPrefixIsAnOrdinaryUserDirectory() async throws {
         let dir = try Fixture.folder("nested-project", in: root)
         let file = try await sample(.zip)

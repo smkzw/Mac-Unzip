@@ -245,20 +245,81 @@ final class WorkspaceTests: XCTestCase {
         try Data().write(to: dir.appendingPathComponent("zero"))
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("empty"), withIntermediateDirectories: false)
         let url = root.appendingPathComponent(name + (hidden ? ".7z" : ".zip"))
+        try add(to: url, member: name, flags: [hidden ? "-mhe=on" : (legacy ? "-mem=ZipCrypto" : "-mem=AES256")])
+        return url
+    }
+
+    private func add(to url: URL, member: String, flags: [String]) throws {
         let tool = Process()
         tool.executableURL = try XCTUnwrap(Bundle.main.url(forResource: "7zz", withExtension: nil, subdirectory: "Binaries"))
         tool.currentDirectoryURL = root
-        tool.arguments = ["a", "-p", hidden ? "-mhe=on" : (legacy ? "-mem=ZipCrypto" : "-mem=AES256"), "--", url.path, name]
+        tool.arguments = ["a"] + (flags.isEmpty ? [] : ["-p"] + flags) + ["--", url.path, member]
         let input = Pipe()
         tool.standardInput = input
         tool.standardOutput = FileHandle.nullDevice
         tool.standardError = FileHandle.nullDevice
         try tool.run()
-        try input.fileHandleForWriting.write(contentsOf: Data("original\noriginal\n".utf8))
+        if !flags.isEmpty { try input.fileHandleForWriting.write(contentsOf: Data("original\noriginal\n".utf8)) }
         try input.fileHandleForWriting.close()
         tool.waitUntilExit()
         XCTAssertEqual(tool.terminationStatus, 0)
-        return url
+    }
+
+    private func checkHiddenSeven(member: String, plainText: Bool = false) async throws {
+        let items = try folder("items")
+        let content = Data("12345678".utf8)
+        try content.write(to: items.appendingPathComponent("中文.txt"))
+        try Data().write(to: items.appendingPathComponent("zero"))
+        try FileManager.default.createDirectory(at: items.appendingPathComponent("empty"), withIntermediateDirectories: false)
+        let url = root.appendingPathComponent("hidden.7z")
+        if plainText { try add(to: url, member: "items/中文.txt", flags: []) }
+        try add(to: url, member: "items/" + member, flags: ["-mhe=on"])
+        XCTAssertTrue(app.passwordBook.usesMemoryBackend)
+        for automatic in [false, true] {
+            if automatic { _ = try app.passwordBook.save(password: "original", label: "test") }
+            app.open(url)
+            let session = try XCTUnwrap(app.current)
+            try await wait { !session.busy }
+            if !automatic {
+                XCTAssertNotNil(session.lock)
+                session.unlock(with: "wrong")
+                try await wait { !session.busy }
+                XCTAssertEqual(session.lock?.attempts, 1)
+                XCTAssertFalse(session.isPasswordVerifiedForProtection)
+                session.unlock(with: "original")
+                try await wait { !session.busy }
+            }
+            XCTAssertTrue(session.canOperate && session.isPasswordVerifiedForProtection)
+            XCTAssertEqual(session.autoUnlockedLabel, automatic ? "test" : nil)
+            let archive = try XCTUnwrap(session.archive)
+            XCTAssertTrue(archive.info.hasEncryptedHeaders)
+            XCTAssertEqual(archive.info.entries.contains { $0.isEncrypted && $0.size > 0 }, member == "中文.txt")
+            let output = try folder(automatic ? "automatic" : "manual")
+            session.extract(to: .folder(output))
+            try await wait { !session.busy }
+            XCTAssertNotNil(session.lastExtractionReport)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: output.appendingPathComponent("items/" + member).path))
+            if plainText || member == "中文.txt" {
+                XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent("items/中文.txt")), content)
+            }
+            app.close(session)
+        }
+    }
+
+    func testHeaderOnlySevenWithPlainText() async throws {
+        try await checkHiddenSeven(member: "zero", plainText: true)
+    }
+
+    func testHeaderOnlySevenWithEmptyFile() async throws {
+        try await checkHiddenSeven(member: "zero")
+    }
+
+    func testHeaderOnlySevenWithEmptyFolder() async throws {
+        try await checkHiddenSeven(member: "empty")
+    }
+
+    func testHiddenSevenWithEncryptedText() async throws {
+        try await checkHiddenSeven(member: "中文.txt")
     }
 
     func testWrongPasswordDoesNotVerifyOrUpdateBookForLegacyAndAES() async throws {

@@ -105,8 +105,7 @@ private struct MacUnzipCommands: Commands {
         }
         CommandGroup(replacing: .sidebar) {
             Button(model.sidebar.isVisible ? L("隐藏边栏") : L("显示边栏")) {
-                let width = MainAppWindow.document?.contentLayoutRect.width ?? 1120
-                withAnimation(.snappy(duration: 0.2)) { model.toggleSidebar(windowWidth: width) }
+                model.toggleSidebarFromCommand()
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
         }
@@ -223,6 +222,11 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     private let services = ArchiveServiceProvider()
     fileprivate private(set) var terminationPending = false
     var closeGuard: MainWindowCloseGuard?
+    private var sidebarKeyMonitor: Any?
+
+    @objc func toggleSidebar(_ sender: Any?) {
+        AppModel.shared.toggleSidebarFromCommand()
+    }
 
     override init() {
         super.init()
@@ -231,6 +235,17 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppModel.shared.applyAppearance()
+        // AppKit may remap the shortcut to its hidden toggleSidebar: menu
+        // item on refresh. Consume a matching key before either menu fires.
+        sidebarKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.modifierFlags.intersection([.command, .option, .shift, .control]) == [.command, .option],
+                  event.keyCode == 1 || event.charactersIgnoringModifiers?.lowercased() == "s",
+                  let self, let window = MainAppWindow.document, (event.window ?? NSApp.keyWindow) === window,
+                  window.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
+            // An untargeted toggleSidebar: is swallowed by SwiftUI's window.
+            if !event.isARepeat { self.toggleSidebar(event) }
+            return nil
+        }
         NSApp.servicesProvider = services
         Scratch.prepare()
         launched = true
@@ -247,6 +262,7 @@ final class MacUnzipAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let sidebarKeyMonitor { NSEvent.removeMonitor(sidebarKeyMonitor) }
         DragExportSession.cleanUpOnTermination()
         Scratch.purge()
     }

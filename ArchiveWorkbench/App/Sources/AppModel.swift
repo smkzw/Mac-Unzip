@@ -1257,6 +1257,15 @@ final class AppModel {
         enqueuePrompt(.create(CreateModel(inputs: inputs, in: self, format: format, folder: folder)))
     }
 
+    func toggleSidebarFromCommand() {
+        guard let window = MainAppWindow.document, window.isVisible,
+              NSApp.keyWindow == nil || NSApp.keyWindow === window,
+              window.attachedSheet == nil, NSApp.modalWindow == nil else { return }
+        withAnimation(.snappy(duration: 0.2)) {
+            toggleSidebar(windowWidth: window.contentLayoutRect.width)
+        }
+    }
+
     func toggleSidebar(windowWidth: CGFloat = 1120) {
         sidebar.updateWindowWidth(windowWidth)
         sidebar.toggle()
