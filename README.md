@@ -29,6 +29,10 @@
 
 ## One window, every archive
 
+Press **⌥⌘S** to show or hide the Finder-style sidebar. Browse local folders alongside open archives. Double-click an archive to open a tab or return to its existing tab.
+
+Press **⌃⌘L** to add, change, or remove a password on an eligible single-volume ZIP or 7z. Choose a copy to keep the original. Other supported formats, including RAR and TAR, can be saved as encrypted ZIP or 7z copies when their contents can be safely rebuilt.
+
 Drop archives on the window and each opens in its own tab. Browse them as a list or as a gallery of the pictures and videos inside, move through folders with the path bar, search as you type, and sort by clicking a column header. Select an item to see it in the preview pane with Quick Look, or press Space. Drag items out to the Finder, or extract a selection or the whole archive.
 
 Hold Option while dropping several archives to prepare a batch extraction. Cancel a file conflict to stop just that archive, or use Stop to end the batch. Selecting several parts of a split archive opens it once. ZIP and 7z archives can be changed in place: add, rename, or remove items. A change is written to a copy first and replaces the original only when that copy is sound.
@@ -39,11 +43,11 @@ The screenshots show fictional example files.
 
 ## Create archives
 
-Drag files and folders in and pick a format: ZIP, 7z, TAR, TAR.GZ, TAR.BZ2, or TAR.XZ, with the compression level to go with it. ZIP and 7z can be protected with AES-256; ZIP also offers ZipCrypto for older tools. The window stays responsive while the archive is written.
+Drag files and folders in and pick a format: ZIP, 7z, TAR, TAR.GZ, TAR.BZ2, or TAR.XZ, with the compression level to go with it. New ZIP and 7z archives use AES-256 for password protection. Older ZipCrypto archives remain readable. The window stays responsive while the archive is written.
 
 ## A faster engine
 
-v2.0 replaced the engine. A ZIP is listed from its central directory and extracted in parallel. 7z, RAR, and the other formats go through a bundled 7-Zip 26.03. Every listing is cached, so opening an archive again is immediate. Measured on one machine against v1.3.1, engine only ([how, and what did not get faster](ArchiveWorkbench/Distribution/RELEASE_NOTES_v2.0.md)):
+v2.0 replaced the engine. A ZIP is listed from its central directory and extracted in parallel. 7z, RAR, and the other formats go through a bundled 7-Zip 26.03. Eligible listings are cached for faster reopening. Measured on one machine against v1.3.1, engine only ([how, and what did not get faster](ArchiveWorkbench/Distribution/RELEASE_NOTES_v2.0.md)):
 
 | | v1.3.1 | v2.0 |
 | --- | --- | --- |
@@ -73,13 +77,13 @@ Each row was tried on a sample archive. CAB, LHA, XAR, cpio, AR, and RAR 4 are r
 
 MacUnzip requires **macOS 26 or later on Apple silicon (arm64)**.
 
-1. Download [MacUnzip-3.3.1.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.1/MacUnzip-3.3.1.dmg) and its [SHA-256 checksum](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.1/MacUnzip-3.3.1.dmg.sha256) from GitHub Releases.
+1. Download [MacUnzip-3.4.0.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.4.0/MacUnzip-3.4.0.dmg) and its [SHA-256 checksum](https://github.com/smkzw/Mac-Unzip/releases/download/v3.4.0/MacUnzip-3.4.0.dmg.sha256) from GitHub Releases.
 2. Open the DMG: its window is the install and set-up guide itself, in four steps, in Chinese as in every app of this family (the PDF beside the app says each step in English too). Drag **MacUnzip** to **Applications**.
 3. The app is signed ad hoc and not notarized. If macOS refuses to open it, click **Done** (not the blue **Move to Trash** button: do not press Return); once you have made sure the download came from this repository, double-click **放行入口** (Open Anyway) in the installer window and choose **Open Anyway** under **System Settings → Privacy & Security**. Once only.
 
 Enable the Finder extension under **System Settings → General → Login Items & Extensions**. Check its status in MacUnzip Settings. For large selections or when the extension is off, use **Finder → Services** to open archives, extract here, or create a ZIP.
 
-[What changed in v3.3.1](ArchiveWorkbench/Distribution/RELEASE_NOTES_v3.3.1.md)
+[What changed in v3.4.0](ArchiveWorkbench/Distribution/RELEASE_NOTES_v3.4.0.md)
 
 ## Build from source
 

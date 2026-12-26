@@ -29,6 +29,10 @@
 
 ## 一个窗口，打开所有压缩包
 
+按 **⌥⌘S** 展开或收起 Finder 式侧栏。浏览本地目录时，已打开的压缩包会保留在原标签。双击压缩包可新开标签或切回已有标签。
+
+按 **⌃⌘L** 为符合条件的单卷 ZIP 或 7z 设置、修改或移除密码。想保留原件时可另存副本。RAR、TAR 等其他支持读取的格式，在内容可安全重建时可另存为加密 ZIP 或 7z。
+
 把压缩包拖到窗口里，每个各占一个标签页。可以用列表浏览，也可以用画廊查看里面的图片和视频；用路径栏进出文件夹，边输入边搜索，点一下表头就能排序。选中一个项目，右侧面板会用快速预览显示它，按空格键也可以。项目可以拖到 Finder，也可以解压选中的项目或整个压缩包。
 
 按住 Option 拖入多个压缩包即可准备批量解压。遇到同名文件时，点「取消」只取消当前包，点队列的「停止」才会停止整批任务。同一压缩包的多个分卷只打开一次。ZIP 和 7z 可以直接修改：添加、重新命名、移除项目。修改先在副本上完成，副本核对无误后才替换原文件。
@@ -39,11 +43,11 @@
 
 ## 创建压缩包
 
-把文件和文件夹拖进来，选一种格式：ZIP、7z、TAR、TAR.GZ、TAR.BZ2 或 TAR.XZ，压缩级别随意。ZIP 和 7z 可以用 AES-256 加密；ZIP 另外提供兼容旧软件的 ZipCrypto。写压缩包的过程中窗口不会卡住。
+把文件和文件夹拖进来，选一种格式：ZIP、7z、TAR、TAR.GZ、TAR.BZ2 或 TAR.XZ，压缩级别随意。新建 ZIP 和 7z 使用 AES-256 加密，仍可读取旧式 ZipCrypto 压缩包。写压缩包的过程中窗口不会卡住。
 
 ## 更快的引擎
 
-v2.0 重写了引擎。ZIP 只读中央目录就能列出，解压时并行进行。7z、RAR 和其他格式交给随应用附带的 7-Zip 26.03。列目录的结果都会缓存，再次打开同一个压缩包几乎是瞬间。以下是在同一台机器上只对引擎计时、与 v1.3.1 对比的结果（[怎么测的，以及没有变快的地方](ArchiveWorkbench/Distribution/RELEASE_NOTES_v2.0.md)）：
+v2.0 重写了引擎。ZIP 只读中央目录就能列出，解压时并行进行。7z、RAR 和其他格式交给随应用附带的 7-Zip 26.03。符合条件的目录清单会缓存，方便再次打开。以下是在同一台机器上只对引擎计时、与 v1.3.1 对比的结果（[怎么测的，以及没有变快的地方](ArchiveWorkbench/Distribution/RELEASE_NOTES_v2.0.md)）：
 
 | | v1.3.1 | v2.0 |
 | --- | --- | --- |
@@ -73,13 +77,13 @@ v2.0 重写了引擎。ZIP 只读中央目录就能列出，解压时并行进�
 
 需要搭载 **Apple 芯片（arm64）**、运行 **macOS 26 或以上版本**的 Mac。
 
-1. 从 GitHub Releases 下载 [MacUnzip-3.3.1.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.1/MacUnzip-3.3.1.dmg) 和 [SHA-256 校验文件](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.1/MacUnzip-3.3.1.dmg.sha256)。
+1. 从 GitHub Releases 下载 [MacUnzip-3.4.0.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.4.0/MacUnzip-3.4.0.dmg) 和 [SHA-256 校验文件](https://github.com/smkzw/Mac-Unzip/releases/download/v3.4.0/MacUnzip-3.4.0.dmg.sha256)。
 2. 打开 DMG：窗口里就是分四步的安装与配置指引，和同一作者的其他 App 是同一套安装窗口；旁边的《安装与配置指引》有中英文的详细步骤。将 **Mac 解霸**拖入 **应用程序**。
 3. 此版本采用 ad-hoc 签名，未经过 Apple 公证。macOS 拦截时点「完成」（不要点蓝色的「移到废纸篓」，也别直接按回车），确认下载来源是本仓库，再双击安装窗口里的「放行入口」，在「系统设置 → 隐私与安全」选择「仍要打开」。只需一次。
 
 在「系统设置 → 通用 → 登录项与扩展」启用 Finder 扩展后，可在 Mac 解霸设置页查看状态。扩展未启用或选中文件过多时，可从 Finder 的「服务」菜单打开压缩包、解压到当前文件夹或快速压缩为 ZIP。
 
-[查看 v3.3.1 更新说明](ArchiveWorkbench/Distribution/RELEASE_NOTES_v3.3.1.md)
+[查看 v3.4.0 更新说明](ArchiveWorkbench/Distribution/RELEASE_NOTES_v3.4.0.md)
 
 ## 从源码构建
 
