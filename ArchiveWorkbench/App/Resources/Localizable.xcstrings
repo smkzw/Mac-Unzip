@@ -1552,6 +1552,17 @@
         }
       }
     },
+    "压缩包保护条件已变化，请确认下方设置后再继续。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protection conditions changed. Confirm the settings below before continuing."
+          }
+        }
+      }
+    },
     "压缩包保持原样。": {
       "extractionState": "manual",
       "localizations": {
@@ -1651,17 +1662,6 @@
         }
       }
     },
-    "压缩包状态已变化，请关闭后重试。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This archive has changed. Close this dialog and try again."
-          }
-        }
-      }
-    },
     "压缩包超出安全处理范围，未写入更改。": {
       "extractionState": "manual",
       "localizations": {
@@ -1757,6 +1757,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Highest compression: good for backups and large files."
+          }
+        }
+      }
+    },
+    "原压缩包已发生变化，请关闭此窗口并重新打开后再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original archive changed. Close this window and reopen it to try again."
           }
         }
       }
@@ -5292,6 +5303,17 @@
         }
       }
     },
+    "确认设置": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm Settings"
+          }
+        }
+      }
+    },
     "磁盘可能已满、只读，或目标位置没有写入权限。": {
       "extractionState": "manual",
       "localizations": {
@@ -6069,6 +6091,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enter a password."
+          }
+        }
+      }
+    },
+    "请输入当前密码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the current password."
           }
         }
       }

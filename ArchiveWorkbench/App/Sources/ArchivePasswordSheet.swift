@@ -1,5 +1,6 @@
 import AppKit
 import ArchiveKit
+import Observation
 import SwiftUI
 
 /// Unified `34pt / 8pt` password input with inline reveal toggle (GEOM-01).
@@ -170,85 +171,112 @@ struct ProtectionDraft: Equatable, Redacted {
     }
 }
 
-/// All-format Encrypt / Change Password / Remove Password / Save-As Encrypted sheet (`460pt`, `GEOM-01` `34pt`).
-struct ArchivePasswordSheet: View, Redacted {
-    @Environment(AppModel.self) private var app
-    let target: ProtectionSheetTarget
-    let close: () -> Void
+/// Owns all async task handles and lifecycle generation for `ArchivePasswordSheet`.
+/// Guarantees cancellation immediately stops probing/verification without ever cancelling
+/// a rebuild that the owning `DocumentSession` has already accepted.
+@MainActor @Observable
+final class ProtectionSheetController {
+    struct ReadyState: Equatable {
+        var capability: ArchiveProtectionCapability
+        var formatName: String
+        var displayName: String
+        var verified: Bool
+        var sourceURL: URL
+    }
 
-    private enum LoadState {
+    enum LoadState: Equatable {
         case probing
         case needsCurrentPassword(wrongAttempts: Int)
-        case ready(ArchiveProtectionCapability, formatName: String, displayName: String, verified: Bool, sourceURL: URL, knownPassword: SecurePassword?)
+        case ready(ReadyState)
         case failed(String)
     }
 
-    @State private var loadState: LoadState = .probing
-    @State private var localProbe: LocalProtectionProbe?
-    @State private var draft = ProtectionDraft()
-    @State private var inlineError: String?
-    @State private var submitting = false
+    let target: ProtectionSheetTarget
+    @ObservationIgnored private let app: AppModel
+    @ObservationIgnored private let onClose: () -> Void
 
-    private var sourceFileName: String {
+    var loadState: LoadState = .probing
+    var localProbe: LocalProtectionProbe?
+    @ObservationIgnored private var knownLocalPassword: SecurePassword?
+    var draft = ProtectionDraft()
+    var inlineError: String?
+    var submitting = false
+    var checkingBook = false
+    var sourceStale = false
+    var requiresReconfirmation = false
+
+    private(set) var generation = UUID()
+    private(set) var acceptedRebuild = false
+    private(set) var closed = false
+    @ObservationIgnored private var hasStartedInitialProbe = false
+    @ObservationIgnored private var hasInitializedDefaults = false
+    @ObservationIgnored private var probeTask: Task<Void, Never>?
+    @ObservationIgnored private var bookTask: Task<Void, Never>?
+    @ObservationIgnored private var submitTask: Task<Void, Never>?
+
+    init(target: ProtectionSheetTarget, app: AppModel, onClose: @escaping () -> Void) {
+        self.target = target
+        self.app = app
+        self.onClose = onClose
+    }
+
+    var sourceFileName: String {
         switch target {
         case let .session(session, _): session.name
         case let .localURL(url): url.lastPathComponent
         }
     }
 
-    private var sourceParent: URL {
+    var sourceParent: URL {
         switch target {
         case let .session(session, _): session.originDirectoryURL
         case let .localURL(url): url.deletingLastPathComponent()
         }
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            Group {
-                switch loadState {
-                case .probing:
-                    VStack(spacing: 12) {
-                        ProgressView().controlSize(.regular)
-                        Text(L("正在检查压缩包加密能力…"))
-                            .font(Theme.body)
-                            .foregroundStyle(Theme.ink2)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 44)
-                    .padding(.horizontal, 20)
-
-                case let .needsCurrentPassword(attempts):
-                    localUnlockStep(wrongAttempts: attempts)
-
-                case let .failed(message):
-                    failedStep(message: message)
-
-                case let .ready(capability, formatName, displayName, verified, sourceURL, _):
-                    readyStep(
-                        capability: capability,
-                        formatName: formatName,
-                        displayName: displayName,
-                        verified: verified,
-                        sourceURL: sourceURL
-                    )
-                }
-            }
-        }
-        .frame(width: 460)
-        .task { await probeInitialCapability() }
-        .onDisappear { draft.clearAll() }
+    private func isAlive(_ token: UUID) -> Bool {
+        !closed && !acceptedRebuild && generation == token && !Task.isCancelled
     }
 
-    // MARK: Probing
-
-    private func probeInitialCapability() async {
+    private func applyInitialDefaultsIfNeeded(for capability: ArchiveProtectionCapability) {
+        guard !hasInitializedDefaults else { return }
+        hasInitializedDefaults = true
         draft.destinationFolder = sourceParent
         draft.outputName = Naming.stem(of: sourceFileName) + L("_加密")
+        if case let .inPlace(format, currentlyEncrypted, hasEncryptedHeaders) = capability {
+            draft.targetFormat = format == .sevenZip ? .sevenZip : .zip
+            draft.encryptFileNames = currentlyEncrypted ? hasEncryptedHeaders : true
+            draft.destinationMode = .replaceOriginal
+            draft.mode = .change
+        } else {
+            draft.targetFormat = .zip
+            draft.encryptFileNames = true
+            draft.destinationMode = .saveAsCopy
+        }
+    }
+
+    func startInitialProbe() {
+        guard !hasStartedInitialProbe, !closed, !acceptedRebuild else { return }
+        hasStartedInitialProbe = true
+        if !hasInitializedDefaults {
+            draft.destinationFolder = sourceParent
+            draft.outputName = Naming.stem(of: sourceFileName) + L("_加密")
+        }
+        let token = generation
+        probeTask?.cancel()
+        probeTask = Task { [weak self] in
+            guard let self else { return }
+            await self.performInitialProbe(token: token)
+        }
+    }
+
+    private func performInitialProbe(token: UUID) async {
         switch target {
         case let .session(session, expectedVersion):
+            guard isAlive(token) else { return }
             guard session.archiveVersion == expectedVersion, let opened = session.archive else {
-                loadState = .failed(L("压缩包状态已变化，请关闭后重试。"))
+                sourceStale = true
+                loadState = .failed(L("原压缩包已发生变化，请关闭此窗口并重新打开后再试。"))
                 return
             }
             let isNested = session.isNested
@@ -259,649 +287,165 @@ struct ArchivePasswordSheet: View, Redacted {
             let cap: ArchiveProtectionCapability = await Task.detached(priority: .userInitiated) {
                 isNested ? .saveAsCopyOnly(reason: .nested) : opened.protectionCapability
             }.value
-            if case let .inPlace(format, currentlyEncrypted, hasEncryptedHeaders) = cap {
-                draft.targetFormat = format == .sevenZip ? .sevenZip : .zip
-                draft.encryptFileNames = currentlyEncrypted ? hasEncryptedHeaders : true
-                draft.destinationMode = .replaceOriginal
-                draft.mode = .change
-            } else {
-                draft.targetFormat = .zip
-                draft.encryptFileNames = true
-                draft.destinationMode = .saveAsCopy
+            guard isAlive(token) else { return }
+            guard session.archiveVersion == expectedVersion else {
+                sourceStale = true
+                loadState = .failed(L("原压缩包已发生变化，请关闭此窗口并重新打开后再试。"))
+                return
             }
-            loadState = .ready(cap, formatName: formatName, displayName: displayName, verified: verified, sourceURL: sourceURL, knownPassword: nil)
+            applyInitialDefaultsIfNeeded(for: cap)
+            loadState = .ready(ReadyState(
+                capability: cap,
+                formatName: formatName,
+                displayName: displayName,
+                verified: verified,
+                sourceURL: sourceURL
+            ))
 
         case let .localURL(url):
-            await probeLocal(url, with: nil, attempts: 0)
+            await runLocalProbe(url, with: nil, attempts: 0, token: token)
         }
     }
 
-    private func probeLocal(_ url: URL, with key: SecurePassword?, attempts: Int) async {
+    private func runLocalProbe(_ url: URL, with key: SecurePassword?, attempts: Int, token: UUID) async {
         do {
             let probe = try await app.probeProtection(url, password: key)
+            guard isAlive(token) else { return }
             localProbe = probe
+            knownLocalPassword = key
             let cap = probe.capability
-            let ext = url.pathExtension.uppercased()
-            if case let .inPlace(format, currentlyEncrypted, hasEncryptedHeaders) = cap {
-                draft.targetFormat = format == .sevenZip ? .sevenZip : .zip
-                draft.encryptFileNames = currentlyEncrypted ? hasEncryptedHeaders : true
-                draft.destinationMode = .replaceOriginal
-                draft.mode = .change
-            } else {
-                draft.targetFormat = .zip
-                draft.encryptFileNames = true
-                draft.destinationMode = .saveAsCopy
-            }
+            applyInitialDefaultsIfNeeded(for: cap)
             let isVerified: Bool = {
                 if case .inPlace(_, let currentlyEncrypted, _) = cap { return !currentlyEncrypted || key != nil }
                 return true
             }()
-            loadState = .ready(cap, formatName: ext, displayName: url.lastPathComponent, verified: isVerified, sourceURL: url, knownPassword: key)
+            loadState = .ready(ReadyState(
+                capability: cap,
+                formatName: url.pathExtension.uppercased(),
+                displayName: url.lastPathComponent,
+                verified: isVerified,
+                sourceURL: url
+            ))
+        } catch is CancellationError {
+            return
+        } catch ArchiveError.cancelled {
+            return
         } catch ArchiveError.passwordRequired {
+            guard isAlive(token) else { return }
             loadState = .needsCurrentPassword(wrongAttempts: attempts)
         } catch ArchiveError.wrongPassword {
+            guard isAlive(token) else { return }
             loadState = .needsCurrentPassword(wrongAttempts: attempts + 1)
+        } catch ArchiveError.sourceChanged {
+            guard isAlive(token) else { return }
+            sourceStale = true
+            loadState = .failed(L("原压缩包已发生变化，请关闭此窗口并重新打开后再试。"))
         } catch {
+            guard isAlive(token) else { return }
             loadState = .failed(Failure.from(error)?.message ?? error.localizedDescription)
         }
     }
 
-    // MARK: Step — Local Unlock Before Probe
-
-    private func localUnlockStep(wrongAttempts: Int) -> some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                sheetHeader(symbol: "lock.fill", tint: Theme.warn, bg: Theme.warnSoft, title: L("输入当前密码"), subtitle: sourceFileName)
-                if wrongAttempts > 0 {
-                    Text(L("当前密码不正确，请重试。"))
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.risk)
-                } else {
-                    Text(L("此压缩包已加密，请先输入当前密码以继续修改或另存。"))
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                PasswordInputField(
-                    text: $draft.currentPassword,
-                    prompt: L("当前密码"),
-                    autofocus: true,
-                    anchorID: "sheet.password.currentField",
-                    onSubmit: { submitLocalUnlock() }
-                )
-            }
-            .padding(20)
-
-            HStack {
-                Button(L("取消")) {
-                    draft.clearAll()
-                    close()
-                }
-                .keyboardShortcut(.cancelAction)
-                Gap()
-                Button(L("验证并继续")) { submitLocalUnlock() }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(draft.currentPassword.isEmpty || submitting)
-                    .background(ToolbarFrameAnchor(id: "sheet.password.submitButton"))
-            }
-            .dialogFoot()
-        }
-    }
-
-    private func submitLocalUnlock() {
-        guard case let .localURL(url) = target, !draft.currentPassword.isEmpty, !submitting else { return }
+    func submitLocalUnlock() {
+        guard case let .localURL(url) = target,
+              !closed, !acceptedRebuild, !submitting, !draft.currentPassword.isEmpty else { return }
         let key = SecurePassword(draft.currentPassword)
         draft.currentPassword = ""
         submitting = true
-        Task {
-            await probeLocal(url, with: key, attempts: 0)
-            submitting = false
-        }
-    }
-
-    // MARK: Step — Failed
-
-    private func failedStep(message: String) -> some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                sheetHeader(symbol: "exclamationmark.triangle.fill", tint: Theme.risk, bg: Theme.riskSoft, title: L("无法检查压缩包"), subtitle: sourceFileName)
-                Text(message)
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(20)
-            HStack {
-                Spacer()
-                Button(L("关闭")) { draft.clearAll(); close() }
-                    .keyboardShortcut(.cancelAction)
-            }
-            .dialogFoot()
-        }
-    }
-
-    // MARK: Step — Ready
-
-    @ViewBuilder
-    private func readyStep(
-        capability: ArchiveProtectionCapability,
-        formatName: String,
-        displayName: String,
-        verified: Bool,
-        sourceURL: URL
-    ) -> some View {
-        switch capability {
-        case let .inPlace(format, currentlyEncrypted, hasEncryptedHeaders):
-            inPlaceBody(
-                format: format,
-                formatName: formatName,
-                displayName: displayName,
-                currentlyEncrypted: currentlyEncrypted,
-                hasEncryptedHeaders: hasEncryptedHeaders,
-                verified: verified,
-                sourceURL: sourceURL
-            )
-        case let .saveAsCopyOnly(reason):
-            saveAsBody(
-                reason: reason,
-                formatName: formatName,
-                displayName: displayName,
-                sourceURL: sourceURL
-            )
-        case let .unavailable(reason):
-            unavailableBody(
-                reason: reason,
-                displayName: displayName
-            )
-        }
-    }
-
-    // MARK: In-Place ZIP / 7Z
-
-    private func inPlaceBody(
-        format: ArchiveFormat,
-        formatName: String,
-        displayName: String,
-        currentlyEncrypted: Bool,
-        hasEncryptedHeaders: Bool,
-        verified: Bool,
-        sourceURL: URL
-    ) -> some View {
-        let isSevenZip = format == .sevenZip
-        let isSaveAs = draft.mode == .change && draft.destinationMode == .saveAsCopy
-        let targetIsZIP = isSaveAs ? (draft.targetFormat == .zip) : !isSevenZip
-        let requiresNewPassword = !(currentlyEncrypted && draft.mode == .remove)
-        let needsCurrentPrompt = currentlyEncrypted && !verified
-        let validation = ProtectionValidator.validate(
-            newPassword: draft.newPassword,
-            confirmPassword: draft.confirmPassword,
-            targetIsZIP: targetIsZIP,
-            isSaveAs: isSaveAs,
-            outputName: draft.outputName,
-            requireNewPassword: requiresNewPassword
-        )
-        let canSubmit = !submitting && validation.isValid && (!needsCurrentPrompt || !draft.currentPassword.isEmpty)
-        let primaryLabel: String = {
-            if currentlyEncrypted && draft.mode == .remove { return L("移除密码") }
-            if isSaveAs { return L("另存为加密副本") }
-            return currentlyEncrypted ? L("更新密码") : L("开始加密")
+        let token = generation
+        let previousAttempts: Int = {
+            if case let .needsCurrentPassword(count) = loadState { return count }
+            return 0
         }()
-
-        return VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                sheetHeader(
-                    symbol: currentlyEncrypted ? "key.fill" : "lock.fill",
-                    tint: Theme.accentTextOnSubtle,
-                    bg: Theme.accentSoft,
-                    title: currentlyEncrypted ? L("修改或取消密码") : L("加密压缩包"),
-                    subtitle: "\(displayName) · \(formatName)"
-                )
-
-                if currentlyEncrypted {
-                    Segmented(
-                        selection: $draft.mode,
-                        choices: [ProtectionDraft.Mode.change, .remove],
-                        name: { $0 == .change ? L("修改密码") : L("移除密码") },
-                        height: Theme.formControlHeight,
-                        anchorID: { $0 == .change ? "sheet.password.mode.change" : "sheet.password.mode.remove" }
-                    ) { mode in
-                        Text(mode == .change ? L("修改密码") : L("移除密码"))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .background(ToolbarFrameAnchor(id: "sheet.password.modeSegmented"))
-                    .accessibilityIdentifier("sheet.password.modeSegmented")
-
-                    if verified {
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.ok)
-                            Text(L("已验证当前密码，无需重复输入"))
-                                .font(Theme.caption)
-                                .foregroundStyle(Theme.ok)
-                        }
-                    } else if needsCurrentPrompt {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(L("当前密码"))
-                                    .font(Theme.caption.weight(.medium))
-                                    .foregroundStyle(Theme.ink2)
-                                Spacer()
-                                if case let .session(session, _) = target {
-                                    Button(L("尝试密码本")) {
-                                        Task {
-                                            if await session.tryUnlockCurrentWithBook() {
-                                                inlineError = nil
-                                                await probeInitialCapability()
-                                            } else {
-                                                inlineError = L("密码本中未匹配到当前密码。")
-                                            }
-                                        }
-                                    }
-                                    .buttonStyle(.plain)
-                                    .font(Theme.micro.weight(.medium))
-                                    .foregroundStyle(Theme.textAccent)
-                                }
-                            }
-                            PasswordInputField(
-                                text: $draft.currentPassword,
-                                prompt: L("输入当前密码"),
-                                autofocus: true,
-                                anchorID: "sheet.password.currentField"
-                            )
-                        }
-                    }
-                }
-
-                if draft.mode == .remove && currentlyEncrypted {
-                    infoBanner(
-                        text: L("移除密码后，将先生成一份不加密的新副本并校验完整，再替换原文件。之后打开此压缩包将不再需要密码。"),
-                        fg: Theme.ink2,
-                        bg: Theme.dataSubtle,
-                        border: Theme.line
-                    )
-                } else {
-                    newPasswordSection(
-                        targetIsZIP: targetIsZIP,
-                        validation: validation,
-                        autofocus: !needsCurrentPrompt
-                    )
-
-                    if isSaveAs {
-                        saveAsDestinationFields(outputNameError: validation.outputNameError)
-                    }
-
-                    if isSevenZip {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Toggle(L("同时加密文件名（推荐）"), isOn: $draft.encryptFileNames)
-                                .toggleStyle(CheckboxStyle())
-                                .font(Theme.caption)
-                                .accessibilityIdentifier("sheet.password.encryptNames")
-                            Text(currentlyEncrypted && hasEncryptedHeaders
-                                 ? L("默认沿用原包设置；开启后未输入密码前无法看到包内文件列表。")
-                                 : L("开启后，未输入密码前无法看到包内文件列表。"))
-                                .font(Theme.micro)
-                                .foregroundStyle(Theme.ink3)
-                                .padding(.leading, 22)
-                        }
-                    } else {
-                        Text(L("采用 AES-256 加密；ZIP 密码仅支持可见英文字符与符号，文件名仍可见。"))
-                            .font(Theme.micro)
-                            .foregroundStyle(Theme.ink3)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    HStack(spacing: 12) {
-                        Text(L("写入方式"))
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.ink2)
-                        Spacer()
-                        Segmented(
-                            selection: $draft.destinationMode,
-                            choices: [ProtectionDraft.DestinationMode.replaceOriginal, .saveAsCopy],
-                            name: { $0 == .replaceOriginal ? L("替换原文件") : L("另存为副本") },
-                            height: Theme.formControlHeight
-                        ) { dest in
-                            Text(dest == .replaceOriginal ? L("替换原文件") : L("另存为副本"))
-                        }
-                    }
-
-                    passwordBookSection
-
-                    if !isSaveAs {
-                        infoBanner(
-                            text: L("先校验副本完整再替换原文件，中途取消不损坏原包。"),
-                            fg: Theme.ink2,
-                            bg: Theme.dataSubtle,
-                            border: Theme.line
-                        )
-                    }
-                }
-
-                if let inlineError {
-                    Text(inlineError)
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.risk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(20)
-
-            HStack(spacing: 8) {
-                Button(L("取消")) {
-                    draft.clearAll()
-                    close()
-                }
-                .keyboardShortcut(.cancelAction)
-                Gap()
-                Button(primaryLabel) {
-                    submit(capability: .inPlace(format: format, currentlyEncrypted: currentlyEncrypted, hasEncryptedHeaders: hasEncryptedHeaders), sourceURL: sourceURL)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canSubmit)
-                .background(ToolbarFrameAnchor(id: "sheet.password.submitButton"))
-                .accessibilityIdentifier("sheet.password.submitButton")
-            }
-            .dialogFoot()
+        probeTask?.cancel()
+        probeTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runLocalProbe(url, with: key, attempts: previousAttempts, token: token)
+            guard self.isAlive(token) else { return }
+            self.submitting = false
         }
     }
 
-    // MARK: Save-As-Copy Only
-
-    private func saveAsBody(
-        reason: ArchiveProtectionCapability.Reason,
-        formatName: String,
-        displayName: String,
-        sourceURL: URL
-    ) -> some View {
-        let targetIsZIP = draft.targetFormat == .zip
-        let validation = ProtectionValidator.validate(
-            newPassword: draft.newPassword,
-            confirmPassword: draft.confirmPassword,
-            targetIsZIP: targetIsZIP,
-            isSaveAs: true,
-            outputName: draft.outputName
-        )
-
-        return VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                sheetHeader(
-                    symbol: "lock.fill",
-                    tint: Theme.accentTextOnSubtle,
-                    bg: Theme.accentSoft,
-                    title: L("另存为加密压缩包"),
-                    subtitle: displayName
-                )
-
-                infoBanner(
-                    text: ProtectionValidator.copyOnlyReasonText(reason, formatName: formatName),
-                    fg: Theme.info,
-                    bg: Theme.infoSoft,
-                    border: Theme.infoLine,
-                    symbol: "info.circle.fill"
-                )
-
-                HStack(spacing: 12) {
-                    Text(L("导出格式"))
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.ink2)
-                    Spacer()
-                    Segmented(
-                        selection: $draft.targetFormat,
-                        choices: [CreationRequest.Format.zip, .sevenZip],
-                        name: { $0 == .zip ? "ZIP (AES-256)" : "7Z (AES-256)" },
-                        height: Theme.formControlHeight,
-                        anchorID: { $0 == .zip ? "sheet.saveEncrypted.format.zip" : "sheet.saveEncrypted.format.7z" }
-                    ) { fmt in
-                        Text(fmt == .zip ? "ZIP (AES-256)" : "7Z (AES-256)")
-                    }
-                    .background(ToolbarFrameAnchor(id: "sheet.saveEncrypted.formatSegmented"))
-                    .accessibilityIdentifier("sheet.saveEncrypted.formatSegmented")
+    func tryUnlockWithPasswordBook() {
+        guard case let .session(session, expectedVersion) = target,
+              case let .ready(current) = loadState,
+              !closed, !acceptedRebuild, !submitting, !checkingBook, !sourceStale else { return }
+        inlineError = nil
+        checkingBook = true
+        let token = generation
+        bookTask?.cancel()
+        bookTask = Task { [weak self] in
+            guard let self else { return }
+            let unlocked = await session.tryUnlockCurrentWithBook()
+            guard self.isAlive(token) else { return }
+            guard session.archiveVersion == expectedVersion, let opened = session.archive else {
+                self.checkingBook = false
+                self.sourceStale = true
+                self.inlineError = L("原压缩包已发生变化，请关闭此窗口并重新打开后再试。")
+                return
+            }
+            if !unlocked {
+                self.checkingBook = false
+                self.inlineError = L("密码本中未匹配到当前密码。")
+                return
+            }
+            let isNested = session.isNested
+            let refreshedCap: ArchiveProtectionCapability = await Task.detached(priority: .userInitiated) {
+                isNested ? .saveAsCopyOnly(reason: .nested) : opened.protectionCapability
+            }.value
+            guard self.isAlive(token) else { return }
+            guard session.archiveVersion == expectedVersion else {
+                self.checkingBook = false
+                self.sourceStale = true
+                self.inlineError = L("原压缩包已发生变化，请关闭此窗口并重新打开后再试。")
+                return
+            }
+            self.checkingBook = false
+            self.draft.currentPassword = ""
+            self.inlineError = nil
+            // Never re-initialize the draft here; preserve destination mode, folder,
+            // output name, target format, new/confirm passwords, and toggles.
+            var updated = current
+            updated.verified = true
+            updated.capability = refreshedCap
+            updated.formatName = opened.info.formatName
+            self.loadState = .ready(updated)
+            if refreshedCap != current.capability {
+                if case .unavailable = refreshedCap {
+                    return
                 }
-
-                saveAsDestinationFields(outputNameError: validation.outputNameError)
-
-                Rule()
-
-                newPasswordSection(
-                    targetIsZIP: targetIsZIP,
-                    validation: validation,
-                    autofocus: true
-                )
-
-                if targetIsZIP {
-                    Text(L("采用 AES-256 加密；ZIP 密码仅支持可见英文字符与符号，文件名仍可见。"))
-                        .font(Theme.micro)
-                        .foregroundStyle(Theme.ink3)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Toggle(L("同时加密文件名（推荐）"), isOn: $draft.encryptFileNames)
-                        .toggleStyle(CheckboxStyle())
-                        .font(Theme.caption)
-                        .accessibilityIdentifier("sheet.password.encryptNames")
-                }
-
-                passwordBookSection
-
-                if let inlineError {
-                    Text(inlineError)
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.risk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(20)
-
-            HStack(spacing: 8) {
-                Button(L("取消")) {
-                    draft.clearAll()
-                    close()
-                }
-                .keyboardShortcut(.cancelAction)
-                Gap()
-                Button(L("另存为加密压缩包")) {
-                    submit(capability: .saveAsCopyOnly(reason: reason), sourceURL: sourceURL)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .keyboardShortcut(.defaultAction)
-                .disabled(submitting || !validation.isValid)
-                .background(ToolbarFrameAnchor(id: "sheet.password.submitButton"))
-                .accessibilityIdentifier("sheet.password.submitButton")
-            }
-            .dialogFoot()
-        }
-    }
-
-    // MARK: Unavailable
-
-    private func unavailableBody(reason: ArchiveProtectionCapability.Reason, displayName: String) -> some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                sheetHeader(
-                    symbol: "exclamationmark.triangle.fill",
-                    tint: Theme.risk,
-                    bg: Theme.riskSoft,
-                    title: L("无法修改加密保护"),
-                    subtitle: displayName
-                )
-                infoBanner(
-                    text: ProtectionValidator.unavailableReasonText(reason),
-                    fg: Theme.risk,
-                    bg: Theme.riskSoft,
-                    border: Theme.riskLine,
-                    symbol: "xmark.octagon.fill"
-                )
-            }
-            .padding(20)
-
-            HStack(spacing: 8) {
-                Button(L("关闭")) { draft.clearAll(); close() }
-                    .keyboardShortcut(.cancelAction)
-                Gap()
-                Button(L("无法继续")) {}
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(true)
-                    .background(ToolbarFrameAnchor(id: "sheet.password.submitButton"))
-                    .accessibilityIdentifier("sheet.password.submitButton")
-            }
-            .dialogFoot()
-        }
-    }
-
-    // MARK: Reusable Sections
-
-    private func sheetHeader(symbol: String, tint: Color, bg: Color, title: String, subtitle: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 36, height: 36)
-                .background(bg, in: .circle)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(Theme.title)
-                    .foregroundStyle(Theme.ink)
-                Text(subtitle)
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.ink3)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func newPasswordSection(targetIsZIP: Bool, validation: ProtectionValidator.Validation, autofocus: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            PasswordInputField(
-                text: $draft.newPassword,
-                prompt: L("新密码"),
-                autofocus: autofocus,
-                anchorID: "sheet.password.newField"
-            )
-            if let warn = validation.zipASCIIWarning {
-                Text(warn)
-                    .font(Theme.micro)
-                    .foregroundStyle(Theme.warn)
-            } else if !draft.newPassword.isEmpty, let error = validation.newPasswordError {
-                Text(error)
-                    .font(Theme.micro)
-                    .foregroundStyle(Theme.risk)
-            }
-            PasswordInputField(
-                text: $draft.confirmPassword,
-                prompt: L("确认新密码"),
-                anchorID: "sheet.password.confirmField"
-            )
-            if !draft.confirmPassword.isEmpty, let error = validation.confirmError {
-                Text(error)
-                    .font(Theme.micro)
-                    .foregroundStyle(Theme.risk)
+                self.requiresReconfirmation = true
+                self.inlineError = L("压缩包保护条件已变化，请确认下方设置后再继续。")
             }
         }
     }
 
-    private func saveAsDestinationFields(outputNameError: String?) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Text(L("文件名称"))
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.ink2)
-                    .frame(width: 56, alignment: .leading)
-                FamilyField {
-                    TextField("", text: $draft.outputName, prompt: Text(L("新文件名")).foregroundStyle(Theme.ink3))
-                        .accessibilityLabel(L("文件名称"))
-                }
-                Text(".\(draft.targetFormat.fileExtension)")
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Theme.ink3)
-            }
-            if let outputNameError, !draft.outputName.isEmpty {
-                Text(outputNameError)
-                    .font(Theme.micro)
-                    .foregroundStyle(Theme.risk)
-                    .padding(.leading, 66)
-            }
-            HStack(spacing: 10) {
-                Text(L("保存位置"))
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.ink2)
-                    .frame(width: 56, alignment: .leading)
-                Text(Format.abbreviatedPath(draft.destinationFolder))
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.ink2)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(draft.destinationFolder.path)
-                Button(L("更改…")) { chooseDestinationFolder() }
-                    .buttonStyle(SecondaryButtonStyle())
-            }
+    func confirmSettingsAfterCapabilityChange() {
+        guard !closed, !acceptedRebuild else { return }
+        requiresReconfirmation = false
+        inlineError = nil
+    }
+
+    var primaryButtonTitle: String? {
+        guard case let .ready(ready) = loadState else { return nil }
+        switch ready.capability {
+        case let .inPlace(_, currentlyEncrypted, _):
+            if currentlyEncrypted && draft.mode == .remove { return L("移除密码") }
+            if draft.mode == .change && draft.destinationMode == .saveAsCopy { return L("另存为加密副本") }
+            return currentlyEncrypted ? L("更新密码") : L("开始加密")
+        case .saveAsCopyOnly:
+            return L("另存为加密压缩包")
+        case .unavailable:
+            return L("无法继续")
         }
     }
 
-    private var passwordBookSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle(L("同时保存到本机密码本（仅存钥匙串）"), isOn: $draft.saveToPasswordBook)
-                .toggleStyle(CheckboxStyle())
-                .font(Theme.caption)
-                .accessibilityIdentifier("sheet.password.saveToBook")
-            if draft.saveToPasswordBook {
-                FamilyField {
-                    TextField("", text: $draft.bookLabel, prompt: Text(L("备注（可选），如：某 CRO / 项目代号")).foregroundStyle(Theme.ink3))
-                        .accessibilityLabel(L("备注（可选），如：某 CRO / 项目代号"))
-                }
-                .padding(.leading, 22)
-                Text(L("改密或移除密码不会自动改写或删除已有密码本条目。"))
-                    .font(Theme.micro)
-                    .foregroundStyle(Theme.ink3)
-                    .padding(.leading, 22)
-            }
-        }
-    }
-
-    private func infoBanner(text: String, fg: Color, bg: Color, border: Color, symbol: String? = nil) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
-        return HStack(alignment: .top, spacing: 8) {
-            if let symbol {
-                Image(systemName: symbol)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(fg)
-                    .padding(.top, 1)
-            }
-            Text(text)
-                .font(Theme.caption)
-                .foregroundStyle(fg)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
-        .background(bg, in: shape)
-        .overlay(shape.strokeBorder(border, lineWidth: 0.75))
-    }
-
-    private func chooseDestinationFolder() {
-        let panel = NSOpenPanel()
-        panel.appearance = NSApp.appearance
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.directoryURL = draft.destinationFolder
-        if panel.runModal() == .OK, let folder = panel.url {
-            draft.destinationFolder = folder
-        }
-    }
-
-    // MARK: Submit
-
-    private func submit(capability: ArchiveProtectionCapability, sourceURL: URL) {
-        guard !submitting else { return }
+    func submit() {
+        guard !closed, !acceptedRebuild, !submitting, !checkingBook, !sourceStale, !requiresReconfirmation,
+              case let .ready(ready) = loadState else { return }
         inlineError = nil
 
+        let capability = ready.capability
         let isRemove: Bool
         let isSaveAs: Bool
         let targetFormat: CreationRequest.Format
@@ -944,54 +488,835 @@ struct ArchivePasswordSheet: View, Redacted {
         let shouldSave = !isRemove && draft.saveToPasswordBook
         let label = shouldSave ? draft.bookLabel.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         let currentPW = draft.currentPassword.isEmpty ? nil : SecurePassword(draft.currentPassword)
+        let token = generation
 
         switch target {
         case let .session(session, expectedVersion):
             guard session.canOperate, session.archiveVersion == expectedVersion else {
-                inlineError = L("压缩包状态已变化，请关闭后重试。")
+                sourceStale = true
+                inlineError = L("原压缩包已发生变化，请关闭此窗口并重新打开后再试。")
                 return
             }
-            if let currentPW, !session.isPasswordVerifiedForProtection {
+            let needsVerification: Bool = {
+                if case .inPlace(_, true, _) = capability { return !session.isPasswordVerifiedForProtection }
+                return currentPW != nil && !session.isPasswordVerifiedForProtection
+            }()
+            if needsVerification {
+                guard let currentPW else {
+                    inlineError = L("请输入当前密码。")
+                    return
+                }
                 submitting = true
-                Task {
+                submitTask?.cancel()
+                submitTask = Task { [weak self] in
+                    guard let self else { return }
                     do {
                         let proof = try await session.verifyAndAdoptPassword(currentPW)
-                        try session.rebuildProtection(request, expectedArchiveVersion: expectedVersion, verification: proof,
-                                                      saveToPasswordBook: shouldSave, label: label)
-                        draft.clearAll()
-                        close()
+                        guard self.isAlive(token) else { return }
+                        try session.rebuildProtection(
+                            request,
+                            expectedArchiveVersion: expectedVersion,
+                            verification: proof,
+                            saveToPasswordBook: shouldSave,
+                            label: label
+                        )
+                        self.markAcceptedAndClose()
                     } catch {
-                        submitting = false
-                        inlineError = Failure.from(error)?.title ?? L("当前密码不正确，请重试。")
+                        self.handleSubmitError(error, token: token)
                     }
                 }
             } else {
                 do {
-                    try session.rebuildProtection(request, expectedArchiveVersion: expectedVersion,
-                                                  saveToPasswordBook: shouldSave, label: label)
-                    draft.clearAll()
-                    close()
-                } catch { inlineError = Failure.from(error)?.title }
+                    try session.rebuildProtection(
+                        request,
+                        expectedArchiveVersion: expectedVersion,
+                        saveToPasswordBook: shouldSave,
+                        label: label
+                    )
+                    markAcceptedAndClose()
+                } catch {
+                    handleSubmitError(error, token: token)
+                }
             }
 
         case .localURL:
-            guard let localProbe else { return }
-            let knownKey: SecurePassword? = {
-                if case let .ready(_, _, _, _, _, key) = loadState { return key }
-                return nil
-            }()
+            guard let localProbe else {
+                sourceStale = true
+                inlineError = L("原压缩包已发生变化，请关闭此窗口并重新打开后再试。")
+                return
+            }
             submitting = true
-            Task {
+            let keyForSubmit = currentPW ?? knownLocalPassword
+            submitTask?.cancel()
+            submitTask = Task { [weak self] in
+                guard let self else { return }
                 do {
-                    try await app.rebuildLocalProtection(localProbe, currentPassword: currentPW ?? knownKey,
-                                                         request: request, saveToPasswordBook: shouldSave, label: label)
-                    draft.clearAll()
-                    close()
+                    try await self.app.rebuildLocalProtection(
+                        localProbe,
+                        currentPassword: keyForSubmit,
+                        request: request,
+                        saveToPasswordBook: shouldSave,
+                        label: label
+                    )
+                    guard self.isAlive(token) else { return }
+                    self.markAcceptedAndClose()
                 } catch {
-                    submitting = false
-                    inlineError = Failure.from(error)?.title ?? L("当前密码不正确，请重试。")
+                    self.handleSubmitError(error, token: token)
                 }
             }
+        }
+    }
+
+    private func markAcceptedAndClose() {
+        acceptedRebuild = true
+        generation = UUID()
+        let p = probeTask; probeTask = nil; p?.cancel()
+        let b = bookTask; bookTask = nil; b?.cancel()
+        submitTask = nil
+        submitting = false
+        checkingBook = false
+        draft.clearAll()
+        knownLocalPassword = nil
+        if !closed {
+            closed = true
+            onClose()
+        }
+    }
+
+    private func handleSubmitError(_ error: Error, token: UUID) {
+        guard isAlive(token) else { return }
+        submitting = false
+        if error is CancellationError || (error as? ArchiveError) == .cancelled {
+            return
+        }
+        if (error as? ArchiveError) == .sourceChanged {
+            sourceStale = true
+            inlineError = L("原压缩包已发生变化，请关闭此窗口并重新打开后再试。")
+            return
+        }
+        switch error as? ArchiveError {
+        case .wrongPassword, .passwordRequired:
+            inlineError = L("当前密码不正确，请重试。")
+        default:
+            inlineError = Failure.from(error)?.message ?? Failure.from(error)?.title ?? error.localizedDescription
+        }
+    }
+
+    func handleDisappear() {
+        cancel(dismiss: false)
+    }
+
+    func cancel(dismiss: Bool) {
+        draft.clearAll()
+        knownLocalPassword = nil
+        if acceptedRebuild {
+            if dismiss, !closed {
+                closed = true
+                onClose()
+            }
+            return
+        }
+        guard !closed else { return }
+        closed = true
+        generation = UUID()
+        let p = probeTask; probeTask = nil; p?.cancel()
+        let b = bookTask; bookTask = nil; b?.cancel()
+        let s = submitTask; submitTask = nil; s?.cancel()
+        submitting = false
+        checkingBook = false
+        cancelOwningSessionVerification()
+        if dismiss {
+            onClose()
+        }
+    }
+
+    private func cancelOwningSessionVerification() {
+        switch target {
+        case let .session(session, _):
+            session.cancelPasswordVerification()
+        case .localURL:
+            if let firstURL = localProbe?.firstVolumeURL,
+               let matching = app.sessions.first(where: {
+                   $0.url.standardizedFileURL.path == firstURL.standardizedFileURL.path && $0.isVerifyingPassword
+               }) {
+                matching.cancelPasswordVerification()
+            }
+        }
+    }
+}
+
+/// All-format Encrypt / Change Password / Remove Password / Save-As Encrypted sheet (`460pt`, `GEOM-01` `34pt`).
+struct ArchivePasswordSheet: View, Redacted {
+    @Environment(AppModel.self) private var app
+    let target: ProtectionSheetTarget
+    let close: () -> Void
+    private let injectedController: ProtectionSheetController?
+    @State private var ownedController: ProtectionSheetController?
+
+    init(target: ProtectionSheetTarget, controller: ProtectionSheetController? = nil, close: @escaping () -> Void) {
+        self.target = target
+        self.injectedController = controller
+        self.close = close
+    }
+
+    private var activeController: ProtectionSheetController? {
+        injectedController ?? ownedController
+    }
+
+    var body: some View {
+        Group {
+            if let controller = activeController {
+                sheetContent(controller: controller)
+            } else {
+                probingView
+            }
+        }
+        .frame(width: 460)
+        .onAppear {
+            let controller = ensureController()
+            controller.startInitialProbe()
+        }
+        .onExitCommand {
+            activeController?.cancel(dismiss: true)
+        }
+        .onDisappear {
+            activeController?.handleDisappear()
+        }
+    }
+
+    private func ensureController() -> ProtectionSheetController {
+        if let injectedController { return injectedController }
+        if let ownedController { return ownedController }
+        let created = ProtectionSheetController(target: target, app: app, onClose: close)
+        ownedController = created
+        return created
+    }
+
+    private var probingView: some View {
+        VStack(spacing: 12) {
+            ProgressView().controlSize(.regular)
+            Text(L("正在检查压缩包加密能力…"))
+                .font(Theme.body)
+                .foregroundStyle(Theme.ink2)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 44)
+        .padding(.horizontal, 20)
+    }
+
+    @ViewBuilder
+    private func sheetContent(controller: ProtectionSheetController) -> some View {
+        VStack(spacing: 0) {
+            switch controller.loadState {
+            case .probing:
+                probingView
+            case let .needsCurrentPassword(attempts):
+                localUnlockStep(controller: controller, wrongAttempts: attempts)
+            case let .failed(message):
+                failedStep(controller: controller, message: message)
+            case let .ready(ready):
+                readyStep(controller: controller, ready: ready)
+            }
+        }
+    }
+
+    // MARK: Step — Local Unlock Before Probe
+
+    private func localUnlockStep(controller: ProtectionSheetController, wrongAttempts: Int) -> some View {
+        @Bindable var controller = controller
+        return VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                sheetHeader(symbol: "lock.fill", tint: Theme.warn, bg: Theme.warnSoft, title: L("输入当前密码"), subtitle: controller.sourceFileName)
+                if wrongAttempts > 0 {
+                    Text(L("当前密码不正确，请重试。"))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.risk)
+                } else {
+                    Text(L("此压缩包已加密，请先输入当前密码以继续修改或另存。"))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                PasswordInputField(
+                    text: $controller.draft.currentPassword,
+                    prompt: L("当前密码"),
+                    autofocus: true,
+                    anchorID: "sheet.password.currentField",
+                    onSubmit: { controller.submitLocalUnlock() }
+                )
+            }
+            .padding(20)
+
+            HStack {
+                cancelButton(controller: controller, title: L("取消"))
+                Gap()
+                Button(L("验证并继续")) { controller.submitLocalUnlock() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(controller.draft.currentPassword.isEmpty || controller.submitting)
+                    .background(ToolbarFrameAnchor(id: "sheet.password.submitButton"))
+                    .accessibilityIdentifier("sheet.password.submitButton")
+            }
+            .dialogFoot()
+        }
+    }
+
+    // MARK: Step — Failed
+
+    private func failedStep(controller: ProtectionSheetController, message: String) -> some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                sheetHeader(symbol: "exclamationmark.triangle.fill", tint: Theme.risk, bg: Theme.riskSoft, title: L("无法检查压缩包"), subtitle: controller.sourceFileName)
+                Text(message)
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(20)
+            HStack {
+                Spacer()
+                cancelButton(controller: controller, title: L("关闭"))
+            }
+            .dialogFoot()
+        }
+    }
+
+    // MARK: Step — Ready
+
+    @ViewBuilder
+    private func readyStep(controller: ProtectionSheetController, ready: ProtectionSheetController.ReadyState) -> some View {
+        switch ready.capability {
+        case let .inPlace(format, currentlyEncrypted, hasEncryptedHeaders):
+            inPlaceBody(
+                controller: controller,
+                format: format,
+                formatName: ready.formatName,
+                displayName: ready.displayName,
+                currentlyEncrypted: currentlyEncrypted,
+                hasEncryptedHeaders: hasEncryptedHeaders,
+                verified: ready.verified
+            )
+        case let .saveAsCopyOnly(reason):
+            saveAsBody(
+                controller: controller,
+                reason: reason,
+                formatName: ready.formatName,
+                displayName: ready.displayName
+            )
+        case let .unavailable(reason):
+            unavailableBody(
+                controller: controller,
+                reason: reason,
+                displayName: ready.displayName
+            )
+        }
+    }
+
+    // MARK: In-Place ZIP / 7Z
+
+    private func inPlaceBody(
+        controller: ProtectionSheetController,
+        format: ArchiveFormat,
+        formatName: String,
+        displayName: String,
+        currentlyEncrypted: Bool,
+        hasEncryptedHeaders: Bool,
+        verified: Bool
+    ) -> some View {
+        @Bindable var controller = controller
+        let isSevenZip = format == .sevenZip
+        let isSaveAs = controller.draft.mode == .change && controller.draft.destinationMode == .saveAsCopy
+        let targetIsZIP = isSaveAs ? (controller.draft.targetFormat == .zip) : !isSevenZip
+        let requiresNewPassword = !(currentlyEncrypted && controller.draft.mode == .remove)
+        let needsCurrentPrompt = currentlyEncrypted && !verified
+        let validation = ProtectionValidator.validate(
+            newPassword: controller.draft.newPassword,
+            confirmPassword: controller.draft.confirmPassword,
+            targetIsZIP: targetIsZIP,
+            isSaveAs: isSaveAs,
+            outputName: controller.draft.outputName,
+            requireNewPassword: requiresNewPassword
+        )
+        let canSubmit = !controller.submitting
+            && !controller.checkingBook
+            && !controller.sourceStale
+            && !controller.requiresReconfirmation
+            && validation.isValid
+            && (!needsCurrentPrompt || !controller.draft.currentPassword.isEmpty)
+        let primaryLabel = controller.primaryButtonTitle ?? L("更新密码")
+
+        return VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                sheetHeader(
+                    symbol: currentlyEncrypted ? "key.fill" : "lock.fill",
+                    tint: Theme.accentTextOnSubtle,
+                    bg: Theme.accentSoft,
+                    title: currentlyEncrypted ? L("修改或取消密码") : L("加密压缩包"),
+                    subtitle: "\(displayName) · \(formatName)"
+                )
+
+                if currentlyEncrypted {
+                    Segmented(
+                        selection: $controller.draft.mode,
+                        choices: [ProtectionDraft.Mode.change, .remove],
+                        name: { $0 == .change ? L("修改密码") : L("移除密码") },
+                        height: Theme.formControlHeight,
+                        anchorID: { $0 == .change ? "sheet.password.mode.change" : "sheet.password.mode.remove" }
+                    ) { mode in
+                        Text(mode == .change ? L("修改密码") : L("移除密码"))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .background(ToolbarFrameAnchor(id: "sheet.password.modeSegmented"))
+                    .accessibilityIdentifier("sheet.password.modeSegmented")
+
+                    if verified {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.ok)
+                            Text(L("已验证当前密码，无需重复输入"))
+                                .font(Theme.caption)
+                                .foregroundStyle(Theme.ok)
+                        }
+                    } else if needsCurrentPrompt {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(L("当前密码"))
+                                    .font(Theme.caption.weight(.medium))
+                                    .foregroundStyle(Theme.ink2)
+                                Spacer()
+                                if case .session = controller.target {
+                                    Button(L("尝试密码本")) {
+                                        controller.tryUnlockWithPasswordBook()
+                                    }
+                                    .buttonStyle(.plain)
+                                    .font(Theme.micro.weight(.medium))
+                                    .foregroundStyle(Theme.textAccent)
+                                    .disabled(controller.checkingBook || controller.submitting || controller.sourceStale)
+                                    .background(ToolbarFrameAnchor(id: "sheet.password.tryBookButton"))
+                                    .accessibilityIdentifier("sheet.password.tryBookButton")
+                                }
+                            }
+                            PasswordInputField(
+                                text: $controller.draft.currentPassword,
+                                prompt: L("输入当前密码"),
+                                autofocus: true,
+                                anchorID: "sheet.password.currentField"
+                            )
+                        }
+                    }
+                }
+
+                if controller.draft.mode == .remove && currentlyEncrypted {
+                    infoBanner(
+                        text: L("移除密码后，将先生成一份不加密的新副本并校验完整，再替换原文件。之后打开此压缩包将不再需要密码。"),
+                        fg: Theme.ink2,
+                        bg: Theme.dataSubtle,
+                        border: Theme.line
+                    )
+                } else {
+                    newPasswordSection(
+                        controller: controller,
+                        targetIsZIP: targetIsZIP,
+                        validation: validation,
+                        autofocus: !needsCurrentPrompt
+                    )
+
+                    if isSaveAs {
+                        saveAsDestinationFields(controller: controller, outputNameError: validation.outputNameError)
+                    }
+
+                    if isSevenZip {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Toggle(L("同时加密文件名（推荐）"), isOn: $controller.draft.encryptFileNames)
+                                .toggleStyle(CheckboxStyle())
+                                .font(Theme.caption)
+                                .accessibilityIdentifier("sheet.password.encryptNames")
+                            Text(currentlyEncrypted && hasEncryptedHeaders
+                                 ? L("默认沿用原包设置；开启后未输入密码前无法看到包内文件列表。")
+                                 : L("开启后，未输入密码前无法看到包内文件列表。"))
+                                .font(Theme.micro)
+                                .foregroundStyle(Theme.ink3)
+                                .padding(.leading, 22)
+                        }
+                    } else {
+                        Text(L("采用 AES-256 加密；ZIP 密码仅支持可见英文字符与符号，文件名仍可见。"))
+                            .font(Theme.micro)
+                            .foregroundStyle(Theme.ink3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    HStack(spacing: 12) {
+                        Text(L("写入方式"))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink2)
+                        Spacer()
+                        Segmented(
+                            selection: $controller.draft.destinationMode,
+                            choices: [ProtectionDraft.DestinationMode.replaceOriginal, .saveAsCopy],
+                            name: { $0 == .replaceOriginal ? L("替换原文件") : L("另存为副本") },
+                            height: Theme.formControlHeight,
+                            anchorID: { $0 == .replaceOriginal ? "sheet.password.destination.replace" : "sheet.password.destination.copy" }
+                        ) { dest in
+                            Text(dest == .replaceOriginal ? L("替换原文件") : L("另存为副本"))
+                        }
+                    }
+
+                    passwordBookSection(controller: controller)
+
+                    if !isSaveAs {
+                        infoBanner(
+                            text: L("先校验副本完整再替换原文件，中途取消不损坏原包。"),
+                            fg: Theme.ink2,
+                            bg: Theme.dataSubtle,
+                            border: Theme.line
+                        )
+                    }
+                }
+
+                reconfirmationAndErrorSection(controller: controller)
+            }
+            .padding(20)
+
+            HStack(spacing: 8) {
+                cancelButton(controller: controller, title: L("取消"))
+                Gap()
+                Button(primaryLabel) {
+                    controller.submit()
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSubmit)
+                .background(ToolbarFrameAnchor(id: "sheet.password.submitButton"))
+                .accessibilityIdentifier("sheet.password.submitButton")
+                .accessibilityLabel(primaryLabel)
+            }
+            .dialogFoot()
+        }
+    }
+
+    // MARK: Save-As-Copy Only
+
+    private func saveAsBody(
+        controller: ProtectionSheetController,
+        reason: ArchiveProtectionCapability.Reason,
+        formatName: String,
+        displayName: String
+    ) -> some View {
+        @Bindable var controller = controller
+        let targetIsZIP = controller.draft.targetFormat == .zip
+        let validation = ProtectionValidator.validate(
+            newPassword: controller.draft.newPassword,
+            confirmPassword: controller.draft.confirmPassword,
+            targetIsZIP: targetIsZIP,
+            isSaveAs: true,
+            outputName: controller.draft.outputName
+        )
+        let canSubmit = !controller.submitting
+            && !controller.checkingBook
+            && !controller.sourceStale
+            && !controller.requiresReconfirmation
+            && validation.isValid
+
+        return VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                sheetHeader(
+                    symbol: "lock.fill",
+                    tint: Theme.accentTextOnSubtle,
+                    bg: Theme.accentSoft,
+                    title: L("另存为加密压缩包"),
+                    subtitle: displayName
+                )
+
+                infoBanner(
+                    text: ProtectionValidator.copyOnlyReasonText(reason, formatName: formatName),
+                    fg: Theme.info,
+                    bg: Theme.infoSoft,
+                    border: Theme.infoLine,
+                    symbol: "info.circle.fill"
+                )
+
+                HStack(spacing: 12) {
+                    Text(L("导出格式"))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.ink2)
+                    Spacer()
+                    Segmented(
+                        selection: $controller.draft.targetFormat,
+                        choices: [CreationRequest.Format.zip, .sevenZip],
+                        name: { $0 == .zip ? "ZIP (AES-256)" : "7Z (AES-256)" },
+                        height: Theme.formControlHeight,
+                        anchorID: { $0 == .zip ? "sheet.saveEncrypted.format.zip" : "sheet.saveEncrypted.format.7z" }
+                    ) { fmt in
+                        Text(fmt == .zip ? "ZIP (AES-256)" : "7Z (AES-256)")
+                    }
+                    .background(ToolbarFrameAnchor(id: "sheet.saveEncrypted.formatSegmented"))
+                    .accessibilityIdentifier("sheet.saveEncrypted.formatSegmented")
+                }
+
+                saveAsDestinationFields(controller: controller, outputNameError: validation.outputNameError)
+
+                Rule()
+
+                newPasswordSection(
+                    controller: controller,
+                    targetIsZIP: targetIsZIP,
+                    validation: validation,
+                    autofocus: true
+                )
+
+                if targetIsZIP {
+                    Text(L("采用 AES-256 加密；ZIP 密码仅支持可见英文字符与符号，文件名仍可见。"))
+                        .font(Theme.micro)
+                        .foregroundStyle(Theme.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Toggle(L("同时加密文件名（推荐）"), isOn: $controller.draft.encryptFileNames)
+                        .toggleStyle(CheckboxStyle())
+                        .font(Theme.caption)
+                        .accessibilityIdentifier("sheet.password.encryptNames")
+                }
+
+                passwordBookSection(controller: controller)
+
+                reconfirmationAndErrorSection(controller: controller)
+            }
+            .padding(20)
+
+            HStack(spacing: 8) {
+                cancelButton(controller: controller, title: L("取消"))
+                Gap()
+                Button(L("另存为加密压缩包")) {
+                    controller.submit()
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSubmit)
+                .background(ToolbarFrameAnchor(id: "sheet.password.submitButton"))
+                .accessibilityIdentifier("sheet.password.submitButton")
+                .accessibilityLabel(L("另存为加密压缩包"))
+            }
+            .dialogFoot()
+        }
+    }
+
+    // MARK: Unavailable
+
+    private func unavailableBody(controller: ProtectionSheetController, reason: ArchiveProtectionCapability.Reason, displayName: String) -> some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                sheetHeader(
+                    symbol: "exclamationmark.triangle.fill",
+                    tint: Theme.risk,
+                    bg: Theme.riskSoft,
+                    title: L("无法修改加密保护"),
+                    subtitle: displayName
+                )
+                infoBanner(
+                    text: ProtectionValidator.unavailableReasonText(reason),
+                    fg: Theme.risk,
+                    bg: Theme.riskSoft,
+                    border: Theme.riskLine,
+                    symbol: "xmark.octagon.fill"
+                )
+            }
+            .padding(20)
+
+            HStack(spacing: 8) {
+                cancelButton(controller: controller, title: L("关闭"))
+                Gap()
+                Button(L("无法继续")) {}
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(true)
+                    .background(ToolbarFrameAnchor(id: "sheet.password.submitButton"))
+                    .accessibilityIdentifier("sheet.password.submitButton")
+            }
+            .dialogFoot()
+        }
+    }
+
+    // MARK: Reusable Sections
+
+    private func cancelButton(controller: ProtectionSheetController, title: String) -> some View {
+        Button(title) {
+            controller.cancel(dismiss: true)
+        }
+        .keyboardShortcut(.cancelAction)
+        .background(ToolbarFrameAnchor(id: "sheet.password.cancelButton"))
+        .accessibilityIdentifier("sheet.password.cancelButton")
+    }
+
+    @ViewBuilder
+    private func reconfirmationAndErrorSection(controller: ProtectionSheetController) -> some View {
+        if let inlineError = controller.inlineError {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(inlineError)
+                    .font(Theme.caption)
+                    .foregroundStyle(controller.requiresReconfirmation ? Theme.warn : Theme.risk)
+                    .fixedSize(horizontal: false, vertical: true)
+                if controller.requiresReconfirmation {
+                    Spacer(minLength: 4)
+                    Button(L("确认设置")) {
+                        controller.confirmSettingsAfterCapabilityChange()
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("sheet.password.confirmSettingsButton")
+                }
+            }
+        }
+    }
+
+    private func sheetHeader(symbol: String, tint: Color, bg: Color, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 36, height: 36)
+                .background(bg, in: .circle)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(Theme.title)
+                    .foregroundStyle(Theme.ink)
+                Text(subtitle)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.ink3)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func newPasswordSection(
+        controller: ProtectionSheetController,
+        targetIsZIP: Bool,
+        validation: ProtectionValidator.Validation,
+        autofocus: Bool
+    ) -> some View {
+        @Bindable var controller = controller
+        return VStack(alignment: .leading, spacing: 8) {
+            PasswordInputField(
+                text: $controller.draft.newPassword,
+                prompt: L("新密码"),
+                autofocus: autofocus,
+                anchorID: "sheet.password.newField"
+            )
+            if let warn = validation.zipASCIIWarning {
+                Text(warn)
+                    .font(Theme.micro)
+                    .foregroundStyle(Theme.warn)
+            } else if !controller.draft.newPassword.isEmpty, let error = validation.newPasswordError {
+                Text(error)
+                    .font(Theme.micro)
+                    .foregroundStyle(Theme.risk)
+            }
+            PasswordInputField(
+                text: $controller.draft.confirmPassword,
+                prompt: L("确认新密码"),
+                anchorID: "sheet.password.confirmField"
+            )
+            if !controller.draft.confirmPassword.isEmpty, let error = validation.confirmError {
+                Text(error)
+                    .font(Theme.micro)
+                    .foregroundStyle(Theme.risk)
+            }
+        }
+    }
+
+    private func saveAsDestinationFields(controller: ProtectionSheetController, outputNameError: String?) -> some View {
+        @Bindable var controller = controller
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Text(L("文件名称"))
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.ink2)
+                    .frame(width: 56, alignment: .leading)
+                FamilyField {
+                    TextField("", text: $controller.draft.outputName, prompt: Text(L("新文件名")).foregroundStyle(Theme.ink3))
+                        .accessibilityLabel(L("文件名称"))
+                        .accessibilityIdentifier("sheet.password.outputNameField")
+                }
+                .background(ToolbarFrameAnchor(id: "sheet.password.outputNameField"))
+                Text(".\(controller.draft.targetFormat.fileExtension)")
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Theme.ink3)
+            }
+            if let outputNameError, !controller.draft.outputName.isEmpty {
+                Text(outputNameError)
+                    .font(Theme.micro)
+                    .foregroundStyle(Theme.risk)
+                    .padding(.leading, 66)
+            }
+            HStack(spacing: 10) {
+                Text(L("保存位置"))
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.ink2)
+                    .frame(width: 56, alignment: .leading)
+                Text(Format.abbreviatedPath(controller.draft.destinationFolder))
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.ink2)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(controller.draft.destinationFolder.path)
+                Button(L("更改…")) { chooseDestinationFolder(controller: controller) }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
+        }
+    }
+
+    private func passwordBookSection(controller: ProtectionSheetController) -> some View {
+        @Bindable var controller = controller
+        return VStack(alignment: .leading, spacing: 6) {
+            Toggle(L("同时保存到本机密码本（仅存钥匙串）"), isOn: $controller.draft.saveToPasswordBook)
+                .toggleStyle(CheckboxStyle())
+                .font(Theme.caption)
+                .accessibilityIdentifier("sheet.password.saveToBook")
+            if controller.draft.saveToPasswordBook {
+                FamilyField {
+                    TextField("", text: $controller.draft.bookLabel, prompt: Text(L("备注（可选），如：某 CRO / 项目代号")).foregroundStyle(Theme.ink3))
+                        .accessibilityLabel(L("备注（可选），如：某 CRO / 项目代号"))
+                }
+                .padding(.leading, 22)
+                Text(L("改密或移除密码不会自动改写或删除已有密码本条目。"))
+                    .font(Theme.micro)
+                    .foregroundStyle(Theme.ink3)
+                    .padding(.leading, 22)
+            }
+        }
+    }
+
+    private func infoBanner(text: String, fg: Color, bg: Color, border: Color, symbol: String? = nil) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusSM, style: .continuous)
+        return HStack(alignment: .top, spacing: 8) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(fg)
+                    .padding(.top, 1)
+            }
+            Text(text)
+                .font(Theme.caption)
+                .foregroundStyle(fg)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(bg, in: shape)
+        .overlay(shape.strokeBorder(border, lineWidth: 0.75))
+    }
+
+    private func chooseDestinationFolder(controller: ProtectionSheetController) {
+        let panel = NSOpenPanel()
+        panel.appearance = NSApp.appearance
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = controller.draft.destinationFolder
+        if panel.runModal() == .OK, let folder = panel.url {
+            controller.draft.destinationFolder = folder
         }
     }
 }

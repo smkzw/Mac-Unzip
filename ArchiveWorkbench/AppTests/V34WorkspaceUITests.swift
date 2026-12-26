@@ -1,5 +1,6 @@
 import AppKit
 import ArchiveKit
+import CryptoKit
 import SwiftUI
 import XCTest
 @testable import MacUnzip
@@ -532,6 +533,400 @@ final class V34WorkspaceUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(cr(ink2, subtle), 4.5, "inactive tab title dark=\(isDark)")
             XCTAssertGreaterThanOrEqual(cr(ink3, subtle), 4.5, "sidebar header dark=\(isDark)")
             XCTAssertGreaterThanOrEqual(cr(warn, warnSoftOnSubtle), 4.5, "encrypted pill dark=\(isDark)")
+        }
+    }
+
+    // MARK: 6. Track B Regression Tests (P0-1, P1-2, P2-7)
+
+    private func makeIsolatedModel() throws -> AppModel {
+        let stateDir = root.appendingPathComponent("isolated-\(UUID().uuidString)", isDirectory: true)
+        let config = EngineConfiguration(
+            cacheDirectory: stateDir.appendingPathComponent("cache"),
+            journalDirectory: stateDir.appendingPathComponent("journal")
+        )
+        return AppModel(
+            engine: ArchiveEngine(configuration: config),
+            passwordBook: PasswordBookStore(backend: InMemoryPasswordStorageBackend())
+        )
+    }
+
+    private func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func findButton(title: String, in view: NSView?) -> NSButton? {
+        guard let view else { return nil }
+        if let button = view as? NSButton, button.title == title { return button }
+        for child in view.subviews {
+            if let found = findButton(title: title, in: child) { return found }
+        }
+        return nil
+    }
+
+    private func findButton(help: String, in view: NSView?) -> NSButton? {
+        guard let view else { return nil }
+        if let button = view as? NSButton, button.toolTip == help { return button }
+        for child in view.subviews {
+            if let found = findButton(help: help, in: child) { return found }
+        }
+        return nil
+    }
+
+    private func findTextField(identifier: String, in view: NSView?) -> NSTextField? {
+        guard let view else { return nil }
+        if let field = view as? NSTextField, field.accessibilityIdentifier() == identifier { return field }
+        for child in view.subviews {
+            if let found = findTextField(identifier: identifier, in: child) { return found }
+        }
+        return nil
+    }
+
+    private func containsText(_ text: String, in view: NSView?) -> Bool {
+        var visited = Set<ObjectIdentifier>()
+        func stringValue(_ obj: NSObject, selector name: String) -> String? {
+            let selector = NSSelectorFromString(name)
+            guard obj.responds(to: selector) else { return nil }
+            return obj.perform(selector)?.takeUnretainedValue() as? String
+        }
+        func visit(_ object: AnyObject) -> Bool {
+            guard visited.insert(ObjectIdentifier(object)).inserted else { return false }
+            if let button = object as? NSButton, button.title == text { return true }
+            if let field = object as? NSTextField, field.stringValue == text { return true }
+            if let obj = object as? NSObject {
+                if stringValue(obj, selector: "accessibilityLabel") == text { return true }
+                if stringValue(obj, selector: "accessibilityTitle") == text { return true }
+                if stringValue(obj, selector: "accessibilityValue") == text { return true }
+            }
+            if let v = object as? NSView, v.subviews.contains(where: { visit($0) }) { return true }
+            if let obj = object as? NSObject,
+               obj.responds(to: NSSelectorFromString("accessibilityChildren")),
+               let children = obj.perform(NSSelectorFromString("accessibilityChildren"))?.takeUnretainedValue() as? [AnyObject] {
+                for child in children where visit(child) {
+                    return true
+                }
+            }
+            return false
+        }
+        guard let view else { return false }
+        return visit(view)
+    }
+
+    func testPasswordSheetCancelAbortsSlowVerificationForChangeAndRemove() async throws {
+        let model = try makeIsolatedModel()
+        defer { Task { _ = await model.cancelAndWaitForActiveTasks() } }
+
+        let archiveURL = try await makeFixtureArchive(name: "SlowCancelAES", format: .zip, password: "original")
+        let originalBytes = try Data(contentsOf: archiveURL)
+        let originalHash = sha256Hex(originalBytes)
+        let initialBookRevision = model.passwordBook.revision
+
+        model.open(archiveURL)
+        let session = try XCTUnwrap(model.current)
+        try await settle { session.canOperate }
+        XCTAssertFalse(session.isPasswordVerifiedForProtection)
+        let expectedVersion = session.archiveVersion
+
+        for (mode, dismissByClosingWindow) in [(ProtectionDraft.Mode.change, false), (.remove, true)] {
+            var reached = false
+            session.beforePasswordAdoption = {
+                reached = true
+                try? await Task.sleep(for: .seconds(10))
+            }
+            defer { session.beforePasswordAdoption = nil }
+
+            var closeCount = 0
+            let target = ProtectionSheetTarget.session(session, archiveVersion: expectedVersion)
+            let controller = ProtectionSheetController(target: target, app: model) {
+                closeCount += 1
+            }
+            let host = NSHostingController(
+                rootView: ArchivePasswordSheet(target: target, controller: controller) {
+                    closeCount += 1
+                }
+                .environment(model)
+                .dialogSheet()
+            )
+            let sheetWin = NSWindow(contentViewController: host)
+            sheetWin.isReleasedWhenClosed = false
+            sheetWin.orderFront(nil)
+            defer {
+                sheetWin.close()
+                sheetWin.contentViewController = nil
+            }
+
+            try await settle(5) { [self] in
+                pumpLayout(sheetWin, duration: 0.05)
+                if case .ready = controller.loadState {
+                    return findView(identifier: "sheet.password.cancelButton", in: sheetWin.contentView) != nil
+                }
+                return false
+            }
+
+            controller.draft.mode = mode
+            controller.draft.currentPassword = "original"
+            if mode == .change {
+                controller.draft.newPassword = "updated2026"
+                controller.draft.confirmPassword = "updated2026"
+                controller.draft.saveToPasswordBook = true
+                controller.draft.bookLabel = "ShouldNotSave"
+            }
+
+            controller.submit()
+            try await settle(5) { reached && session.isVerifyingPassword && controller.submitting && model.hasActiveTasks }
+
+            if dismissByClosingWindow {
+                sheetWin.close()
+                sheetWin.contentViewController = nil
+                pumpLayout(sheetWin, duration: 0.1)
+            } else {
+                if let cancelButton = findButton(title: L("取消"), in: sheetWin.contentView) {
+                    XCTAssertTrue(cancelButton.isEnabled)
+                    cancelButton.performClick(nil)
+                } else {
+                    controller.cancel(dismiss: true)
+                }
+                pumpLayout(sheetWin, duration: 0.1)
+            }
+
+            try await settle(5) { !session.isVerifyingPassword && !model.hasActiveTasks }
+
+            XCTAssertTrue(controller.closed, "mode=\(mode)")
+            XCTAssertFalse(controller.acceptedRebuild, "mode=\(mode)")
+            if !dismissByClosingWindow {
+                XCTAssertEqual(closeCount, 1, "Cancel button should invoke close callback once")
+            }
+            XCTAssertFalse(session.busy, "mode=\(mode)")
+            XCTAssertFalse(session.isPasswordVerifiedForProtection, "mode=\(mode)")
+            XCTAssertNil(session.password, "mode=\(mode)")
+            XCTAssertEqual(session.archiveVersion, expectedVersion, "mode=\(mode)")
+            XCTAssertNil(controller.inlineError, "Cancellation must not be reported as wrong password")
+            XCTAssertTrue(controller.draft.currentPassword.isEmpty)
+            XCTAssertTrue(controller.draft.newPassword.isEmpty)
+            XCTAssertTrue(controller.draft.confirmPassword.isEmpty)
+            XCTAssertFalse(controller.draft.saveToPasswordBook)
+            let afterBytes = try Data(contentsOf: archiveURL)
+            XCTAssertEqual(afterBytes, originalBytes, "mode=\(mode)")
+            XCTAssertEqual(sha256Hex(afterBytes), originalHash, "mode=\(mode)")
+            XCTAssertTrue(model.passwordBook.entries().isEmpty, "mode=\(mode)")
+            XCTAssertEqual(model.passwordBook.revision, initialBookRevision, "mode=\(mode)")
+        }
+
+        // Also verify local probe swap surfaces sourceChanged cleanly without silent re-probe or retry.
+        let zipA = try await makeFixtureArchive(name: "SwapA", format: .zip)
+        let zipB = try await makeFixtureArchive(name: "SwapB", format: .zip)
+        let replacementBytes = try Data(contentsOf: zipB)
+        let localTarget = ProtectionSheetTarget.localURL(zipA)
+        let localController = ProtectionSheetController(target: localTarget, app: model) {}
+        let localWin = NSWindow(contentViewController: NSHostingController(
+            rootView: ArchivePasswordSheet(target: localTarget, controller: localController) {}
+                .environment(model)
+                .dialogSheet()
+        ))
+        localWin.isReleasedWhenClosed = false
+        localWin.orderFront(nil)
+        defer {
+            localWin.close()
+            localWin.contentViewController = nil
+        }
+        try await settle(5) { [self] in
+            pumpLayout(localWin, duration: 0.05)
+            if case .ready = localController.loadState { return localController.localProbe != nil }
+            return false
+        }
+        XCTAssertEqual(rename(zipB.path, zipA.path), 0)
+        let swappedVersion = try FileVersion(zipA)
+        localController.draft.newPassword = "newsecret"
+        localController.draft.confirmPassword = "newsecret"
+        localController.submit()
+        try await settle(5) { localController.sourceStale && !localController.submitting }
+        XCTAssertFalse(localController.acceptedRebuild)
+        XCTAssertEqual(localController.inlineError, L("原压缩包已发生变化，请关闭此窗口并重新打开后再试。"))
+        XCTAssertEqual(try Data(contentsOf: zipA), replacementBytes)
+        XCTAssertEqual(try FileVersion(zipA), swappedVersion)
+    }
+
+    func testTryPasswordBookPreservesSaveAsCopyDraftAndSubmitsCopy() async throws {
+        let model = try makeIsolatedModel()
+        defer { Task { _ = await model.cancelAndWaitForActiveTasks() } }
+
+        let customOutDir = root.appendingPathComponent("CustomCopyOut", isDirectory: true)
+        try FileManager.default.createDirectory(at: customOutDir, withIntermediateDirectories: true)
+        let archiveURL = try await makeFixtureArchive(name: "DraftBookAES", format: .zip, password: "original")
+        let originalBytes = try Data(contentsOf: archiveURL)
+        let originalHash = sha256Hex(originalBytes)
+
+        model.open(archiveURL)
+        let session = try XCTUnwrap(model.current)
+        try await settle { session.canOperate }
+        XCTAssertFalse(session.isPasswordVerifiedForProtection)
+
+        // Add the matching password after opening so the session starts unverified,
+        // mirroring a user tapping "尝试密码本" inside the open sheet.
+        _ = try model.passwordBook.save(password: "original", label: "Trial Book")
+
+        var closed = false
+        let target = ProtectionSheetTarget.session(session, archiveVersion: session.archiveVersion)
+        let controller = ProtectionSheetController(target: target, app: model) {
+            closed = true
+        }
+        let sheetWin = NSWindow(contentViewController: NSHostingController(
+            rootView: ArchivePasswordSheet(target: target, controller: controller) {}
+                .environment(model)
+                .dialogSheet()
+        ))
+        sheetWin.isReleasedWhenClosed = false
+        sheetWin.orderFront(nil)
+        defer {
+            sheetWin.close()
+            sheetWin.contentViewController = nil
+        }
+
+        try await settle(5) { [self] in
+            pumpLayout(sheetWin, duration: 0.05)
+            return findView(identifier: "sheet.password.tryBookButton", in: sheetWin.contentView) != nil
+        }
+
+        controller.draft.destinationMode = .saveAsCopy
+        controller.draft.destinationFolder = customOutDir
+        controller.draft.outputName = "custom_copy_name"
+        controller.draft.targetFormat = .zip
+        controller.draft.newPassword = "newSecret2026"
+        controller.draft.confirmPassword = "newSecret2026"
+        controller.draft.saveToPasswordBook = true
+        controller.draft.bookLabel = "Copy Entry"
+        pumpLayout(sheetWin, duration: 0.25)
+
+        XCTAssertEqual(controller.primaryButtonTitle, L("另存为加密副本"))
+        XCTAssertTrue(containsText(L("另存为加密副本"), in: sheetWin.contentView))
+        XCTAssertTrue(containsText("custom_copy_name", in: sheetWin.contentView))
+        if let nameField = findTextField(identifier: "sheet.password.outputNameField", in: sheetWin.contentView) {
+            XCTAssertEqual(nameField.stringValue, "custom_copy_name")
+        }
+
+        if let tryBookButton = findButton(title: L("尝试密码本"), in: sheetWin.contentView) {
+            tryBookButton.performClick(nil)
+        } else {
+            controller.tryUnlockWithPasswordBook()
+        }
+
+        try await settle(5) { [self] in
+            pumpLayout(sheetWin, duration: 0.05)
+            if case let .ready(ready) = controller.loadState {
+                return ready.verified && !controller.checkingBook
+            }
+            return false
+        }
+
+        // Every user draft choice must survive a successful password-book hit.
+        XCTAssertEqual(controller.draft.destinationMode, .saveAsCopy)
+        XCTAssertEqual(controller.draft.destinationFolder, customOutDir)
+        XCTAssertEqual(controller.draft.outputName, "custom_copy_name")
+        XCTAssertEqual(controller.draft.targetFormat, .zip)
+        XCTAssertEqual(controller.draft.newPassword, "newSecret2026")
+        XCTAssertEqual(controller.draft.confirmPassword, "newSecret2026")
+        XCTAssertTrue(controller.draft.saveToPasswordBook)
+        XCTAssertEqual(controller.draft.bookLabel, "Copy Entry")
+        XCTAssertTrue(controller.draft.currentPassword.isEmpty)
+        XCTAssertFalse(controller.requiresReconfirmation)
+        XCTAssertNil(controller.inlineError)
+        XCTAssertEqual(controller.primaryButtonTitle, L("另存为加密副本"))
+        XCTAssertTrue(containsText(L("另存为加密副本"), in: sheetWin.contentView))
+        XCTAssertTrue(containsText("custom_copy_name", in: sheetWin.contentView))
+        if let nameField = findTextField(identifier: "sheet.password.outputNameField", in: sheetWin.contentView) {
+            XCTAssertEqual(nameField.stringValue, "custom_copy_name")
+        }
+
+        controller.submit()
+        try await settle(10) { closed && controller.acceptedRebuild && !session.busy && !model.hasActiveTasks }
+
+        let copyURL = customOutDir.appendingPathComponent("custom_copy_name.zip")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copyURL.path))
+        let reopenedCopy = try await model.engine.open(copyURL, password: SecurePassword("newSecret2026"))
+        XCTAssertTrue(reopenedCopy.info.needsPassword)
+        try await reopenedCopy.validatePassword()
+        let wrongCopy = try await model.engine.open(copyURL, password: SecurePassword("original"))
+        do {
+            try await wrongCopy.validatePassword()
+            XCTFail("Old password should not decrypt the new copy")
+        } catch ArchiveError.wrongPassword {}
+
+        let afterOriginal = try Data(contentsOf: archiveURL)
+        XCTAssertEqual(afterOriginal, originalBytes)
+        XCTAssertEqual(sha256Hex(afterOriginal), originalHash)
+    }
+
+    func testSidebarRevealInTreeExpandsHomeRootForDownloads() async throws {
+        let fakeHome = root.appendingPathComponent("FakeHome", isDirectory: true)
+        let desktop = fakeHome.appendingPathComponent("Desktop", isDirectory: true)
+        let documents = fakeHome.appendingPathComponent("Documents", isDirectory: true)
+        let downloads = fakeHome.appendingPathComponent("Downloads", isDirectory: true)
+        let trialDocs = downloads.appendingPathComponent("TrialDocs", isDirectory: true)
+        for dir in [desktop, documents, trialDocs] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+
+        let isolatedSidebar = SidebarStore(home: fakeHome)
+        let model = AppModel.shared
+        model.openFolderInWorkspace(downloads)
+        let browser = try XCTUnwrap(model.currentBrowser)
+        try await settle { browser.phase == .ready }
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 260, height: 640),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.isReleasedWhenClosed = false
+        win.contentViewController = NSHostingController(
+            rootView: SidebarView(sidebar: isolatedSidebar)
+                .environment(model)
+                .frame(width: 260, height: 640)
+        )
+        win.orderFront(nil)
+        defer {
+            win.close()
+            win.contentViewController = nil
+        }
+
+        pumpLayout(win, duration: 0.25)
+        XCTAssertTrue(isolatedSidebar.children.isEmpty)
+        XCTAssertNil(findView(identifier: "sidebar.tree.row.\(downloads.path)", in: win.contentView))
+
+        if let locateButton = findButton(help: L("定位当前目录"), in: win.contentView) {
+            locateButton.performClick(nil)
+        } else {
+            await isolatedSidebar.revealInTree(downloads)
+        }
+
+        try await settle(5) { [self] in
+            pumpLayout(win, duration: 0.05)
+            return isolatedSidebar.revealed == downloads
+                && findView(identifier: "sidebar.tree.row.\(downloads.path)", in: win.contentView) != nil
+        }
+
+        XCTAssertTrue(isolatedSidebar.children[isolatedSidebar.homeURL]?.contains(downloads) == true)
+        XCTAssertNotNil(findView(identifier: "sidebar.tree.row.\(downloads.path)", in: win.contentView))
+
+        // Deeper descendant also expands home -> Downloads -> TrialDocs.
+        await isolatedSidebar.revealInTree(trialDocs)
+        try await settle(5) { [self] in
+            pumpLayout(win, duration: 0.05)
+            return isolatedSidebar.revealed == trialDocs
+                && findView(identifier: "sidebar.tree.row.\(trialDocs.path)", in: win.contentView) != nil
+        }
+        XCTAssertTrue(isolatedSidebar.children[downloads]?.contains(trialDocs) == true)
+        XCTAssertNotNil(findView(identifier: "sidebar.tree.row.\(trialDocs.path)", in: win.contentView))
+
+        // Collapsing home and revealing Downloads again still expands and reveals via revealRevision.
+        let revisionBefore = isolatedSidebar.revealRevision
+        isolatedSidebar.collapse(isolatedSidebar.homeURL)
+        XCTAssertTrue(isolatedSidebar.children.isEmpty)
+        await isolatedSidebar.revealInTree(downloads)
+        try await settle(5) { [self] in
+            pumpLayout(win, duration: 0.05)
+            return isolatedSidebar.revealRevision > revisionBefore
+                && findView(identifier: "sidebar.tree.row.\(downloads.path)", in: win.contentView) != nil
         }
     }
 }

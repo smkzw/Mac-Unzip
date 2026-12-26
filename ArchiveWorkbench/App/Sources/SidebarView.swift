@@ -16,30 +16,6 @@ struct SidebarView: View {
     @State private var expanding: Set<URL> = []
     @State private var dropTargeted = false
 
-    private let homeURL = FileManager.default.homeDirectoryForCurrentUser
-
-    private var treeRoots: [URL] {
-        var roots: [URL] = [homeURL]
-        for path in sidebar.custom {
-            if path != homeURL.path && !path.hasPrefix(homeURL.path + "/") {
-                let candidate = URL(fileURLWithPath: path, isDirectory: true)
-                if !roots.contains(where: { $0.path == candidate.path }) {
-                    roots.append(candidate)
-                }
-            }
-        }
-        for volume in sidebar.volumes where volume.path != "/" {
-            if !roots.contains(where: { $0.path == volume.path }) {
-                roots.append(volume)
-            }
-        }
-        if let revealed = sidebar.revealed,
-           !roots.contains(where: { revealed.path == $0.path || revealed.path.hasPrefix($0.path + "/") }) {
-            roots.append(URL(fileURLWithPath: "/", isDirectory: true))
-        }
-        return roots
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             // Clearance for macOS traffic lights (x: 0...78pt) and the sidebar.left toolbar toggle.
@@ -58,10 +34,13 @@ struct SidebarView: View {
                     .padding(.top, 2)
                     .padding(.bottom, 16)
                 }
-                .onChange(of: sidebar.revealed) { _, next in
-                    guard let next else { return }
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        proxy.scrollTo("tree:\(next.path)", anchor: .center)
+                .onChange(of: sidebar.revealRevision) { _, _ in
+                    guard let next = sidebar.revealed else { return }
+                    Task { @MainActor in
+                        await Task.yield()
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            proxy.scrollTo("tree:\(next.path)", anchor: .center)
+                        }
                     }
                 }
             }
@@ -193,30 +172,16 @@ struct SidebarView: View {
                 trailingSymbol: "scope",
                 trailingHelp: L("定位当前目录"),
                 trailingDisabled: model.currentBrowser == nil,
+                trailingAnchorID: "sidebar.tree.locateButton",
                 trailingAction: {
                     guard let directory = model.currentBrowser?.directory else { return }
-                    let matchingRoot = treeRoots
-                        .filter { $0.path == "/" || directory.path == $0.path || directory.path.hasPrefix($0.path + "/") }
-                        .max(by: { $0.path.count < $1.path.count })
-                    Task {
-                        if let root = matchingRoot {
-                            var cursor = root
-                            let parts = directory.pathComponents.dropFirst(root.pathComponents.count).dropLast()
-                            for part in parts {
-                                if sidebar.children[cursor] == nil {
-                                    await sidebar.expand(cursor)
-                                }
-                                guard let next = sidebar.children[cursor]?.first(where: { $0.lastPathComponent == part }) else { break }
-                                cursor = next
-                            }
-                        }
-                        await sidebar.revealInTree(directory)
-                    }
+                    treeExpanded = true
+                    Task { await sidebar.revealInTree(directory) }
                 }
             )
             if treeExpanded {
                 VStack(spacing: 1) {
-                    ForEach(treeRoots, id: \.path) { rootURL in
+                    ForEach(sidebar.treeRoots, id: \.path) { rootURL in
                         SidebarTreeNodeView(
                             url: rootURL,
                             depth: 0,
@@ -236,20 +201,22 @@ struct SidebarView: View {
 
     private func symbol(for location: SidebarLocation) -> String {
         guard let url = location.url else { return "clock" }
-        if url.path == homeURL.path { return "house" }
-        if url.path == homeURL.path + "/Desktop" { return "menubar.dock.rectangle" }
-        if url.path == homeURL.path + "/Downloads" { return "arrow.down.circle" }
-        if url.path == homeURL.path + "/Documents" { return "doc.text" }
-        if url.path == homeURL.path + "/Library/Mobile Documents/com~apple~CloudDocs" { return "icloud" }
+        let homePath = sidebar.homeURL.path
+        if url.path == homePath { return "house" }
+        if url.path == homePath + "/Desktop" { return "menubar.dock.rectangle" }
+        if url.path == homePath + "/Downloads" { return "arrow.down.circle" }
+        if url.path == homePath + "/Documents" { return "doc.text" }
+        if url.path == homePath + "/Library/Mobile Documents/com~apple~CloudDocs" { return "icloud" }
         return "folder"
     }
 
     private func stableKey(for location: SidebarLocation) -> String {
         guard let url = location.url else { return "recent" }
-        if url.path == homeURL.path { return "home" }
-        if url.path == homeURL.path + "/Desktop" { return "desktop" }
-        if url.path == homeURL.path + "/Downloads" { return "downloads" }
-        if url.path == homeURL.path + "/Documents" { return "documents" }
+        let homePath = sidebar.homeURL.path
+        if url.path == homePath { return "home" }
+        if url.path == homePath + "/Desktop" { return "desktop" }
+        if url.path == homePath + "/Downloads" { return "downloads" }
+        if url.path == homePath + "/Documents" { return "documents" }
         if url.path.contains("com~apple~CloudDocs") { return "icloud" }
         return "custom.\(url.lastPathComponent)"
     }
@@ -320,6 +287,7 @@ private struct SidebarSectionHeader: View {
     var trailingSymbol: String? = nil
     var trailingHelp: String? = nil
     var trailingDisabled = false
+    var trailingAnchorID: String? = nil
     var trailingAction: (() -> Void)? = nil
     @State private var hovering = false
     @State private var trailingHover = false
@@ -358,6 +326,10 @@ private struct SidebarSectionHeader: View {
                 .disabled(trailingDisabled)
                 .onHover { trailingHover = $0 }
                 .help(trailingHelp ?? "")
+                .background {
+                    if let trailingAnchorID { ToolbarFrameAnchor(id: trailingAnchorID) }
+                }
+                .accessibilityIdentifier(trailingAnchorID ?? "")
             }
         }
         .padding(.horizontal, 8)
@@ -482,6 +454,8 @@ private struct SidebarTreeNodeView: View {
             .onHover { hovering = $0 }
             .help(url.path)
             .id("tree:\(url.path)")
+            .background(ToolbarFrameAnchor(id: "sidebar.tree.row.\(url.path)"))
+            .accessibilityIdentifier("sidebar.tree.row.\(url.path)")
             .contextMenu { contextMenuBuilder(url) }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
 

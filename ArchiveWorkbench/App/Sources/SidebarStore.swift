@@ -36,6 +36,7 @@ final class SidebarStore {
     private(set) var children: [URL:[URL]] = [:]
     private(set) var errors: [URL:String] = [:]
     private(set) var revealed: URL?
+    private(set) var revealRevision = 0
     private(set) var autoCollapsed = true
     private(set) var manualNarrowOverride = false
     var userVisible = AppPreferences.sidebarUserVisible { didSet { AppPreferences.sidebarUserVisible = userVisible } }
@@ -83,17 +84,17 @@ final class SidebarStore {
     @ObservationIgnored var onUnmount: ((URL) -> Void)?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var pending: [URL:UUID] = [:]
-    private let home = FileManager.default.homeDirectoryForCurrentUser
+    let homeURL: URL
     private let cloudAvailable = FileManager.default.ubiquityIdentityToken != nil
     var favorites: [SidebarLocation] {
         func location(_ title: String, _ path: String) -> SidebarLocation {
             SidebarLocation(title: title, url: URL(fileURLWithPath: path, isDirectory: true))
         }
-        var items = [SidebarLocation(title: L("最近打开"), url: nil), location(home.lastPathComponent, home.path),
-                     location(L("桌面"), home.path + "/Desktop"), location(L("下载"), home.path + "/Downloads"),
-                     location(L("文稿"), home.path + "/Documents")]
+        var items = [SidebarLocation(title: L("最近打开"), url: nil), location(homeURL.lastPathComponent, homeURL.path),
+                     location(L("桌面"), homeURL.path + "/Desktop"), location(L("下载"), homeURL.path + "/Downloads"),
+                     location(L("文稿"), homeURL.path + "/Documents")]
         if cloudAvailable {
-            items.append(location("iCloud Drive", home.path + "/Library/Mobile Documents/com~apple~CloudDocs"))
+            items.append(location("iCloud Drive", homeURL.path + "/Library/Mobile Documents/com~apple~CloudDocs"))
         }
         for path in custom where !items.contains(where: { $0.id == path }) {
             items.append(location((path as NSString).lastPathComponent, path))
@@ -101,7 +102,30 @@ final class SidebarStore {
         return items
     }
 
-    init() {
+    var treeRoots: [URL] {
+        var roots: [URL] = [homeURL]
+        for path in custom {
+            if path != homeURL.path && !path.hasPrefix(homeURL.path + "/") {
+                let candidate = URL(fileURLWithPath: path, isDirectory: true)
+                if !roots.contains(where: { $0.path == candidate.path }) {
+                    roots.append(candidate)
+                }
+            }
+        }
+        for volume in volumes where volume.path != "/" {
+            if !roots.contains(where: { $0.path == volume.path }) {
+                roots.append(volume)
+            }
+        }
+        if let revealed,
+           !roots.contains(where: { revealed.path == $0.path || revealed.path.hasPrefix($0.path + "/") }) {
+            roots.append(URL(fileURLWithPath: "/", isDirectory: true))
+        }
+        return roots
+    }
+
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        self.homeURL = URL(fileURLWithPath: home.path, isDirectory: true)
         reloadVolumes()
         let center = NSWorkspace.shared.notificationCenter
         for event in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
@@ -167,14 +191,17 @@ final class SidebarStore {
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
     func revealInTree(_ url: URL) async {
-        let roots = favorites.compactMap(\.url) + volumes
-        guard var node = roots.filter({ $0.path == "/" || url.path == $0.path || url.path.hasPrefix($0.path + "/") })
+        let target = URL(fileURLWithPath: url.path, isDirectory: true)
+        let candidates = treeRoots + [URL(fileURLWithPath: "/", isDirectory: true)]
+        guard var node = candidates
+            .filter({ $0.path == "/" || target.path == $0.path || target.path.hasPrefix($0.path + "/") })
             .max(by: { $0.path.count < $1.path.count }) else { return }
-        for part in url.pathComponents.dropFirst(node.pathComponents.count) {
+        for part in target.pathComponents.dropFirst(node.pathComponents.count) {
             if children[node] == nil { await expand(node) }
             guard let next = children[node]?.first(where: { $0.lastPathComponent == part }) else { return }
             node = next
         }
         revealed = node
+        revealRevision += 1
     }
 }
