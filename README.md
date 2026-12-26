@@ -31,7 +31,7 @@
 
 Drop archives on the window and each opens in its own tab. Browse them as a list or as a gallery of the pictures and videos inside, move through folders with the path bar, search as you type, and sort by clicking a column header. Select an item to see it in the preview pane with Quick Look, or press Space. Drag items out to the Finder, or extract a selection or the whole archive.
 
-Drop several archives at once and they are extracted in turn; the queue can be stopped at any time. ZIP and 7z archives can be changed in place: add, rename, or remove items. A change is written to a copy first and replaces the original only when that copy is sound.
+Hold Option while dropping several archives to prepare a batch extraction. Cancel a file conflict to stop just that archive, or use Stop to end the batch. Selecting several parts of a split archive opens it once. ZIP and 7z archives can be changed in place: add, rename, or remove items. A change is written to a copy first and replaces the original only when that copy is sound.
 
 [Welcome screen](ArchiveWorkbench/Assets/screenshots/app_welcome.png) · [Dark mode](ArchiveWorkbench/Assets/screenshots/app_media_dark.png) · [Create an archive](ArchiveWorkbench/Assets/screenshots/creation.png) · [Settings](ArchiveWorkbench/Assets/screenshots/app_settings.png)
 
@@ -73,11 +73,13 @@ Each row was tried on a sample archive. CAB, LHA, XAR, cpio, AR, and RAR 4 are r
 
 MacUnzip requires **macOS 26 or later on Apple silicon (arm64)**.
 
-1. Download [MacUnzip-3.2.0.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.2.0/MacUnzip-3.2.0.dmg) and its [SHA-256 checksum](https://github.com/smkzw/Mac-Unzip/releases/download/v3.2.0/MacUnzip-3.2.0.dmg.sha256) from GitHub Releases.
+1. Download [MacUnzip-3.3.0.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.0/MacUnzip-3.3.0.dmg) and its [SHA-256 checksum](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.0/MacUnzip-3.3.0.dmg.sha256) from GitHub Releases.
 2. Open the DMG: its window is the install and set-up guide itself, in four steps, in Chinese as in every app of this family (the PDF beside the app says each step in English too). Drag **MacUnzip** to **Applications**.
 3. The app is signed ad hoc and not notarized. If macOS refuses to open it, click **Done** (not the blue **Move to Trash** button: do not press Return); once you have made sure the download came from this repository, double-click **放行入口** (Open Anyway) in the installer window and choose **Open Anyway** under **System Settings → Privacy & Security**. Once only.
 
-To get MacUnzip's commands into the Finder's context menu, turn on its Finder extension under **System Settings → General → Login Items & Extensions**.
+Enable the Finder extension under **System Settings → General → Login Items & Extensions**. Check its status in MacUnzip Settings. For large selections or when the extension is off, use **Finder → Services** to open archives, extract here, or create a ZIP.
+
+[What changed in v3.3.0](ArchiveWorkbench/Distribution/RELEASE_NOTES_v3.3.0.md)
 
 ## Build from source
 

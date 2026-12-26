@@ -31,7 +31,7 @@
 
 把压缩包拖到窗口里，每个各占一个标签页。可以用列表浏览，也可以用画廊查看里面的图片和视频；用路径栏进出文件夹，边输入边搜索，点一下表头就能排序。选中一个项目，右侧面板会用快速预览显示它，按空格键也可以。项目可以拖到 Finder，也可以解压选中的项目或整个压缩包。
 
-一次拖入多个压缩包，它们会依次解压，队列随时可以停止。ZIP 和 7z 可以直接修改：添加、重新命名、移除项目。修改先在副本上完成，副本核对无误后才替换原文件。
+按住 Option 拖入多个压缩包即可准备批量解压。遇到同名文件时，点「取消」只取消当前包，点队列的「停止」才会停止整批任务。同一压缩包的多个分卷只打开一次。ZIP 和 7z 可以直接修改：添加、重新命名、移除项目。修改先在副本上完成，副本核对无误后才替换原文件。
 
 [欢迎页](ArchiveWorkbench/Assets/screenshots/app_welcome.png) · [深色模式](ArchiveWorkbench/Assets/screenshots/app_media_dark.png) · [创建压缩包](ArchiveWorkbench/Assets/screenshots/creation.png) · [设置](ArchiveWorkbench/Assets/screenshots/app_settings.png)
 
@@ -73,11 +73,13 @@ v2.0 重写了引擎。ZIP 只读中央目录就能列出，解压时并行进�
 
 需要搭载 **Apple 芯片（arm64）**、运行 **macOS 26 或以上版本**的 Mac。
 
-1. 从 GitHub Releases 下载 [MacUnzip-3.2.0.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.2.0/MacUnzip-3.2.0.dmg) 和 [SHA-256 校验文件](https://github.com/smkzw/Mac-Unzip/releases/download/v3.2.0/MacUnzip-3.2.0.dmg.sha256)。
+1. 从 GitHub Releases 下载 [MacUnzip-3.3.0.dmg](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.0/MacUnzip-3.3.0.dmg) 和 [SHA-256 校验文件](https://github.com/smkzw/Mac-Unzip/releases/download/v3.3.0/MacUnzip-3.3.0.dmg.sha256)。
 2. 打开 DMG：窗口里就是分四步的安装与配置指引，和同一作者的其他 App 是同一套安装窗口；旁边的《安装与配置指引》有中英文的详细步骤。将 **Mac 解霸**拖入 **应用程序**。
 3. 此版本采用 ad-hoc 签名，未经过 Apple 公证。macOS 拦截时点「完成」（不要点蓝色的「移到废纸篓」，也别直接按回车），确认下载来源是本仓库，再双击安装窗口里的「放行入口」，在「系统设置 → 隐私与安全」选择「仍要打开」。只需一次。
 
-要让 Finder 的右键菜单里出现 Mac 解霸的命令，请在「系统设置 → 通用 → 登录项与扩展」里启用它的 Finder 扩展。
+在「系统设置 → 通用 → 登录项与扩展」启用 Finder 扩展后，可在 Mac 解霸设置页查看状态。扩展未启用或选中文件过多时，可从 Finder 的「服务」菜单打开压缩包、解压到当前文件夹或快速压缩为 ZIP。
+
+[查看 v3.3.0 更新说明](ArchiveWorkbench/Distribution/RELEASE_NOTES_v3.3.0.md)
 
 ## 从源码构建
 
